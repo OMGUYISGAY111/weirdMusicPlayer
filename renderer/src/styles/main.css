@@ -37,6 +37,9 @@
 
   /* 布局：搜索页 / 歌单详情页左侧播放列表侧边栏的宽度（App.vue 用它让开位置） */
   --mp-sidebar-w: 232px;
+  /* 顶部搜索栏收起时的高度（App.vue 的固定表头 + 内容区留白用）：
+     上边距 12 + 胶囊上边距 14 + 胶囊 40 + 胶囊下边距 18 = 84，改 AppHeader 的内边距时同步改这里 */
+  --mp-header-h: 84px;
 
   color-scheme: light;
   font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
@@ -61,9 +64,7 @@ body {
   color: var(--mp-text);
   overflow: hidden;
   user-select: none;
-}
-
-button {
+}button {
   font: inherit;
   color: var(--mp-text);
   cursor: pointer;
@@ -139,8 +140,4 @@ code {
   user-select: text;
 }
 
-.app-shell {
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
+/* 应用外壳的布局（网格、内容区滚动、侧边栏列）在 App.vue 里，这里只管页面通用的配色和基础元素 */

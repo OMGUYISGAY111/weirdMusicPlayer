@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
 import SearchBar from './SearchBar.vue'
 import SettingsButton from './SettingsButton.vue'
 
+/**
+ * 应用外壳的顶部栏：居中搜索胶囊 + 右侧设置按钮。
+ * 它挂在 App.vue 里（不属于任何页面），所以换页面时搜索栏不会重建、输入和模式都还在；
+ * 具体搜什么、结果放哪，都由 `stores/search.ts` 负责。
+ */
 withDefaults(defineProps<{ busy?: boolean; canSubmit?: boolean }>(), {
   busy: false,
   canSubmit: true,
@@ -13,31 +17,13 @@ const artist = defineModel<string>('artist', { default: '' })
 const album = defineModel<string>('album', { default: '' })
 const url = defineModel<string>('url', { default: '' })
 const mode = defineModel<'song' | 'link'>('mode', { default: 'song' })
-const emit = defineEmits<{
-  submit: []
-  /** 页面只需为主搜索框留白，展开内容悬浮显示。 */
-  dockResize: [height: number]
-}>()
-
-const header = ref<HTMLElement | null>(null)
-let observer: ResizeObserver | undefined
-
-onMounted(() => {
-  const capsule = header.value?.querySelector<HTMLElement>('.search-capsule')
-  if (!capsule) return
-  const updateHeight = () => emit('dockResize', capsule.getBoundingClientRect().bottom + 18)
-  observer = new ResizeObserver(updateHeight)
-  observer.observe(capsule)
-  updateHeight()
-})
-
-onBeforeUnmount(() => observer?.disconnect())
+const emit = defineEmits<{ submit: [] }>()
 </script>
 
 <template>
-  <header ref="header" class="app-header" aria-label="音乐搜索">
+  <header class="app-header" aria-label="音乐搜索">
     <div class="header-row">
-      <!-- 左右两块等宽占位：搜索栏保持居中，设置按钮贴在 header 右边缘 -->
+      <!-- 左右两块等宽占位：搜索栏保持居中，设置按钮贴在右边缘 -->
       <span class="header-slot" aria-hidden="true" />
       <SearchBar
         v-model:song="song"
@@ -58,16 +44,11 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <style scoped>
 .app-header {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 30;
+  /* 外壳里的普通一块（不是 fixed）：高度变了会推内容区，不用再量高度 */
+  position: relative;
+  z-index: 20;
   display: flow-root;
   padding: 12px 28px 0;
-  max-height: 100dvh;
-  /* 搜索栏展开的「选模式」面板会溢出到 header 下方，这里不能裁剪。 */
-  overflow: visible;
   background: var(--mp-page);
 }
 

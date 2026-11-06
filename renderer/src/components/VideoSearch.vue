@@ -1,182 +1,66 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { searchSongVideos, songKeyword } from '@/search/songVideoSearch'
-import AppHeader from './AppHeader.vue'
-import { SEARCH_SOURCES, sourcesForMode, type SearchSource } from '@/search/hostSources'
-import { resolveVideoLink } from '@/search/videoLink'
-import type { SearchModeKey } from '@/search/modes'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
+import { SEARCH_SOURCES } from '@/search/hostSources'
 import type { PlaylistOption } from '@/playlist/library'
-import {
-  host,
-  hostBridge,
-  type MediaSearchItem,
-  type MediaSearchResult,
-  type MediaSearchSource,
-} from '@/bridge/host'
+import { useSearchStore, type SearchPanel } from '@/stores/search'
+import { host, type MediaSearchItem } from '@/bridge/host'
 
 /**
- * 按歌曲信息搜视频：填「歌曲名 / 作者 / 专辑」，同时搜当前模式涉及的站点，列出可点的视频链接。
+ * 搜索结果面板（搜索页内容区）：只画结果、选「加入哪个歌单」，把「立即播放 / 加入列表」抛给页面。
+ * 关键词、模式、每个站点的结果都在 `stores/search.ts` —— 顶部搜索栏属于应用外壳（App.vue），
+ * 换页面只换中间内容区，搜索结果不会丢。
  *
  * 分工：
- *   - 入口（AppHeader / SearchBar）只管输入和模式，不认识结果；
- *   - 模式（search/modes.ts）声明涉及哪些站点，这里只按它渲染面板、执行搜索；
+ *   - 入口（外壳里的 AppHeader / SearchBar）只管输入和模式；
+ *   - 模式（search/modes.ts）声明涉及哪些站点，store 按它执行搜索，这里只按它渲染面板；
  *   - 站点差异（标题、域名、兜底搜索页、链接识别、元信息文案）全在 search/sources.ts；
  *   - 结果组件本身只画通用的卡片/列表，不写任何 `=== 'bilibili'` 分支。
  *
  * 交互：
  *   - 「打开」/ 点标题 → 交给宿主用系统浏览器打开（不会把 CEF 窗口导航走）
  *   - 「复制链接」      → 复制视频页地址
- *   - 「立即播放」      → emit('play', item)，由父页面决定如何播放
+ *   - 「立即播放」      → emit('play', item)，由页面决定怎么播
  *   - 「加入列表」      → emit('add', item)，组件不依赖列表实现
  */
 
 interface Props {
   /** 每个站点最多返回几条（1~30，宿主侧也会夹紧） */
   limit?: number
-  /** 可加入的播放列表；为空时只能新建 */
+  /** 可加入的播放歌单；为空时只能新建 */
   playlists?: readonly PlaylistOption[]
 }
 
 const props = withDefaults(defineProps<Props>(), { limit: 6, playlists: () => [] })
 
 const emit = defineEmits<{
-  /** 每个站点完成时返回实际视频链接；可由父页面保存或加入列表。 */
-  result: [result: MediaSearchResult]
   /** 用户点了「立即播放」，参数是选中那条视频 */
   play: [item: MediaSearchItem]
-  /** 加入列表：第二个参数是目标列表 id；null 表示「新建一个列表并加入」 */
+  /** 加入列表：第二个参数是目标歌单 id；null 表示「新建一个歌单并加入」 */
   add: [item: MediaSearchItem, playlistId: string | null]
-  dockResize: [height: number]
 }>()
 
-type PanelState = 'idle' | 'loading' | 'done' | 'empty' | 'error'
+const search = useSearchStore()
+const { mode, linkItem, linkError, linkLoading, activePanels, keyword, searching, inHost } = storeToRefs(search)
 
-/** 一个站点的结果面板；站点能力全在 source 里，面板只存状态 */
-interface Panel {
-  source: SearchSource
-  key: MediaSearchSource
-  state: PanelState
-  items: MediaSearchItem[]
-  error: string
-}
+// 组件上的 limit 仍然生效；真正执行搜索的是 store
+watch(() => props.limit, (value) => { search.limit = value }, { immediate: true })
 
-function createPanel(source: SearchSource): Panel {
-  return { source, key: source.key, state: 'idle', items: [], error: '' }
-}
-
-const song = defineModel<string>('song', { default: '' })
-const artist = defineModel<string>('artist', { default: '' })
-const album = defineModel<string>('album', { default: '' })
-const mode = ref<SearchModeKey>('song')
-const videoUrl = ref('')
-const linkItem = ref<MediaSearchItem | null>(null)
-const linkError = ref('')
-const linkLoading = ref(false)
-let linkSequence = 0
-watch(videoUrl, () => {
-  linkSequence += 1
-  linkLoading.value = false
-  linkItem.value = null
-  linkError.value = ''
-}, { flush: 'sync' })
-watch(mode, () => { linkSequence += 1; linkLoading.value = false })
-
-// 每个已知站点一个面板，顺序即注册表顺序；具体显示哪些由当前模式决定
-const panels = SEARCH_SOURCES.map((source) => reactive(createPanel(source)))
-const activePanels = computed(() => {
-  const keys = new Set(sourcesForMode(mode.value).map((source) => source.key))
-  return panels.filter((panel) => keys.has(panel.key))
-})
-
-const requestSeq = ref(0)
-const copiedUrl = ref('')
-
-/** 搜索关键词 = 三个输入框里非空的字段，用空格拼起来 */
-const keyword = computed(() =>
-  songKeyword({ song: song.value, artist: artist.value, album: album.value }),
-)
-
-const searching = computed(() => linkLoading.value || panels.some((panel) => panel.state === 'loading'))
-const canSearch = computed(() => (mode.value === 'song' ? song.value.trim() : videoUrl.value.trim()).length > 0 && !searching.value)
-const inHost = computed(() => hostBridge.ready)
 /** 支持粘贴哪些站点的链接，由注册表决定，不在模板里写死 */
 const supportedSites = SEARCH_SOURCES.map((source) => source.kindLabel).join(' / ')
 
-function applyResult(panel: Panel, result: MediaSearchResult): void {
-  panel.items = result.items
-  panel.error = result.error ?? ''
-  if (!result.ok || panel.error) {
-    panel.state = 'error'
-  } else {
-    panel.state = panel.items.length > 0 ? 'done' : 'empty'
-  }
-}
-
-async function search(): Promise<void> {
-  if (!canSearch.value) return
-
-  if (mode.value === 'link') {
-    const seq = ++linkSequence
-    linkError.value = ''
-    linkItem.value = null
-    linkLoading.value = true
-    try {
-      const item = await resolveVideoLink(videoUrl.value, sourcesForMode('link'))
-      if (seq === linkSequence) linkItem.value = item
-    } catch (error) {
-      if (seq === linkSequence) linkError.value = error instanceof Error ? error.message : String(error)
-    } finally {
-      if (seq === linkSequence) linkLoading.value = false
-    }
-    return
-  }
-
-  const seq = ++requestSeq.value
-  copiedUrl.value = ''
-  for (const panel of panels) {
-    panel.state = 'loading'
-    panel.error = ''
-    panel.items = []
-  }
-
-  await searchSongVideos(
-    { song: song.value, artist: artist.value, album: album.value },
-    sourcesForMode('song'),
-    props.limit,
-    (result) => {
-      if (seq !== requestSeq.value) return
-      const panel = panels.find((entry) => entry.key === result.source)
-      if (panel) applyResult(panel, result)
-      emit('result', result)
-    },
-  )
-}
+const copiedUrl = ref('')
 
 onBeforeUnmount(() => {
-  requestSeq.value += 1
-  linkSequence += 1
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   document.removeEventListener('keydown', onDocumentKeydown)
   document.removeEventListener('scroll', onViewportChange, true)
   window.removeEventListener('resize', onViewportChange)
 })
-defineExpose({ search, clear })
 
-function clear(): void {
-  requestSeq.value += 1
-  song.value = ''
-  artist.value = ''
-  album.value = ''
-  videoUrl.value = ''
-  linkItem.value = null
-  linkError.value = ''
-  copiedUrl.value = ''
-  for (const panel of panels) {
-    panel.state = 'idle'
-    panel.error = ''
-    panel.items = []
-  }
-}
+// 兼容原来的用法：外部通过 ref 调 search() / clear()，真正执行在 store 里
+defineExpose({ search: () => search.search(), clear: () => search.clear() })
+
 
 function openItem(item: MediaSearchItem): void {
   void host.openExternalUrl(item.url)
@@ -291,12 +175,12 @@ function formatDuration(seconds: number): string {
 }
 
 /** 站点专属的元信息文案（播放量写法等）；没配就只显示作者 */
-function metaText(panel: Panel, item: MediaSearchItem): string[] {
+function metaText(panel: SearchPanel, item: MediaSearchItem): string[] {
   return panel.source.formatMeta?.(item) ?? []
 }
 
 /** 宿主不可用或该站点报错时，给这个站点自己的网页版搜索入口 */
-function panelFallback(panel: Panel): string {
+function panelFallback(panel: SearchPanel): string {
   const query = keyword.value.trim()
   return query ? panel.source.searchUrl(query) : ''
 }
@@ -315,10 +199,6 @@ function panelFallback(panel: Panel): string {
         {{ inHost ? '宿主已连接' : '浏览器预览（无宿主）' }}
       </span>
     </header>
-
-    <AppHeader v-model:song="song" v-model:artist="artist" v-model:album="album"
-      v-model:url="videoUrl" v-model:mode="mode" :busy="searching" :can-submit="canSearch"
-      @submit="search" @dock-resize="emit('dockResize', $event)" />
 
     <template v-if="mode === 'link'">
       <p v-if="linkLoading" class="vs-state" role="status">正在读取视频标题、封面和作者…</p>

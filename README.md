@@ -13,10 +13,11 @@ app端/
 │  ├─ vite.config.ts           # base:'./'，为自定义协议/相对路径准备
 │  └─ src/
 │     ├─ main.ts               # 挂载前先完成宿主对象绑定
-│     ├─ App.vue
-│     ├─ router/index.ts       # hash 路由（app:// 与 file:// 下都可靠）
+│     ├─ App.vue               # ★ 应用外壳：侧边栏 + 顶部搜索栏 + 内容区（RouterView）+ 底部播放条
+│     ├─ router/index.ts       # hash 路由（app:// 与 file:// 下都可靠），meta.sidebar 决定要不要外壳
 │     ├─ stores/app.ts         # Pinia 示例 store
-│     ├─ stores/playlist.ts    # 多播放列表仓库（核心 + 列表库 + 导入导出）
+│     ├─ stores/search.ts      # ★ 搜索状态（关键词 / 模式 / 各站点结果），跨页面保留
+│     ├─ stores/playlist.ts    # 多播放列表仓库（播放队列 + 歌单库 + 导入导出）
 │     ├─ stores/settings.ts    # 设置面板状态
 │     ├─ playlist/             # 播放核心 / 列表库 / 存档 / 播放适配
 │     ├─ search/               # ★ 站点注册表：sourceKeys.ts / sources.ts / modes.ts / hostSources.ts
@@ -25,7 +26,7 @@ app端/
 │     ├─ components/QueuePlaylistButton.vue # ★ 播放条音量右边的播放列表按钮（显示当前播放队列）
 │     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
 │     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
-│     ├─ views/SearchView.vue  # 搜索页（侧边栏 + 搜索结果）
+│     ├─ views/SearchView.vue  # 搜索页内容（搜索栏在外壳里，这里只有结果和提示）
 │     └─ views/PlaylistView.vue # ★ 歌单详情页（/playlist/:id）
 ├─ host/                       # 宿主：C# / WinForms / CefSharp
 │  ├─ Program.cs               # CEF 初始化、自定义 app:// 协议注册
@@ -190,6 +191,32 @@ const raw = await window.hostApi.getHostInfo()
 ### 新增一个页面
 
 在 `renderer/src/views/` 新建 `XxxView.vue`，然后到 `renderer/src/router/index.ts` 的 `routes` 里注册即可（**保持 hash 路由**，`app://` 与 `file://` 下都可靠）。
+
+想让页面用「左侧歌单栏 + 顶部搜索栏」这套外壳，就在路由 `meta` 里加 `sidebar: true`：
+
+```ts
+{ path: '/playlist/:id', name: 'playlist', component: () => import('@/views/PlaylistView.vue'), meta: { title: '播放列表', sidebar: true } }
+```
+
+加了之后页面只渲染**内容区**（`.shell-content`，自己滚动），外壳（侧边栏 / 搜索栏 / 播放条）由 `App.vue` 常驻，换页面时不会重建、也不会滚走。没加 `sidebar` 的页面（首页、播放器调试页）照旧占满整个窗口。
+
+### 应用外壳（`App.vue`）
+
+```
+┌───────────┬─────────────────────────────┐
+│           │  AppHeader（fixed，浮在上面）│  ← 常驻；展开时盖住内容，不推内容
+│ 歌单侧栏  ├─────────────────────────────┤
+│           │  RouterView（内容区，自己滚）│  ← 只有这里跟着路由换
+└───────────┴─────────────────────────────┘
+             QueuePlayer（底部播放条，fixed）
+```
+
+- 布局用 CSS Grid：`.app-shell.has-shell` 两列（`--mp-sidebar-w` + 剩余）、一行；`.shell-content` 是唯一的滚动容器。所以滚内容区时，侧边栏、搜索栏、播放条都不动。
+- **顶部搜索栏是 `position: fixed` 的覆盖层**，不参与布局：内容区只留一条固定的 `--mp-header-h: 84px`（收起时的高度）顶部留白。搜索栏展开（模式圆点 / 说明 / 歌手专辑）时是往下长、盖住内容，**内容区位置一点不动**；内容滚动时会滑到它下面。
+
+  ![搜索栏展开时盖住内容、内容不动](docs/shell-search-overlay.png)
+- 搜索栏属于外壳，关键词 / 模式 / 结果都在 `stores/search.ts` 里，换页面不丢；在外壳搜索栏回车时如果不在搜索页，会先回搜索页再搜。
+- 底部播放条也是全局 `position: fixed`，有侧边栏时让开左边一列。
 
 ## 音频播放器组件（`AudioPlayer.vue`）
 
@@ -488,45 +515,44 @@ Cookie 是登录凭据，不要上传或提交到仓库；过期后需重新导�
 
 ## 按歌曲信息搜索视频
 
-启动 `pnpm dev` 或构建后 `pnpm start`，在首页点「打开搜索页」（`/#/search`）。歌曲名必填，作者和专辑可选；两个平台各自显示结果，默认各 6 条，支持打开、复制视频链接。搜索只获取视频信息，点击「立即播放」会把它插到播放器列表里正在播放的下一首并开始解析、在线接收音频（**不往任何歌单里加东西**），点击「加入列表」会让你选择加到哪个播放列表（也可以现场新建一个）。
+启动 `pnpm dev` 或构建后 `pnpm start`，在首页点「打开搜索页」（`/#/search`）。**搜索栏在应用外壳里**（侧边栏上方那一行，歌单详情页也有），歌曲名必填，作者和专辑可选；两个平台各自显示结果，默认各 6 条，支持打开、复制视频链接。搜索只获取视频信息，点击「立即播放」会把它插到播放队列里正在播放的下一首并开始解析、在线接收音频（**不往任何歌单里加东西**），点击「加入列表」会让你选择加到哪个歌单（也可以现场新建一个）。
 
-可复用组件在 `renderer/src/components/VideoSearch.vue`，父页面通过 `result` 事件接收每个站点结果，`add` 事件带上用户选的目标列表：
+搜索状态在 `renderer/src/stores/search.ts`（关键词 / 模式 / 每个站点的结果面板 / 链接模式解析结果）。**换页面不会清空搜索结果**：去歌单页转一圈回来，结果和输入都还在；在歌单页按回车会自动回到搜索页再搜。
+
+`renderer/src/components/VideoSearch.vue` 只负责画结果面板、选「加入哪个歌单」：
 
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
 import VideoSearch from '@/components/VideoSearch.vue'
-import type { MediaSearchItem, MediaSearchResult } from '@/bridge/host'
+import type { MediaSearchItem } from '@/bridge/host'
 import type { PlaylistOption } from '@/playlist/library'
 
-const song = ref('晴天')
-const artist = ref('周杰伦')
-const album = ref('叶惠美')
-const playlists = ref<PlaylistOption[]>([])
-const links = ref<Record<string, string[]>>({})
+defineProps<{ playlists: PlaylistOption[] }>()
 
-function receive(result: MediaSearchResult) {
-  links.value[result.source] = result.items.map(item => item.url)
+function play(item: MediaSearchItem) {
+  // 立即播放：页面自己决定怎么播（搜索页用的是 playlist.playNow）
 }
 function add(item: MediaSearchItem, playlistId: string | null) {
-  // playlistId 为 null 表示用户点了「新建列表并加入」
+  // playlistId 为 null 表示用户点了「新建歌单并加入」
 }
 </script>
 
 <template>
-  <VideoSearch
-    v-model:song="song"
-    v-model:artist="artist"
-    v-model:album="album"
-    :limit="6"
-    :playlists="playlists"
-    @result="receive"
-    @add="add"
-  />
+  <VideoSearch :limit="6" :playlists="playlists" @play="play" @add="add" />
 </template>
 ```
 
-`result` 的结构为 `{ ok, source, keyword, items, error }`。`items` 包含 `id`、`title`、`author`（UP 主或频道名）、`url`（视频页链接）、`thumbnail`、`duration`（秒）、`playCount`；每个站点结束时分别触发一次。`play` 事件返回用户点了「立即播放」的条目。组件也通过模板 ref 暴露 `search()` 和 `clear()`；清空或卸载组件会忽略旧请求的结果，并关掉「加入列表」浮层。
+| Props | 说明 |
+| --- | --- |
+| `limit` | 每个站点最多几条（1~30，默认 6；实际写进 search store） |
+| `playlists` | 「加入列表」浮层里可选的目标歌单 |
+
+| 事件 | 说明 |
+| --- | --- |
+| `play` | 用户点了「立即播放」，参数是选中的视频 |
+| `add` | 加入歌单：`(item, playlistId)`，`playlistId` 为 `null` 表示新建并加入 |
+
+面板里的条目结构见 `stores/search.ts` 的 `panels`：`items` 包含 `id`、`title`、`author`（UP 主或频道名）、`url`（视频页链接）、`thumbnail`、`duration`（秒）、`playCount`。组件也通过模板 ref 暴露 `search()` / `clear()`（内部转给 store）；「加入列表」浮层在点外面 / `Esc` 时收起。
 
 仅调用搜索逻辑可使用 `renderer/src/search/songVideoSearch.ts` 的 `searchSongVideos`，传入歌曲信息和站点列表即可，无需渲染组件：
 

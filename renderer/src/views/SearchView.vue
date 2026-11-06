@@ -13,7 +13,6 @@ import { trackFromSearch } from '@/playlist/hostAdapter'
 
 const playlist = usePlaylistStore()
 const status = ref('搜索视频后可以加入列表，或立即播放。')
-const searchDockHeight = ref(92)
 
 const playlistOptions = computed<PlaylistOption[]>(() => playlist.playlists.map((record) => ({
   id: record.id,
@@ -42,7 +41,7 @@ async function onPlay(item: MediaSearchItem): Promise<void> {
 </script>
 
 <template>
-  <main class="page" :style="{ paddingTop: `${searchDockHeight + 24}px` }">
+  <main class="page">
     <header class="head">
       <h1>搜视频 · 找链接 · 直接听</h1>
       <p>
@@ -56,7 +55,6 @@ async function onPlay(item: MediaSearchItem): Promise<void> {
       :playlists="playlistOptions"
       @play="onPlay"
       @add="onAdd"
-      @dock-resize="searchDockHeight = $event"
     />
 
     <p class="hint" role="status">{{ status }}</p>

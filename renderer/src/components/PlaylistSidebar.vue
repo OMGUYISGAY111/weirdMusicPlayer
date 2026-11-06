@@ -141,7 +141,6 @@ async function onExport(): Promise<void> {
   <aside ref="sideEl" class="side" aria-label="我的歌单">
     <nav class="side-nav">
       <RouterLink to="/">← 首页</RouterLink>
-      <RouterLink to="/search" :class="{ 'is-current': route.name === 'search' }">搜索视频</RouterLink>
     </nav>
 
     <p class="side-title">我的歌单 <span>{{ playlist.playlists.length }}</span></p>
@@ -208,12 +207,11 @@ async function onExport(): Promise<void> {
 
 <style scoped>
 .side {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  /* 外壳网格的第一列（App.vue），自己一列一滚，不跟着内容区动 */
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
   z-index: 30;
-  width: var(--mp-sidebar-w);
   display: flex;
   flex-direction: column;
   gap: 10px;
