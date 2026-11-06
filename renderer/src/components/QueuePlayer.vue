@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from 'vue'
 import AudioPlayer from './AudioPlayer.vue'
+import QueuePlaylistButton from './QueuePlaylistButton.vue'
 import { usePlaylistStore } from '@/stores/playlist'
 import { createHostMediaController } from '@/playback/hostMediaController'
 import type { PlaybackMode } from '@/playlist/playlist'
@@ -54,7 +55,12 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
       :title="playlist.currentTrack?.title || '播放列表'"
       :artist="playlist.currentTrack?.artist"
       :cover="playlist.currentTrack?.cover"
-    />
+    >
+      <!-- 音量右边的播放列表按钮：展开正在使用的播放队列 -->
+      <template #actions>
+        <QueuePlaylistButton />
+      </template>
+    </AudioPlayer>
   </div>
 </template>
 

@@ -25,6 +25,8 @@
 
 搜索结果的「加入列表」会弹出目标列表菜单（`VideoSearch.vue`，teleport 到 body 的浮层）：选任意列表加入，或「＋ 新建列表并加入」（新列表不会抢走当前播放）。同一首再次加入只补全标题/作者/封面，不会重复。`立即播放` = 加进当前列表并播放。
 
+底部播放条音量右边还有一个播放列表按钮（`components/QueuePlaylistButton.vue`，挂 `AudioPlayer` 的 `actions` 插槽）：展开的是**播放队列**而不是选中列表，当前曲目高亮并带状态标签；点别的歌走 `playFrom(播放队列, 曲目)`，点当前曲目是暂停 / 继续。它只读 store，不改条目，所以列表增删仍然只在搜索页列表里做。
+
 ## 存档与导入导出
 
 - localStorage key：`music-player.playlists.v2`，格式 `{ version: 2, activeId, playlists: [...] }`。旧版单列表存档 `music-player.playlist.v1` 在首次启动时升级成「我的音乐」列表，旧键保留不销毁。

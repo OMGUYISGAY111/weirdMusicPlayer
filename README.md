@@ -21,6 +21,7 @@ app端/
 │     ├─ playlist/             # 播放核心 / 列表库 / 存档 / 播放适配
 │     ├─ search/               # ★ 站点注册表：sourceKeys.ts / sources.ts / modes.ts / hostSources.ts
 │     ├─ components/PlaylistBar.vue    # 列表栏（切换 / 新建 / 重命名 / 删除 / 导入 / 导出）
+│     ├─ components/QueuePlaylistButton.vue # ★ 播放条音量右边的播放列表按钮（显示当前播放队列）
 │     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
 │     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
 │     └─ views/HomeView.vue    # Hello World 演示页
@@ -232,6 +233,17 @@ function onPick(event: Event) {
 | `error` | `message` | 解码/加载失败 |
 
 对外方法（通过 `ref` 调用）：`play()`、`pause()`、`toggle()`、`seekTo(seconds)`、`setVolume(0~1)`、`toggleMute()`。
+
+| 插槽 | 说明 |
+| --- | --- |
+| `actions` | 音量右边的扩展位。底部播放条把「播放列表」按钮（`QueuePlaylistButton.vue`）放在这里；组件本身不依赖播放列表数据，不传插槽时就是最初的三件套 |
+
+```vue
+<AudioPlayer :file="file">
+  <!-- 放在音量图标右侧、播放条内部，样式与音量按钮一致 -->
+  <template #actions><QueuePlaylistButton /></template>
+</AudioPlayer>
+```
 
 全站配色只走 [`renderer/src/styles/main.css`](renderer/src/styles/main.css) 里的 `--mp-*` 令牌：**组件里不允许再写死色值**，也不再保留 `--bg` / `--panel` / `--accent` 这类旧变量。默认是浅色（白底 + 主题红），换主题只在 `:root` 覆盖变量：
 
@@ -602,6 +614,17 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - 底部播放条显示的是**播放队列**的列表名；标签上的 `♪` 标出哪个列表是当前播放队列，选中态是另一个高亮。
 - 每个列表记住自己的播放模式、当前曲目和最近播放记录；没在播放的列表不显示"当前曲目"。
 - 对正在播放的列表增删改走播放器（保证队列一致），对其它列表的增删改只改存档；删除正在播放的列表会停掉播放，播放队列落到剩下的列表上。
+
+**播放条音量右边的播放列表按钮**（[`QueuePlaylistButton.vue`](renderer/src/components/QueuePlaylistButton.vue)，通过 `AudioPlayer` 的 `actions` 插槽挂在音量图标右侧）展开的是**正在使用的播放列表**，也就是播放队列：
+
+![播放条上的播放列表按钮](docs/player-queue-panel.png)
+
+- 面板标题是播放队列的列表名和条目数，当前曲目高亮并标出状态（正在播放 / 已暂停 / 解析中 / 缓冲中 / `3s 后重试`）。
+- 点任意一首 = 切到那首（走 `playFrom(播放队列, 曲目)`，不离开当前队列）；点当前曲目 = 暂停 / 继续。
+- 打开时会把当前曲目滚进可视区；队列长了自己滚动。点面板外面或按 `Esc` 收起（`Esc` 收起后焦点回到按钮）。
+- 这里**不受搜索页选中列表影响**：正在浏览别的列表时，按钮里显示的仍是正在播的那份队列。队列为空时整个播放条都不显示，按钮也跟着藏起来。
+
+手动回归：`pnpm dev` 后播一首歌，点音量右边的按钮 → 面板里应是播放队列的列表名和条目；点别的歌能切歌（面板保持展开）、点当前曲目能暂停 / 继续；点面板外面或按 `Esc` 收起；把窗口拖窄，浮层不应越出视口。
 
 实现上只有一个播放核心（[`playlist.ts`](renderer/src/playlist/playlist.ts)）+ 一份列表库（[`library.ts`](renderer/src/playlist/library.ts)）：核心状态只写回**播放队列**对应的记录，所以浏览别的列表不会把 A 的歌写进 B；`playFrom(listId, trackId?)` 是唯一会切换播放队列的入口。
 

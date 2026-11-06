@@ -564,6 +564,9 @@ defineExpose({
           @input="onVolumeInput"
         />
       </div>
+
+      <!-- 音量右侧的扩展位：播放条在这里放「播放列表」按钮（组件本身不依赖列表数据） -->
+      <slot name="actions" />
     </div>
 
     <p v-if="errorMessage" class="mp-error">{{ errorMessage }}</p>
