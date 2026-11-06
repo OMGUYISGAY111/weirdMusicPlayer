@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {
   LEGACY_PLAYLIST_STORAGE_KEY,
   PLAYLIST_LIBRARY_STORAGE_KEY,
+  QUEUE_STORAGE_KEY,
   createPlaylistLibraryPersistence,
+  createQueuePersistence,
   libraryFileText,
 } from '../src/playlist/persistence.ts'
 import { createLibrary, createRecord, parseLibraryText } from '../src/playlist/library.ts'
@@ -110,4 +112,70 @@ test('导出文件带版本号和时间戳，能被导入解析', () => {
   const parsed = parseLibraryText(text)
   assert.equal(parsed.playlists[0].name, '通勤')
   assert.deepEqual(parsed.playlists[0].items.map((item) => item.id), ['a'])
+})
+
+// ── 播放队列（独立于歌单） ──────────────────────────────────────────────
+
+test('播放队列存档：条目、当前曲目、模式、历史和来源都能读回，且用独立键', () => {
+  const storage = memoryStorage()
+  const persistence = createQueuePersistence(() => storage)
+  persistence.save({
+    sourceListId: 'p1',
+    items: [track('a'), track('b')],
+    currentId: 'b',
+    mode: 'shuffle',
+    history: ['a', 'b'],
+  })
+  assert.ok(storage.has(QUEUE_STORAGE_KEY))
+
+  const restored = persistence.load()
+  assert.equal(restored.sourceListId, 'p1')
+  assert.deepEqual(restored.items.map((item) => item.id), ['a', 'b'])
+  assert.equal(restored.currentId, 'b')
+  assert.equal(restored.mode, 'shuffle')
+  assert.deepEqual(restored.history, ['a', 'b'])
+})
+
+test('播放队列存档：扔掉运行期地址、补正当前曲目与历史', () => {
+  const storage = memoryStorage()
+  storage.setItem(QUEUE_STORAGE_KEY, JSON.stringify({
+    version: 1,
+    sourceListId: 'p1',
+    items: [
+      track('a'),
+      { id: 'blob', title: '临时', source: { kind: 'audio', url: 'blob:http://x/1' } },
+      { id: 'stream', title: '代理', source: { kind: 'audio', url: 'stream://media/1' } },
+      { id: 'file', title: '本地文件', source: { kind: 'audio', file: {} } },
+    ],
+    currentId: 'missing',
+    mode: 'nope',
+    history: ['a', 'missing', 42],
+  }))
+  const restored = createQueuePersistence(() => storage).load()
+  assert.deepEqual(restored.items.map((item) => item.id), ['a'])
+  assert.equal(restored.currentId, null)
+  assert.equal(restored.mode, 'sequential')
+  assert.deepEqual(restored.history, ['a'])
+})
+
+test('播放队列存档：内容没变不重复写盘，坏存档不阻止启动', () => {
+  const storage = memoryStorage()
+  const persistence = createQueuePersistence(() => storage)
+  const queue = { sourceListId: null, items: [track('a')], currentId: 'a', mode: 'sequential', history: ['a'] }
+  persistence.save(queue)
+  persistence.save(queue)
+  assert.equal(storage.writes, 1)
+
+  const broken = memoryStorage()
+  broken.setItem(QUEUE_STORAGE_KEY, '{broken')
+  const reports = []
+  const loaded = createQueuePersistence(() => broken, (message) => reports.push(message)).load()
+  assert.equal(loaded, null)
+  assert.ok(reports.at(-1).includes('无法读取'))
+  assert.equal(broken.getItem(QUEUE_STORAGE_KEY), '{broken', '损坏存档不覆盖')
+})
+
+test('没有队列存档时返回 null（由仓库按当前歌单种一份）', () => {
+  const storage = memoryStorage()
+  assert.equal(createQueuePersistence(() => storage).load(), null)
 })

@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { PlaylistTrack } from '@/playlist/playlist'
 import { findSourceInfo } from '@/search/sources'
 
-defineProps<{
+const props = defineProps<{
   items: readonly PlaylistTrack[]
   currentId: string | null
   busy?: boolean
   /** 当前播放列表的名字；不传时显示「播放列表」 */
   title?: string
+  /** 外层自己画标题和操作时传 false：只渲染歌曲行，列表跟着页面滚动 */
+  heading?: boolean
 }>()
 const emit = defineEmits<{
   play: [id: string]
@@ -22,11 +25,13 @@ function kindLabel(item: PlaylistTrack): string {
   if (item.source.kind === 'audio') return '音频'
   return findSourceInfo(item.source.kind)?.kindLabel ?? item.source.kind
 }
+
+const flat = computed(() => props.heading === false)
 </script>
 
 <template>
-  <section class="playlist" aria-label="播放列表">
-    <header>
+  <section class="playlist" :class="{ 'is-flat': flat }" aria-label="播放列表">
+    <header v-if="!flat">
       <h2>{{ title || '播放列表' }} <small>{{ items.length }} 首</small></h2>
       <button type="button" :disabled="!items.length" @click="emit('clear')">清空列表</button>
     </header>
@@ -56,6 +61,9 @@ function kindLabel(item: PlaylistTrack): string {
 
 <style scoped>
 .playlist { padding: 18px; background: var(--mp-panel); border: 1px solid var(--mp-border); border-radius: 14px; box-shadow: var(--mp-shadow-sm); }
+/* 详情页用：标题和操作由页面自己画，列表直接铺开、跟着页面滚 */
+.playlist.is-flat { padding: 6px 10px; }
+.playlist.is-flat ol { margin-top: 0; max-height: none; overflow: visible; }
 header, li { display: flex; align-items: center; gap: 12px; }
 header { justify-content: space-between; }
 h2 { margin: 0; font-size: 17px; }

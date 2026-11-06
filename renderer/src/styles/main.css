@@ -35,6 +35,9 @@
   --mp-shadow: 0 10px 30px color-mix(in srgb, var(--mp-text) 10%, transparent);
   --mp-shadow-lg: 0 24px 60px color-mix(in srgb, var(--mp-text) 18%, transparent);
 
+  /* 布局：搜索页 / 歌单详情页左侧播放列表侧边栏的宽度（App.vue 用它让开位置） */
+  --mp-sidebar-w: 232px;
+
   color-scheme: light;
   font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
   font-synthesis: none;

@@ -3,12 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlaylistStore } from '@/stores/playlist'
 
 /**
- * 播放条音量右边的「播放列表」按钮：展开的是**正在使用的播放列表**，
- * 也就是播放队列（`playerListId` 对应的列表），不是搜索页上正在浏览的那个列表。
+ * 播放条音量右边的「播放队列」按钮：展开的是播放器**自己那份队列**
+ * （独立于所有歌单，`music-player.queue.v1`），不是正在浏览的歌单。
  *
- * 只读 store：名字、条目、当前曲目都来自核心状态；点一首歌 = `playFrom(播放队列)`，
- * 点当前曲目 = 暂停 / 继续。面板挂载在播放条内部（不 teleport），
- * 配色只用 --mp-* 令牌。
+ * 只读 store：条目、当前曲目都来自核心状态；点一首歌 = 在队列里切过去（`play`），
+ * 点当前曲目 = 暂停 / 继续。面板挂载在播放条内部（不 teleport），配色只用 --mp-* 令牌。
  */
 const playlist = usePlaylistStore()
 
@@ -22,7 +21,7 @@ const status = computed(() => playlist.state.status)
 /** 解析 / 加载 / 缓冲都算「忙」，面板里的当前曲目会标出来 */
 const busy = computed(() => ['resolving', 'loading', 'buffering'].includes(status.value))
 
-const buttonTitle = computed(() => `播放列表 · ${playlist.playerName}（${items.value.length} 首）`)
+const buttonTitle = computed(() => `播放队列（${items.value.length} 首）${playlist.queueSource ? ` · 从「${playlist.queueSource}」载入` : ''}`)
 
 async function toggle(): Promise<void> {
   if (open.value) {
@@ -44,7 +43,7 @@ function close(returnFocus = false): void {
   if (returnFocus) buttonEl.value?.focus()
 }
 
-/** 点当前曲目 = 暂停 / 继续，点别的曲目 = 换歌（仍留在同一个播放队列里） */
+/** 点当前曲目 = 暂停 / 继续，点别的曲目 = 在队列里切过去（队列顺序不变） */
 function onPick(id: string): void {
   if (id === currentId.value) {
     if (['playing', 'loading', 'buffering', 'resolving'].includes(status.value)) {
@@ -54,7 +53,7 @@ function onPick(id: string): void {
     void playlist.resume()
     return
   }
-  void playlist.playFrom(playlist.playerListId, id)
+  void playlist.play(id)
 }
 
 /** 当前曲目的状态标签；非当前曲目返回空串 */
@@ -130,10 +129,13 @@ onBeforeUnmount(() => {
 
     <div v-if="open" class="queue-panel" role="dialog" :aria-label="buttonTitle">
       <header class="queue-head">
-        <span class="queue-name" :title="playlist.playerName">{{ playlist.playerName }}</span>
+        <span class="queue-name">{{ playlist.queueName }}</span>
         <span class="queue-count">{{ items.length }} 首</span>
       </header>
-      <p class="queue-hint">当前播放队列 · 点歌曲切换</p>
+      <p class="queue-hint">
+        <template v-if="playlist.queueSource">从「{{ playlist.queueSource }}」载入 · 独立于歌单 · </template>
+        点歌曲切换
+      </p>
 
       <ol v-if="items.length" class="queue-list">
         <li v-for="(item, index) in items" :key="item.id">

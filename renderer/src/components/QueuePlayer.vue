@@ -31,7 +31,10 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 <template>
   <div v-show="playlist.state.items.length" class="queue-dock">
     <div class="queue-controls">
-      <RouterLink to="/search">{{ playlist.playerName }}（{{ playlist.state.items.length }}）</RouterLink>
+      <RouterLink
+        to="/search"
+        :title="playlist.queueSource ? `播放队列（独立的一份）· 从「${playlist.queueSource}」载入` : '播放队列（独立的一份）'"
+      >{{ playlist.queueName }}（{{ playlist.state.items.length }}）</RouterLink>
       <button type="button" :disabled="!hostBridge.ready" @click="host.openLogFolder()">打开日志</button>
       <label>播放模式
         <select v-model="mode" aria-label="播放模式">

@@ -5,7 +5,11 @@ import type { PlaylistTrack } from '../playlist/playlist'
 import { resolveTrack } from '../playlist/hostAdapter'
 import { connectPlaylistPlayback } from '../playlist/playbackAdapter'
 import type { PlaybackController } from '../playback/types'
-import { createPlaylistLibraryPersistence, libraryFileText } from '../playlist/persistence'
+import {
+  createPlaylistLibraryPersistence,
+  createQueuePersistence,
+  libraryFileText,
+} from '../playlist/persistence'
 import {
   activeRecord,
   appendItems,
@@ -31,7 +35,7 @@ export interface AddToPlaylistResult {
   existing: boolean
 }
 
-/** 覆盖 / 追加播放队列的结果；message 直接拿去显示 */
+/** 覆盖 / 追加 / 插队的结果；message 直接拿去显示 */
 export interface QueueUpdateResult {
   ok: boolean
   message: string
@@ -44,19 +48,18 @@ export interface PlaylistTransferResult {
 }
 
 /**
- * 多播放列表状态仓库。
+ * 三份状态，**互不影响**：
  *
- * 两个概念**互不影响**：
- *   - 选中列表（activeId）：界面上正在浏览 / 编辑的列表，切换它只改选中项，不碰播放器；
- *   - 播放队列（playerListId）：播放核心里现在装着的那份列表，只有从列表里点「播放」
- *     （或标签的「覆盖播放队列」）才会切换 —— 切歌时先停掉当前音频，再把目标列表灌进核心。
- *     搜索页「立即播放」只往播放队列里插一首并开播，不切换队列、不动选中列表。
+ *   - 选中列表（activeId）：界面上正在浏览 / 编辑的歌单，切换它只改选中项，不碰播放器；
+ *   - 播放队列（`queue` 核心 + `music-player.queue.v1`）：播放器自己的一份歌曲列表，
+ *     **独立于所有歌单**。「下一首播放」「立即播放」「追加到播放队列」「覆盖播放队列」只动它；
+ *   - 来源标记（playerListId）：队列是从哪份歌单载入的，只用来显示 ♪ 和「来源」文案。
+ *     歌单的内容 / 顺序永远不被播放操作改写；删掉这份歌单也只是摘掉标记，播放不中断。
  *
- * 实现上只有一个播放核心 + 一份列表库：
- *   - 核心状态（条目 / 模式 / 当前曲目 / 历史）只写回 **playerListId** 对应的记录，
- *     所以浏览别的列表不会把 A 的歌写进 B；
- *   - 对播放中列表的增删改走核心（保证正在播的队列一致），对其它列表的增删改直接改记录；
- *   - 删除正在播放的列表会停掉播放，并把播放队列落到剩下的列表上。
+ * 实现上只有一个播放核心 + 一份歌单库 + 一份队列存档：
+ *   - 歌单库的增删改只写 `music-player.playlists.v2`；
+ *   - 队列的条目 / 当前曲目 / 模式 / 历史只写 `music-player.queue.v1`；
+ *   - 从歌单开始播放 = 把那份歌单的歌曲**复制**进队列（`playFrom`），之后再怎么插队 / 追加都与歌单无关。
  */
 export const usePlaylistStore = defineStore('playlist', () => {
   const storageError = shallowRef('')
@@ -64,45 +67,42 @@ export const usePlaylistStore = defineStore('playlist', () => {
     () => window.localStorage,
     (message) => { storageError.value = message },
   )
+  const queuePersistence = createQueuePersistence(
+    () => window.localStorage,
+    // 只有失败才报，成功不要去清已经存在的歌单存储错误
+    (message) => { if (message) storageError.value = message },
+  )
 
   const library = shallowRef<PlaylistLibrary>(persistence.load())
-  const playerListId = ref(library.value.activeId)
-  const queue = createPlaylist(resolveTrack, { initial: toPlaylistData(activeRecord(library.value)) })
+
+  // 队列独立存档；第一次用（或从老版本升级）就按「当前选中的歌单」复制一份出来
+  const savedQueue = queuePersistence.load()
+  const queue = createPlaylist(resolveTrack, {
+    initial: savedQueue ?? toPlaylistData(activeRecord(library.value)),
+  })
   const state = shallowRef(queue.snapshot())
+  /** 队列从哪份歌单载入；和队列内容无关，只用于 ♪ 和「来源」 */
+  const playerListId = ref<string | null>(savedQueue ? savedQueue.sourceListId : library.value.activeId)
 
   let lastSaved = serializeLibrary(library.value)
 
   const playlists = computed(() => library.value.playlists)
   const activeId = computed(() => library.value.activeId)
-  /** 选中（正在浏览）的列表 */
+  /** 选中（正在浏览）的歌单 */
   const active = computed(() => activeRecord(library.value))
-  /** 播放器里现在装着的列表 */
-  const player = computed(() => library.value.playlists.find((record) => record.id === playerListId.value) ?? activeRecord(library.value))
-  const playerName = computed(() => player.value.name)
-  /** 当前列表的曲目：播放中的列表用核心实时数据，其它列表用存档数据 */
-  const activeItems = computed(() => activeId.value === playerListId.value ? state.value.items : active.value.items)
-  /** 只有选中列表正好是播放队列时，才标出「当前曲目」 */
+  /** 队列的来源歌单（可能已经被删） */
+  const player = computed(() => library.value.playlists.find((record) => record.id === playerListId.value) ?? null)
+  /** 播放队列在界面上的名字：它是一份独立列表，不再借歌单名 */
+  const queueName = computed(() => '播放队列')
+  /** 来源歌单的名字，没有就是空串 */
+  const queueSource = computed(() => player.value?.name ?? '')
+  /** 选中歌单的曲目（永远是歌单自己的存档内容，不掺队列） */
+  const activeItems = computed(() => active.value.items)
+  /** 只有正在看「来源歌单」时，才标出队列里的当前曲目 */
   const activeCurrentId = computed(() => activeId.value === playerListId.value ? state.value.currentId : null)
   const currentTrack = computed(() => state.value.items.find((item) => item.id === state.value.currentId))
 
-  /** 把核心的实时状态并回**播放队列**对应的记录（不落盘） */
-  function snapshotLibrary(): PlaylistLibrary {
-    const snapshot = state.value
-    return {
-      ...library.value,
-      playlists: library.value.playlists.map((record) => record.id === playerListId.value
-        ? {
-            ...record,
-            items: snapshot.items,
-            mode: snapshot.mode,
-            currentId: snapshot.currentId,
-            history: snapshot.history,
-          }
-        : record),
-    }
-  }
-
-  /** 写盘：内容没变就跳过，避免暂停 / 缓冲这类状态变化反复写 localStorage */
+  /** 写歌单库：内容没变就跳过，避免暂停 / 缓冲这类变化反复写 localStorage */
   function persist(next: PlaylistLibrary): void {
     library.value = next
     const text = serializeLibrary(next)
@@ -111,28 +111,39 @@ export const usePlaylistStore = defineStore('playlist', () => {
     persistence.save(next)
   }
 
+  /** 写队列存档：内容没变时适配器内部会跳过 */
+  function saveQueue(): void {
+    queuePersistence.save({
+      sourceListId: playerListId.value,
+      items: state.value.items,
+      currentId: state.value.currentId,
+      mode: state.value.mode,
+      history: state.value.history,
+    })
+  }
+
   onScopeDispose(queue.subscribe((value) => {
     state.value = value
-    persist(snapshotLibrary())
+    saveQueue()
   }))
   onScopeDispose(() => queue.dispose())
 
-  // ── 列表管理 ────────────────────────────────────────────────────────
+  // ── 歌单管理（只碰歌单库） ──────────────────────────────────────────
 
-  /** 切换正在浏览的列表：只改选中项，播放器完全不动 */
+  /** 切换正在浏览的歌单：只改选中项，播放器完全不动 */
   function activate(id: string): void {
     if (id === library.value.activeId) return
     if (!library.value.playlists.some((record) => record.id === id)) return
-    persist({ ...snapshotLibrary(), activeId: id })
+    persist({ ...library.value, activeId: id })
   }
 
-  /** 新建列表并选中它（不影响正在播放的列表） */
+  /** 新建歌单并选中它（不影响正在播放的队列） */
   function create(name?: string): string {
     const record = createRecord(
       createPlaylistId(),
       uniqueName(playlists.value.map((entry) => entry.name), name ?? '新建列表'),
     )
-    persist({ ...snapshotLibrary(), playlists: [...library.value.playlists, record], activeId: record.id })
+    persist({ ...library.value, playlists: [...library.value.playlists, record], activeId: record.id })
     return record.id
   }
 
@@ -141,85 +152,91 @@ export const usePlaylistStore = defineStore('playlist', () => {
     if (!clean) return
     const others = playlists.value.filter((record) => record.id !== id).map((record) => record.name)
     const finalName = uniqueName(others, clean)
-    const current = snapshotLibrary()
     persist({
-      ...current,
-      playlists: current.playlists.map((record) => record.id === id ? { ...record, name: finalName } : record),
+      ...library.value,
+      playlists: library.value.playlists.map((record) => record.id === id ? { ...record, name: finalName } : record),
     })
   }
 
-  /** 删除列表：只剩一个时不允许删；删掉正在播放的列表会停掉播放 */
+  /** 删除歌单：只剩一个时不允许删；**不影响播放队列**，只摘掉来源标记 */
   function removePlaylist(id: string): void {
-    const removingPlayer = id === playerListId.value
     if (library.value.playlists.length <= 1) return
     if (!library.value.playlists.some((record) => record.id === id)) return
-
-    const current = snapshotLibrary()
-    const remaining = current.playlists.filter((record) => record.id !== id)
-    const nextActiveId = current.activeId === id ? remaining[0]!.id : current.activeId
-
-    if (!removingPlayer) {
-      persist({ ...current, playlists: remaining, activeId: nextActiveId })
-      return
+    const remaining = library.value.playlists.filter((record) => record.id !== id)
+    persist({
+      ...library.value,
+      playlists: remaining,
+      activeId: library.value.activeId === id ? remaining[0]!.id : library.value.activeId,
+    })
+    if (playerListId.value === id) {
+      playerListId.value = null
+      saveQueue()
     }
-
-    // 播放队列被删：停掉播放，队列落到（新的）选中列表上
-    const nextPlayer = remaining.find((record) => record.id === nextActiveId) ?? remaining[0]!
-    library.value = { ...current, playlists: remaining, activeId: nextActiveId }
-    playerListId.value = nextPlayer.id
-    queue.replace(toPlaylistData(nextPlayer))
   }
 
   // ── 播放 ────────────────────────────────────────────────────────────
 
-  /** 播放器自己的继续 / 重播（底部播放条用），不切换列表 */
+  /** 播放器自己的继续 / 重播（底部播放条用），不碰歌单 */
   function play(id?: string): Promise<void> {
     return queue.play(id)
   }
 
   /**
-   * 从某个列表开始播放：列表不是当前播放队列时，先把旧队列状态并回库，
-   * 再把目标列表灌进核心（会停掉当前音频），最后播放指定曲目。
-   * 这是唯一会改变播放器状态的列表操作。
+   * 从某份歌单开始播放：把这份歌单的歌曲**复制**成播放队列（歌单本身不动），再播指定曲目。
+   * 队列已经是这份歌单载入的，就不重置队列，只切到（必要时先补进）这一首。
    */
   async function playFrom(listId: string, trackId?: string): Promise<void> {
     const target = library.value.playlists.find((record) => record.id === listId)
     if (!target) throw new Error('播放列表不存在')
+    if (listId !== library.value.activeId) persist({ ...library.value, activeId: listId })
 
-    if (listId === playerListId.value) {
-      if (listId !== library.value.activeId) persist({ ...snapshotLibrary(), activeId: listId })
+    if (listId !== playerListId.value) {
+      playerListId.value = listId
+      queue.replace(toPlaylistData(target))
+      saveQueue()
       await queue.play(trackId)
       return
     }
 
-    const current = snapshotLibrary()
-    library.value = { ...current, activeId: listId }
-    playerListId.value = listId
-    queue.replace(toPlaylistData(target))
+    // 同一个来源：队列里没有这首（比如之前被移除了）就先插到当前曲目后面再播
+    if (trackId && !state.value.items.some((item) => item.id === trackId)) {
+      const track = target.items.find((item) => item.id === trackId)
+      if (track) {
+        queue.setItems(insertAfterCurrent(state.value.items, state.value.currentId, {
+          ...track,
+          source: { ...track.source },
+        }).items)
+      }
+    }
     await queue.play(trackId)
   }
 
   /**
-   * 用某个列表整体覆盖播放队列并开始播放：先停掉当前音频，把目标列表灌进核心，
-   * 再从它记住的当前曲目（没有就从第一首）开始播。搜索页列表标签的「覆盖播放队列」用它。
+   * 用某份歌单覆盖播放队列（队列变成这份歌单的副本）并开始播放。
+   * 歌单本身不变；侧边栏的「覆盖播放队列」用它。
    */
   async function replaceQueueAndPlay(id: string): Promise<QueueUpdateResult> {
     const target = library.value.playlists.find((record) => record.id === id)
     if (!target) return { ok: false, message: '播放列表不存在' }
     if (!target.items.length) return { ok: false, message: `「${target.name}」是空列表，没有可播放的歌曲` }
-    const wasQueue = id === playerListId.value
-    await playFrom(id)
+
+    const wasSource = id === playerListId.value
+    if (id !== library.value.activeId) persist({ ...library.value, activeId: id })
+    playerListId.value = id
+    queue.replace(toPlaylistData(target))
+    saveQueue()
+    await queue.play()
     return {
       ok: true,
-      message: wasQueue
-        ? `播放队列已经是「${target.name}」，已重新开始播放`
-        : `播放队列已换成「${target.name}」（${target.items.length} 首），正在播放`,
+      message: wasSource
+        ? `${queueName.value}已按「${target.name}」重新载入（${target.items.length} 首），正在播放`
+        : `${queueName.value}已换成「${target.name}」（${target.items.length} 首），正在播放`,
     }
   }
 
   /**
-   * 把某个列表追加到播放队列末尾：不打断正在播的歌，只重排队列。
-   * 队列里已有的同一首歌不重复插入，而是被移到新加的位置（见 `appendItems`）。
+   * 把某份歌单追加到队列末尾：不打断正在播的歌，只重排队列；
+   * 队列里已有的同一首歌被移到新加的位置（见 `appendItems`），歌单本身不变。
    */
   function appendToQueue(id: string): QueueUpdateResult {
     const target = library.value.playlists.find((record) => record.id === id)
@@ -227,32 +244,30 @@ export const usePlaylistStore = defineStore('playlist', () => {
     if (!target.items.length) return { ok: false, message: `「${target.name}」是空列表，没有可加入的歌曲` }
 
     const current = state.value.items
-    const queueName = player.value.name
     const next = appendItems(current, target.items)
     const unchanged = next.items.length === current.length
       && next.items.every((item, index) => item.id === current[index]!.id)
 
     if (unchanged) {
-      return { ok: true, message: `「${target.name}」的歌曲已经在「${queueName}」末尾，顺序没有变化` }
+      return { ok: true, message: `「${target.name}」的歌曲已经在${queueName.value}末尾，顺序没有变化` }
     }
 
     queue.setItems(next.items)
-    const parts = [`已把「${target.name}」的 ${target.items.length} 首追加到「${queueName}」末尾`]
+    const parts = [`已把「${target.name}」的 ${target.items.length} 首追加到${queueName.value}末尾`]
     if (next.moved) parts.push(`其中 ${next.moved} 首原本就在队列里，已移到新位置`)
     return { ok: true, message: parts.join('，') }
   }
 
   /**
-   * 「下一首播放」：把一首歌插到播放队列里**正在播放**的下一首。
-   * 队列里已经有同一首时把它移过去（不重复），当前曲目不动，正在播的歌也不会中断。
+   * 「下一首播放」：把一首歌插到**播放队列**里正在播放的下一首。
+   * 只动队列（不碰任何歌单）；队列里已有同一首就把它移过去，不重复。
    */
   function insertNext(track: PlaylistTrack): QueueUpdateResult {
     const currentItems = state.value.items
     const playingId = state.value.currentId
-    const queueName = player.value.name
 
     if (playingId !== null && playingId === track.id) {
-      return { ok: true, message: `「${track.title}」正在播放，队列没有变化` }
+      return { ok: true, message: `「${track.title}」正在播放，${queueName.value}没有变化` }
     }
 
     // 复制一份条目，避免两个列表共用同一个对象
@@ -266,8 +281,8 @@ export const usePlaylistStore = defineStore('playlist', () => {
       return {
         ok: true,
         message: anchor
-          ? `「${track.title}」已经在「${queueName}」的下一首，顺序没有变化`
-          : `「${track.title}」已经在「${queueName}」最前面，顺序没有变化`,
+          ? `「${track.title}」已经在${queueName.value}的下一首，顺序没有变化`
+          : `「${track.title}」已经在${queueName.value}最前面，顺序没有变化`,
       }
     }
 
@@ -276,19 +291,17 @@ export const usePlaylistStore = defineStore('playlist', () => {
       ok: true,
       message: anchor
         ? `已把「${track.title}」放到「${anchor.title}」后面播放`
-        : `已把「${track.title}」放到「${queueName}」最前面`,
+        : `已把「${track.title}」放到${queueName.value}最前面`,
     }
   }
 
   /**
-   * 搜索结果「立即播放」：只动**播放队列**，不碰任何歌单内容 ——
-   * 播放队列还是原来那份（不会切到正在浏览的列表），正在浏览的列表也不会被加入这首歌。
-   *
+   * 搜索结果「立即播放」：只动**播放队列**，不碰任何歌单。
    *   - 队列里没有这首 → 按「下一首播放」插到正在播放的那首后面，然后立刻播它；
    *   - 队列里已经有 → 直接跳过去播，队列顺序不变。
    */
   async function playNow(track: PlaylistTrack): Promise<QueueUpdateResult> {
-    // 复制一份条目，避免和搜索结果 / 其它列表共用同一个对象
+    // 复制一份条目，避免和搜索结果 / 歌单共用同一个对象
     const incoming = { ...track, source: { ...track.source } }
     if (!state.value.items.some((item) => item.id === incoming.id)) {
       queue.setItems(insertAfterCurrent(state.value.items, state.value.currentId, incoming).items)
@@ -306,11 +319,11 @@ export const usePlaylistStore = defineStore('playlist', () => {
     return connectPlaylistPlayback(queue, controller)
   }
 
-  // ── 条目 ────────────────────────────────────────────────────────────
+  // ── 歌单条目（只改歌单库，永远不动队列） ────────────────────────────
 
   /**
-   * 加进指定列表。playlistId 为 null 表示「新建一个列表并加入」，
-   * 新建的列表不会抢走当前选中，也不会停掉正在播放的歌。
+   * 加进指定歌单。playlistId 为 null 表示「新建一个歌单并加入」，
+   * 新建的歌单不会抢走当前选中，也不会影响正在播放的队列。
    */
   function addTo(playlistId: string | null, track: PlaylistTrack): AddToPlaylistResult {
     if (playlistId === null) {
@@ -319,45 +332,33 @@ export const usePlaylistStore = defineStore('playlist', () => {
         uniqueName(playlists.value.map((entry) => entry.name), '新建列表'),
         { items: [track] },
       )
-      persist({ ...snapshotLibrary(), playlists: [...library.value.playlists, record] })
+      persist({ ...library.value, playlists: [...library.value.playlists, record] })
       return { playlistId: record.id, playlistName: record.name, existing: false }
     }
 
-    if (playlistId !== playerListId.value) {
-      // 不是播放队列：直接改记录，不碰播放器
-      const target = library.value.playlists.find((record) => record.id === playlistId)
-      if (!target) throw new Error('目标播放列表不存在')
-      const existing = target.items.some((item) => item.id === track.id)
-      const items = existing
-        ? target.items.map((item) => item.id === track.id ? mergeTrackMetadata(item, track) : item)
-        : [...target.items, track]
-      const current = snapshotLibrary()
-      persist({
-        ...current,
-        playlists: current.playlists.map((record) => record.id === playlistId ? { ...record, items } : record),
-      })
-      return { playlistId, playlistName: target.name, existing }
-    }
-
-    // 播放队列：走核心，核心状态变化会同步回库
-    const existing = state.value.items.some((item) => item.id === track.id)
-    const id = queue.add(track)
-    if (existing) queue.updateMetadata(id, track)
-    return { playlistId, playlistName: player.value.name, existing }
+    const target = library.value.playlists.find((record) => record.id === playlistId)
+    if (!target) throw new Error('目标播放列表不存在')
+    const existing = target.items.some((item) => item.id === track.id)
+    const items = existing
+      ? target.items.map((item) => item.id === track.id ? mergeTrackMetadata(item, track) : item)
+      : [...target.items, track]
+    persist({
+      ...library.value,
+      playlists: library.value.playlists.map((record) => record.id === playlistId ? { ...record, items } : record),
+    })
+    return { playlistId, playlistName: target.name, existing }
   }
 
-  /** 从当前选中的列表移除一首：播放队列走核心，其它列表只改记录 */
-  function removeTrack(trackId: string): void {
-    if (library.value.activeId === playerListId.value) {
-      queue.remove(trackId)
-      return
-    }
-    const record = active.value
-    if (!record.items.some((item) => item.id === trackId)) return
-    const current = snapshotLibrary()
+  /**
+   * 从某份歌单移除一首（默认当前选中的歌单）：只改歌单，队列里正在播的那份不受影响。
+   * 歌单详情页会把地址栏里的歌单 id 显式传进来，避免和「选中列表」不一致时删错地方。
+   */
+  function removeTrack(trackId: string, listId: string = library.value.activeId): void {
+    const record = library.value.playlists.find((entry) => entry.id === listId)
+    if (!record || !record.items.some((item) => item.id === trackId)) return
     persist({
-      ...current,
-      playlists: current.playlists.map((entry) => entry.id === record.id
+      ...library.value,
+      playlists: library.value.playlists.map((entry) => entry.id === record.id
         ? {
             ...entry,
             items: entry.items.filter((item) => item.id !== trackId),
@@ -368,17 +369,13 @@ export const usePlaylistStore = defineStore('playlist', () => {
     })
   }
 
-  /** 清空当前选中的列表：同上，只影响这份列表 */
-  function clearActive(): void {
-    if (library.value.activeId === playerListId.value) {
-      queue.clear()
-      return
-    }
-    const record = active.value
-    const current = snapshotLibrary()
+  /** 清空某份歌单（默认当前选中的歌单）：同上，只影响这一份 */
+  function clearActive(listId: string = library.value.activeId): void {
+    const record = library.value.playlists.find((entry) => entry.id === listId)
+    if (!record) return
     persist({
-      ...current,
-      playlists: current.playlists.map((entry) => entry.id === record.id
+      ...library.value,
+      playlists: library.value.playlists.map((entry) => entry.id === record.id
         ? { ...entry, items: [], currentId: null, history: [] }
         : entry),
     })
@@ -387,7 +384,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
   // ── 导入 / 导出 ─────────────────────────────────────────────────────
 
   async function exportToFile(): Promise<PlaylistTransferResult> {
-    const current = snapshotLibrary()
+    const current = library.value
     const result = await host.exportPlaylists(libraryFileText(current))
     if (!result.ok) return { ok: false, message: result.error || '导出失败' }
     if (result.canceled) return { ok: false, message: '' }
@@ -400,7 +397,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     if (result.canceled || !result.text) return { ok: false, message: '' }
     try {
       const imported = parseLibraryText(result.text)
-      const merged = mergeLibrary(snapshotLibrary(), imported)
+      const merged = mergeLibrary(library.value, imported)
       persist(merged.library)
       return { ok: true, message: `已导入 ${merged.names.length} 个列表：${merged.names.join('、')}` }
     } catch (error) {
@@ -411,16 +408,16 @@ export const usePlaylistStore = defineStore('playlist', () => {
   return {
     // 状态
     state, currentTrack, storageError, playlists, activeId, active, library,
-    activeItems, activeCurrentId, playerName, playerListId,
-    // 列表管理（只影响选中项）
+    activeItems, activeCurrentId, player, queueName, queueSource, playerListId,
+    // 歌单管理（只影响选中项 / 歌单库）
     activate, create, rename, removePlaylist,
-    // 条目
+    // 歌单条目
     addTo, removeTrack, clearActive,
-    // 播放：play 是播放器自己的操作，playFrom 才会切换播放队列
+    // 播放：play 是播放器自己的操作，playFrom 会把某份歌单载入队列
     play, playFrom, pause: queue.pause, resume: queue.resume, next: queue.next, previous: queue.previous,
     setMode: queue.setMode, canNext: queue.canNext, canPrevious: queue.canPrevious,
     connectPlayer,
-    // 用别的列表覆盖 / 追加当前播放队列
+    // 用别的歌单覆盖 / 追加当前播放队列
     replaceQueueAndPlay, appendToQueue,
     // 单曲：插到正在播放的下一首 / 只进播放队列并立刻播（搜索结果「立即播放」）
     insertNext, playNow,

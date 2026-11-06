@@ -12,7 +12,14 @@ const routes: RouteRecordRaw[] = [
     path: '/search',
     name: 'search',
     component: () => import('@/views/SearchView.vue'),
-    meta: { title: '搜视频' },
+    // sidebar: 左侧「我的歌单」侧边栏（App.vue 按它决定要不要让开左侧一列）
+    meta: { title: '搜视频', sidebar: true },
+  },
+  {
+    path: '/playlist/:id',
+    name: 'playlist',
+    component: () => import('@/views/PlaylistView.vue'),
+    meta: { title: '播放列表', sidebar: true },
   },
   {
     path: '/test',
