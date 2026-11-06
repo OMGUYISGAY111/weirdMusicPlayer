@@ -20,7 +20,7 @@ app端/
 │     ├─ stores/settings.ts    # 设置面板状态
 │     ├─ playlist/             # 播放核心 / 列表库 / 存档 / 播放适配
 │     ├─ search/               # ★ 站点注册表：sourceKeys.ts / sources.ts / modes.ts / hostSources.ts
-│     ├─ components/PlaylistBar.vue    # 列表栏（切换 / 新建 / 重命名 / 删除 / 导入 / 导出）
+│     ├─ components/PlaylistBar.vue    # 列表栏（切换 / 新建 / 重命名 / 删除 / 导入导出 / 覆盖 · 追加播放队列）
 │     ├─ components/QueuePlaylistButton.vue # ★ 播放条音量右边的播放列表按钮（显示当前播放队列）
 │     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
 │     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
@@ -486,7 +486,7 @@ Cookie 是登录凭据，不要上传或提交到仓库；过期后需重新导�
 
 ## 按歌曲信息搜索视频
 
-启动 `pnpm dev` 或构建后 `pnpm start`，在首页点「打开搜索页」（`/#/search`）。歌曲名必填，作者和专辑可选；两个平台各自显示结果，默认各 6 条，支持打开、复制视频链接。搜索只获取视频信息，点击「立即播放」才会解析并在线接收音频，点击「加入列表」会让你选择加到哪个播放列表（也可以现场新建一个）。
+启动 `pnpm dev` 或构建后 `pnpm start`，在首页点「打开搜索页」（`/#/search`）。歌曲名必填，作者和专辑可选；两个平台各自显示结果，默认各 6 条，支持打开、复制视频链接。搜索只获取视频信息，点击「立即播放」会把它插到播放器列表里正在播放的下一首并开始解析、在线接收音频（**不往任何歌单里加东西**），点击「加入列表」会让你选择加到哪个播放列表（也可以现场新建一个）。
 
 可复用组件在 `renderer/src/components/VideoSearch.vue`，父页面通过 `result` 事件接收每个站点结果，`add` 事件带上用户选的目标列表：
 
@@ -605,12 +605,35 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 
 - 点标签切换当前列表；`＋ 新建列表` 新建并切过去；当前标签上的 `✎` 重命名（回车提交、Esc 取消）、`✕` 删除（点一次变成「删除「XX」？」再确认；只剩一个列表时不给删）。
 - 每个标签显示条目数；右侧「导入 / 导出」做整库备份与恢复。
-- 搜索结果的「加入列表」会弹出目标列表菜单，可选任意列表，或「＋ 新建列表并加入」（新建不会停掉正在播的歌）。同一首再次加入只补全标题/作者/封面，不会重复；「立即播放」= 加进当前列表并播放。
+- 搜索结果的「加入列表」会弹出目标列表菜单，可选任意列表，或「＋ 新建列表并加入」（新建不会停掉正在播的歌）。同一首再次加入只补全标题/作者/封面，不会重复。「立即播放」只进**播放队列**：插到正在播放的下一首并立刻播，不往正在浏览的列表里加歌、也不切队列（见下）。
+- 每个标签上的 `⋯` 是**播放队列操作**：把这个列表整体换进播放器，或接到当前播放队列后面（见下）。
+
+![列表标签的播放队列操作](docs/playlist-queue-menu.png)
+
+| 操作 | 效果 |
+| --- | --- |
+| 覆盖播放队列 | 停掉当前音频，播放器改用这个列表，并从它记住的当前曲目（没有就从第一首）开始播；标签上的 `♪` 跟着移到它上面 |
+| 追加到播放队列 | 把这个列表的歌曲接到**当前播放队列**末尾；队列里已有的同一首不会重复插入，而是**移到新加的位置**，正在播的歌不受影响 |
+
+追加规则（`playlist/library.ts` 的 `appendItems`）：先按原顺序保留队列里**不在**目标列表的歌，再按目标列表的顺序接在后面；重复条目的标题 / 作者 / 封面沿用队列里已有的，只补全缺失字段。两个操作都只改**播放队列**对应的那份列表存档，被引用的列表本身不变；空列表时两个操作是灰的。
+
+手动回归：播放列表 A，点标签 B 的 `⋯` → 追加 → B 的歌接在 A 的队列末尾、重复的移到末尾对应的位置、正在播的歌不中断；再点一次追加 → 提示「顺序没有变化」；点覆盖 → 播放器换成 B（`♪` 移到 B 上），从 B 记住的那首开始播；空列表的 `⋯` 里两项都是灰的；点菜单外或按 `Esc` 收起。
+
+**列表里的每一首歌**还有一个「下一首播放」（[`Playlist.vue`](renderer/src/components/Playlist.vue) 的行按钮）：
+
+![歌单行的「下一首播放」](docs/playlist-play-next.png)
+
+- 把这首歌插到**播放队列**里正在播放的那首后面（`insertNext` → `library.ts` 的 `insertAfterCurrent`），正在播的歌不中断，选中的列表也不变；
+- 队列里已经有同一首时把它**移过去**，不会出现两条；点的是当前正在播放的那首时提示「正在播放，队列没有变化」；
+- 还没有在播的曲目（刚恢复列表、没点播放）时放到队列最前面；队列为空时它就成了新队列的第一首。
+- 搜索结果的「立即播放」用的是同一套插队逻辑（`playNow`）：队列里没有就插到正在播放的下一首再立刻播，队列里已有就直接跳过去播；**不往正在浏览的列表里加歌，也不切换播放队列**。想存进歌单请用「加入列表」。
+
+手动回归：播放列表 A，浏览列表 B，点 B 里某首歌的「下一首播放」→ 这首歌进 A 的队列、紧跟在正在播放的那首后面（A 的标签条目数 +1，B 不变）；再点一次 → 提示「已经在…的下一首」；点当前曲目自己的「下一首播放」→ 提示「正在播放，队列没有变化」；在 A 里点别的歌的「下一首播放」→ 它被移到正在播放的那首后面（条目数不变）。
 
 **选中列表和播放队列是两件事，互不影响**：
 
 - 切换列表（点标签、新建列表）只改变"正在浏览/编辑"的列表，**正在播放的歌继续播放**，底部播放条还是原来那个列表。
-- 只有在新列表里点某首歌的「播放」、或搜索页「立即播放」，才会切换播放队列：先停掉当前音频，把目标列表灌进播放核心再开播。
+- 只有在新列表里点某首歌的「播放」、或标签上的「覆盖播放队列」，才会切换播放队列：先停掉当前音频，把目标列表灌进播放核心再开播。
 - 底部播放条显示的是**播放队列**的列表名；标签上的 `♪` 标出哪个列表是当前播放队列，选中态是另一个高亮。
 - 每个列表记住自己的播放模式、当前曲目和最近播放记录；没在播放的列表不显示"当前曲目"。
 - 对正在播放的列表增删改走播放器（保证队列一致），对其它列表的增删改只改存档；删除正在播放的列表会停掉播放，播放队列落到剩下的列表上。
@@ -639,7 +662,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 | 兼容格式 | 本程序导出的整库、旧版单列表存档、只有 `items` 的裸列表对象；坏 JSON / 空列表 / 未知格式会明确报错 |
 | 校验 | 坏条目、重复 id、`File` / `blob:` / `stream:` 临时地址丢弃；`currentId` 必须存在，历史末尾对应当前项 |
 
-相关代码：[`playlist/library.ts`](renderer/src/playlist/library.ts)（数据层与校验）、[`playlist/persistence.ts`](renderer/src/playlist/persistence.ts)（存储与升级）、[`stores/playlist.ts`](renderer/src/stores/playlist.ts)（列表管理、加入、导入导出）。单元测试见 `renderer/tests/library.test.mjs`、`playlistPersistence.test.mjs`。
+相关代码：[`playlist/library.ts`](renderer/src/playlist/library.ts)（数据层与校验，追加用的 `appendItems`、下一首用的 `insertAfterCurrent`、`mergeTrackMetadata`）、[`playlist/persistence.ts`](renderer/src/playlist/persistence.ts)（存储与升级）、[`playlist/playlist.ts`](renderer/src/playlist/playlist.ts)（播放核心，追加 / 插队时用 `setItems` 只换顺序）、[`stores/playlist.ts`](renderer/src/stores/playlist.ts)（列表管理、加入、`replaceQueueAndPlay` / `appendToQueue` / `insertNext`、导入导出）。单元测试见 `renderer/tests/library.test.mjs`、`playlistPersistence.test.mjs`、`playlist.test.mjs`。
 
 ## 数据目录（CEF profile / 缓存 / localStorage）
 

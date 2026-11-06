@@ -260,3 +260,69 @@ export function mergeLibrary(
 export function toPlaylistData(record: PlaylistRecord): PlaylistData {
   return { items: record.items, currentId: record.currentId, mode: record.mode, history: record.history }
 }
+
+/**
+ * 同一首歌再次加入时，用新信息补全旧条目（不覆盖已有值）。
+ * 队列里的条目可能已经解析出更完整的标题 / 作者 / 封面，不能反过来被覆盖。
+ */
+export function mergeTrackMetadata(item: PlaylistTrack, incoming: PlaylistTrack): PlaylistTrack {
+  const next = {
+    ...item,
+    title: incoming.title || item.title,
+    artist: item.artist || incoming.artist,
+    cover: item.cover || incoming.cover,
+  }
+  return next.title === item.title && next.artist === item.artist && next.cover === item.cover ? item : next
+}
+
+/**
+ * 「下一首播放」：把一首歌插到播放队列里**当前曲目**的下一个位置（纯函数）。
+ *
+ *   - 队列里已经有同一首 → 先把它摘掉再插入，不会出现两条重复；
+ *   - 当前曲目自己 → 原样返回（不能把自己挪到自己后面）；
+ *   - 没有当前曲目（或它已不在队列里）→ 插到最前面。
+ */
+export function insertAfterCurrent(
+  queueItems: readonly PlaylistTrack[],
+  currentId: string | null,
+  track: PlaylistTrack,
+): { items: PlaylistTrack[]; moved: boolean } {
+  if (currentId !== null && track.id === currentId) return { items: [...queueItems], moved: false }
+  const existing = queueItems.find((item) => item.id === track.id)
+  const rest = queueItems.filter((item) => item.id !== track.id)
+  const anchorIndex = currentId === null ? -1 : rest.findIndex((item) => item.id === currentId)
+  const at = anchorIndex < 0 ? 0 : anchorIndex + 1
+  const inserted = existing ? mergeTrackMetadata(existing, track) : track
+  return { items: [...rest.slice(0, at), inserted, ...rest.slice(at)], moved: Boolean(existing) }
+}
+
+/**
+ * 把一个列表追加到播放队列末尾（纯函数）：
+ *
+ *   - 队列里**不在**目标列表的条目保持原顺序在前面；
+ *   - 目标列表的歌曲按它在列表里的顺序接在后面；
+ *   - 同一个 id 在队列里已经有了 → **不重复插入**，而是把已有条目移到新位置上
+ *     （保持队列里的标题 / 封面，只用目标列表补全缺的字段）。
+ *
+ * 返回新条目数组，以及「新增」「被移动」的条数（用来给界面提示）。
+ */
+export function appendItems(
+  queueItems: readonly PlaylistTrack[],
+  incomingItems: readonly PlaylistTrack[],
+): { items: PlaylistTrack[]; added: number; moved: number } {
+  const existing = new Map(queueItems.map((item) => [item.id, item]))
+  const incomingIds = new Set(incomingItems.map((item) => item.id))
+  const kept = queueItems.filter((item) => !incomingIds.has(item.id))
+  let added = 0
+  let moved = 0
+  const appended = incomingItems.map((incoming) => {
+    const found = existing.get(incoming.id)
+    if (!found) {
+      added += 1
+      return incoming
+    }
+    moved += 1
+    return mergeTrackMetadata(found, incoming)
+  })
+  return { items: [...kept, ...appended], added, moved }
+}

@@ -11,6 +11,8 @@ defineProps<{
 }>()
 const emit = defineEmits<{
   play: [id: string]
+  /** 插到播放队列里正在播放的下一首 */
+  playNext: [id: string]
   remove: [id: string]
   clear: []
 }>()
@@ -38,6 +40,13 @@ function kindLabel(item: PlaylistTrack): string {
           <small>{{ item.artist || '未知作者' }} · {{ kindLabel(item) }}</small>
         </div>
         <span v-if="item.id === currentId" class="current-label">{{ busy ? '解析中…' : '当前曲目' }}</span>
+        <button
+          type="button"
+          class="next"
+          :aria-label="`把 ${item.title} 插到正在播放的下一首`"
+          title="插到播放队列里正在播放的下一首"
+          @click="emit('playNext', item.id)"
+        >下一首播放</button>
         <button type="button" :aria-label="`播放 ${item.title}`" @click="emit('play', item.id)">播放</button>
         <button type="button" :aria-label="`移除 ${item.title}`" @click="emit('remove', item.id)">移除</button>
       </li>

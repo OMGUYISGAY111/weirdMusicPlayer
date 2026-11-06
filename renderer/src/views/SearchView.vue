@@ -35,11 +35,32 @@ function onAdd(item: MediaSearchItem, playlistId: string | null): void {
     : `已加入「${result.playlistName}」：${item.title}`
 }
 
+/**
+ * 搜索结果的「立即播放」：只动播放队列 —— 队列里没有就按「下一首播放」插到正在播放的
+ * 那首后面再立刻播，已经在队列里就直接跳过去播；不往正在浏览的列表里加东西，也不切队列。
+ */
 async function onPlay(item: MediaSearchItem): Promise<void> {
   const track = trackFromSearch(item)
-  playlist.addTo(playlist.activeId, track)
-  status.value = `正在播放：${item.title}`
-  await playlist.playFrom(playlist.activeId, track.id)
+  const result = await playlist.playNow(track)
+  status.value = result.message
+}
+
+/** 用某个列表覆盖播放队列（会停掉当前音频，从该列表记住的那首开始播） */
+async function onReplaceQueue(id: string): Promise<void> {
+  const result = await playlist.replaceQueueAndPlay(id)
+  status.value = result.message
+}
+
+/** 把某个列表追加到播放队列末尾（不打断正在播的歌） */
+function onAppendQueue(id: string): void {
+  status.value = playlist.appendToQueue(id).message
+}
+
+/** 单曲「下一首播放」：插到播放队列里正在播放的下一首 */
+function onPlayNext(id: string): void {
+  const track = playlist.activeItems.find((item) => item.id === id)
+  if (!track) return
+  status.value = playlist.insertNext(track).message
 }
 
 async function onImport(): Promise<void> {
@@ -77,7 +98,8 @@ async function onExport(): Promise<void> {
       <h1>搜视频 · 找链接 · 直接听</h1>
       <p>
         输入歌曲名 / 歌手 / 专辑，同时搜索 B站 和 YouTube；也可以切换为视频链接模式。
-        点「加入列表」可以选目标列表，点「立即播放」加入当前列表并开始播放，播完自动接下一首。
+        点「立即播放」会把它插到播放器列表里正在播放的下一首并马上播（不往歌单里加东西），
+        要存进歌单请点「加入列表」；播完自动接下一首。
       </p>
     </header>
 
@@ -104,6 +126,8 @@ async function onExport(): Promise<void> {
       @remove="playlist.removePlaylist($event)"
       @import="onImport"
       @export="onExport"
+      @replace-queue="onReplaceQueue"
+      @append-queue="onAppendQueue"
     />
 
     <Playlist
@@ -112,6 +136,7 @@ async function onExport(): Promise<void> {
       :current-id="playlist.activeCurrentId"
       :busy="playlist.activeId === playlist.playerListId && playlist.state.status === 'resolving'"
       @play="playlist.playFrom(playlist.activeId, $event)"
+      @play-next="onPlayNext"
       @remove="playlist.removeTrack($event)"
       @clear="playlist.clearActive()"
     />

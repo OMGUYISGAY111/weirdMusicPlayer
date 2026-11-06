@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import {
   DEFAULT_PLAYLIST_NAME,
   activeRecord,
+  appendItems,
   createLibrary,
   createRecord,
+  insertAfterCurrent,
   mergeLibrary,
+  mergeTrackMetadata,
   normalizeLibrary,
   normalizeName,
   normalizeRecord,
@@ -161,4 +164,84 @@ test('toPlaylistData 只给播放核心需要的字段', () => {
     mode: 'repeat-all',
     history: ['a'],
   })
+})
+
+test('追加到队列：新歌接在后面，队列里已有的歌移到新位置而不是重复插入', () => {
+  const queueItems = [track('a'), track('b'), track('c')]
+  const incoming = [track('c'), track('d'), track('b')]
+  const { items, added, moved } = appendItems(queueItems, incoming)
+  assert.deepEqual(items.map((item) => item.id), ['a', 'c', 'd', 'b'])
+  assert.equal(added, 1)
+  assert.equal(moved, 2)
+  // 每个 id 只出现一次
+  assert.equal(new Set(items.map((item) => item.id)).size, items.length)
+})
+
+test('追加到队列：重复条目只用新列表补全缺的信息，不覆盖队列里已有的', () => {
+  const queueItems = [{ ...track('a'), artist: undefined, cover: undefined }]
+  const incoming = [{ ...track('a'), artist: '新作者', cover: 'https://i.example/new.jpg' }]
+  const { items } = appendItems(queueItems, incoming)
+  assert.equal(items[0].artist, '新作者')
+  assert.equal(items[0].cover, 'https://i.example/new.jpg')
+
+  const kept = appendItems([{ ...track('b'), artist: '旧作者' }], [{ ...track('b'), artist: '新作者' }]).items
+  assert.equal(kept[0].artist, '旧作者')
+})
+
+test('追加到队列：全在队列里且顺序没变时结果原样返回；空列表不改变队列', () => {
+  const queueItems = [track('a'), track('b')]
+  const same = appendItems(queueItems, [track('b')])
+  assert.deepEqual(same.items.map((item) => item.id), ['a', 'b'])
+  assert.equal(same.added, 0)
+  assert.equal(same.moved, 1)
+
+  const empty = appendItems(queueItems, [])
+  assert.deepEqual(empty.items.map((item) => item.id), ['a', 'b'])
+  assert.equal(empty.added, 0)
+  assert.equal(empty.moved, 0)
+})
+
+test('mergeTrackMetadata：已有值优先，只补全缺失字段', () => {
+  const base = { ...track('a'), artist: '已有作者', cover: 'https://i.example/old.jpg' }
+  assert.equal(mergeTrackMetadata(base, track('a')), base) // 没有可补的字段时原对象不变
+  const filled = mergeTrackMetadata({ ...track('b'), artist: undefined, cover: undefined }, { ...track('b'), artist: '新作者', cover: 'https://i.example/new.jpg' })
+  assert.equal(filled.artist, '新作者')
+  assert.equal(filled.cover, 'https://i.example/new.jpg')
+})
+
+test('下一首播放：插到当前曲目后面；队列里已有的歌移过去，不重复', () => {
+  const queue = [track('a'), track('b'), track('c')]
+
+  const fresh = insertAfterCurrent(queue, 'a', track('x'))
+  assert.deepEqual(fresh.items.map((item) => item.id), ['a', 'x', 'b', 'c'])
+  assert.equal(fresh.moved, false)
+
+  const moved = insertAfterCurrent(queue, 'a', track('c'))
+  assert.deepEqual(moved.items.map((item) => item.id), ['a', 'c', 'b'])
+  assert.equal(moved.moved, true)
+  assert.equal(new Set(moved.items.map((item) => item.id)).size, moved.items.length)
+
+  const last = insertAfterCurrent(queue, 'c', track('x'))
+  assert.deepEqual(last.items.map((item) => item.id), ['a', 'b', 'c', 'x'])
+})
+
+test('下一首播放：没有当前曲目 / 当前曲目不在队列 / 就是当前曲目 / 空队列', () => {
+  // 没有当前曲目 → 最前面
+  assert.deepEqual(insertAfterCurrent([track('a'), track('b')], null, track('x')).items.map((item) => item.id), ['x', 'a', 'b'])
+  // 当前曲目已经不在队列里 → 最前面
+  assert.deepEqual(insertAfterCurrent([track('a')], 'gone', track('x')).items.map((item) => item.id), ['x', 'a'])
+  // 就是当前曲目 → 队列不动
+  const self = insertAfterCurrent([track('a'), track('b')], 'a', track('a'))
+  assert.deepEqual(self.items.map((item) => item.id), ['a', 'b'])
+  assert.equal(self.moved, false)
+  // 空队列
+  assert.deepEqual(insertAfterCurrent([], null, track('x')).items.map((item) => item.id), ['x'])
+})
+
+test('下一首播放：重复条目用队列里已有的信息，只补全缺的字段', () => {
+  const queue = [{ ...track('a'), artist: '队列作者' }]
+  const { items } = insertAfterCurrent(queue, 'a', { ...track('b'), title: 'B' })
+  assert.equal(items.length, 2)
+  const movedIn = insertAfterCurrent(queue, 'a', { ...track('a'), artist: '新作者' }).items
+  assert.equal(movedIn[0].artist, '队列作者')
 })

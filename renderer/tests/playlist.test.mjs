@@ -469,3 +469,30 @@ test('切列表（replace）：停掉当前播放和自动重试，换上新的�
   assert.equal(queue.snapshot().status, 'idle')
 })
 
+test('setItems（追加到队列）只重排条目：不打断播放、不动当前曲目，历史跟着收敛', async () => {
+  const { queue, loads, plays, pauses } = setup()
+  queue.add(track('a')); queue.add(track('b')); queue.add(track('c'))
+  await queue.play('a')
+  await queue.play('b')
+  assert.deepEqual([...queue.snapshot().history], ['a', 'b'])
+
+  const before = { plays: plays(), pauses: pauses(), loads: loads.length, status: queue.snapshot().status }
+  const [first, second, third] = queue.snapshot().items
+  // 目标列表顺序 c, b，a 被挤到前面；b 还在队列里，只是换了位置
+  queue.setItems([first, third, second])
+
+  const snapshot = queue.snapshot()
+  assert.deepEqual(snapshot.items.map((item) => item.id), ['a', 'c', 'b'])
+  assert.equal(snapshot.currentId, 'b')
+  assert.equal(snapshot.status, before.status)
+  assert.equal(plays(), before.plays)
+  assert.equal(pauses(), before.pauses)
+  assert.equal(loads.length, before.loads)
+  assert.deepEqual([...snapshot.history], ['a', 'b'])
+
+  // 被移出队列的曲目不再留在历史里
+  queue.setItems([second])
+  assert.deepEqual([...queue.snapshot().history], ['b'])
+  assert.equal(queue.snapshot().currentId, 'b')
+})
+

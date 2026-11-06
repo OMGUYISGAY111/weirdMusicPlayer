@@ -275,6 +275,16 @@ export function createPlaylist(
   }
 
   /**
+   * 只换条目内容 / 顺序，不动当前曲目、播放状态、解析进度和播放端。
+   * 「把别的列表追加到播放队列后面」用它重排重复条目，正在播的歌不会被打断。
+   * 调用方负责保证当前曲目仍在 items 里（这个接口不删歌，删歌走 remove / clear）。
+   */
+  function setItems(items: readonly PlaylistTrack[]): void {
+    const ids = new Set(items.map((item) => item.id))
+    patch({ items, history: state.history.filter((id) => ids.has(id)) })
+  }
+
+  /**
    * 切换到另一份列表内容（多播放列表）：停掉当前播放和自动重试，
    * 换上新的条目 / 当前曲目 / 模式 / 历史；播放端连接保持不变，无需重新 connect。
    */
@@ -337,7 +347,7 @@ export function createPlaylist(
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    add, updateMetadata, play, pause, resume, next, previous, ended, remove, clear, replace, dispose, connect, fail, syncPlaying,
+    add, updateMetadata, play, pause, resume, next, previous, ended, remove, clear, replace, setItems, dispose, connect, fail, syncPlaying,
     setMode, canNext, canPrevious, syncBuffering,
   }
 }
