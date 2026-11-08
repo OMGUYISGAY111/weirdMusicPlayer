@@ -742,10 +742,11 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 
 - 面板标题是「播放队列」+ 条目数，下面一行写着来源（「从「XX」载入 · 独立于歌单」）；当前曲目高亮并标出状态（正在播放 / 已暂停 / 解析中 / 缓冲中 / `3s 后重试`）。
 - 点任意一首 = 在队列里切到那首（`play`，队列顺序不变）；点当前曲目 = 暂停 / 继续。
+- 每行右边的 `×` = **从播放队列移除这一首**（[`removeFromQueue`](renderer/src/stores/playlist.ts:326) → 播放核心的 `remove`）：只动队列，歌单和「来源」标记都不变；移除的是正在播的那首时，先停掉它，如果当时在播就接着播下一首（队列空了就停）。移除会立刻写进队列存档。
 - 打开时会把当前曲目滚进可视区；队列长了自己滚动。点面板外面或按 `Esc` 收起（`Esc` 收起后焦点回到按钮）。
 - 队列为空时整个播放条都不显示，按钮也跟着藏起来。
 
-手动回归：`pnpm dev` 后播一首歌，点音量右边的按钮 → 面板里应是「播放队列」+ 来源 + 条目；点别的歌能切歌（面板保持展开）、点当前曲目能暂停 / 继续；点面板外面或按 `Esc` 收起；把窗口拖窄，浮层不应越出视口。
+手动回归：`pnpm dev` 后播一首歌，点音量右边的按钮 → 面板里应是「播放队列」+ 来源 + 条目；点别的歌能切歌（面板保持展开）、点当前曲目能暂停 / 继续；点某行右边的 `×` → 这一行消失、上方条目数 -1，重开面板仍然是少了一首（存档已更新）；移除正在播的那首 → 接着播下一首；点面板外面或按 `Esc` 收起；把窗口拖窄，浮层不应越出视口。
 
 实现上是一个播放核心（[`playlist.ts`](renderer/src/playlist/playlist.ts)）+ 一份歌单库（[`library.ts`](renderer/src/playlist/library.ts)）+ 两份存档（[`persistence.ts`](renderer/src/playlist/persistence.ts) 的 `createPlaylistLibraryPersistence` / `createQueuePersistence`）：`playFrom(listId, trackId?)` 把某份歌单复制进队列并播放，`replaceQueueAndPlay` / `appendToQueue` / `insertNext` / `playNow` 都只碰队列。
 

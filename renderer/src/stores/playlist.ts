@@ -319,6 +319,15 @@ export const usePlaylistStore = defineStore('playlist', () => {
     return connectPlaylistPlayback(queue, controller)
   }
 
+  /**
+   * 从播放队列里移除一首（歌单一个字都不动，也不影响「来源」标记）。
+   * 移除正在播的那首时交给播放核心决定：停掉当前播放，当时在播就接着播下一首。
+   */
+  function removeFromQueue(trackId: string): void {
+    if (!state.value.items.some((item) => item.id === trackId)) return
+    queue.remove(trackId)
+  }
+
   // ── 歌单条目（只改歌单库，永远不动队列） ────────────────────────────
 
   /**
@@ -420,7 +429,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     // 用别的歌单覆盖 / 追加当前播放队列
     replaceQueueAndPlay, appendToQueue,
     // 单曲：插到正在播放的下一首 / 只进播放队列并立刻播（搜索结果「立即播放」）
-    insertNext, playNow,
+    insertNext, playNow, removeFromQueue,
     // 导入导出
     exportToFile, importFromFile,
   }

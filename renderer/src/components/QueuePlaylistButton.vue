@@ -35,7 +35,7 @@ async function show(): Promise<void> {
   open.value = true
   await nextTick()
   // 队列很长时把当前曲目滚进可视区，打开就能看到自己在听哪首
-  rootEl.value?.querySelector('.queue-item.current')?.scrollIntoView({ block: 'nearest' })
+  rootEl.value?.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' })
 }
 
 function close(returnFocus = false): void {
@@ -54,6 +54,11 @@ function onPick(id: string): void {
     return
   }
   void playlist.play(id)
+}
+
+/** 从队列移除一首（歌单不动）；移除当前曲目时由播放核心决定是否接着播下一首 */
+function onRemove(id: string): void {
+  playlist.removeFromQueue(id)
 }
 
 /** 当前曲目的状态标签；非当前曲目返回空串 */
@@ -134,15 +139,19 @@ onBeforeUnmount(() => {
       </header>
       <p class="queue-hint">
         <template v-if="playlist.queueSource">从「{{ playlist.queueSource }}」载入 · 独立于歌单 · </template>
-        点歌曲切换
+        点歌曲切换，× 移除
       </p>
 
       <ol v-if="items.length" class="queue-list">
-        <li v-for="(item, index) in items" :key="item.id">
+        <li
+          v-for="(item, index) in items"
+          :key="item.id"
+          class="queue-row"
+          :class="{ current: item.id === currentId }"
+        >
           <button
             type="button"
             class="queue-item"
-            :class="{ current: item.id === currentId }"
             :aria-current="item.id === currentId ? 'true' : undefined"
             :title="item.artist ? `${item.title} · ${item.artist}` : item.title"
             @click="onPick(item.id)"
@@ -153,6 +162,23 @@ onBeforeUnmount(() => {
               <small>{{ item.artist || '未知作者' }}</small>
             </span>
             <span v-if="currentLabel(item.id)" class="queue-flag" :class="{ busy }">{{ currentLabel(item.id) }}</span>
+          </button>
+          <button
+            type="button"
+            class="queue-remove"
+            :aria-label="`从播放队列移除 ${item.title}`"
+            title="从播放队列移除"
+            @click="onRemove(item.id)"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path
+                d="m6.5 6.5 11 11M17.5 6.5l-11 11"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
           </button>
         </li>
       </ol>
@@ -289,29 +315,70 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--mp-text) 30%, transparent);
 }
 
+/* 一行 = 「切歌按钮」+「移除按钮」：整行负责 hover / 当前曲目的底色 */
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 8px;
+  transition: background 0.12s ease;
+}
+
+.queue-row:hover {
+  background: var(--mp-hover);
+}
+
+.queue-row.current {
+  background: var(--mp-accent-soft);
+}
+
 .queue-item {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  padding: 7px 8px;
+  padding: 7px 6px 7px 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--mp-text);
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s ease;
 }
 
+/* 底色交给整行，按钮自己不再叠一层 */
 .queue-item:hover {
-  background: var(--mp-hover);
+  background: transparent;
   border-color: transparent;
   transform: none;
 }
 
-.queue-item.current {
-  background: var(--mp-accent-soft);
+.queue-remove {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mp-dim);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.queue-remove:hover {
+  color: var(--mp-danger);
+  background: color-mix(in srgb, var(--mp-danger) 12%, transparent);
+  border-color: transparent;
+  transform: none;
+}
+
+.queue-remove:focus-visible {
+  outline: 2px solid var(--mp-danger);
+  outline-offset: 0;
 }
 
 .queue-index {
@@ -323,7 +390,7 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.queue-item.current .queue-index {
+.queue-row.current .queue-index {
   color: var(--mp-accent);
   font-size: 12.5px;
 }
@@ -347,7 +414,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.queue-item.current .queue-text strong {
+.queue-row.current .queue-text strong {
   color: var(--mp-accent);
 }
 
