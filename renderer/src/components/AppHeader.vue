@@ -6,10 +6,13 @@ import SettingsButton from './SettingsButton.vue'
  * 应用外壳的顶部栏：居中搜索胶囊 + 右侧设置按钮。
  * 它挂在 App.vue 里（不属于任何页面），所以换页面时搜索栏不会重建、输入和模式都还在；
  * 具体搜什么、结果放哪，都由 `stores/search.ts` 负责。
+ *
+ * `elevated`：内容区已经滚到栏下面，需要一条阴影把「浮在上面」表达出来（样式在 App.vue 的外壳里）。
  */
-withDefaults(defineProps<{ busy?: boolean; canSubmit?: boolean }>(), {
+withDefaults(defineProps<{ busy?: boolean; canSubmit?: boolean; elevated?: boolean }>(), {
   busy: false,
   canSubmit: true,
+  elevated: false,
 })
 
 const song = defineModel<string>('song', { default: '' })
@@ -21,7 +24,7 @@ const emit = defineEmits<{ submit: [] }>()
 </script>
 
 <template>
-  <header class="app-header" aria-label="音乐搜索">
+  <header class="app-header" :class="{ 'is-elevated': elevated }" aria-label="音乐搜索">
     <div class="header-row">
       <!-- 左右两块等宽占位：搜索栏保持居中，设置按钮贴在右边缘 -->
       <span class="header-slot" aria-hidden="true" />
@@ -50,6 +53,27 @@ const emit = defineEmits<{ submit: [] }>()
   display: flow-root;
   padding: 12px 28px 0;
   background: var(--mp-page);
+}
+
+/*
+ * 只有下边的阴影：贴在栏底的一条向下渐隐的带子（不用 box-shadow，那样四边都有）。
+ * 默认透明，由 App.vue 的外壳规则在「内容滚到栏下面 / 搜索栏展开」时点亮。
+ */
+.app-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--mp-text) 10%, transparent),
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  pointer-events: none;
 }
 
 .header-row {

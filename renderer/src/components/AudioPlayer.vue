@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createHostMediaController } from '@/playback/hostMediaController'
 import type { PlaybackController, PlaybackSnapshot } from '@/playback/types'
+import CoverImage from './CoverImage.vue'
 
 interface Props {
   /** 可注入共享控制器；生命周期由注入方管理。 */
@@ -20,6 +21,17 @@ interface Props {
   defaultVolume?: number
   /** 元数据加载完成后自动播放 */
   autoplay?: boolean
+  /** 播放按钮两侧是否显示「上一首 / 下一首」（底部播放条用；单独播放器的演示页不需要） */
+  transport?: boolean
+  /** 上一首可用；和 transport 一起用时才有效 */
+  canPrevious?: boolean
+  /** 下一首可用；和 transport 一起用时才有效 */
+  canNext?: boolean
+  /**
+   * 没有音源（例如重启后只恢复了队列）时，播放键是否还能点：
+   * 点下去不发 play/pause，而是 emit('resume')，让调用方去解析音源再播。
+   */
+  canResume?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -30,6 +42,10 @@ const props = withDefaults(defineProps<Props>(), {
   cover: '',
   defaultVolume: 0.8,
   autoplay: false,
+  transport: false,
+  canPrevious: false,
+  canNext: false,
+  canResume: false,
 })
 
 const emit = defineEmits<{
@@ -39,6 +55,12 @@ const emit = defineEmits<{
   loaded: [duration: number]
   timeupdate: [currentTime: number, duration: number]
   error: [message: string]
+  /** 点「上一首」；切歌逻辑由调用方（播放队列）决定 */
+  previous: []
+  /** 点「下一首」；切歌逻辑由调用方决定 */
+  next: []
+  /** 没有音源时点了播放键：调用方负责解析音源并开始播放（canResume 打开时才发） */
+  resume: []
 }>()
 
 /**
@@ -71,6 +93,10 @@ const fallbackTitle = computed(() => {
 
 const displayTitle = computed(() => props.title || fallbackTitle.value)
 const displayArtist = computed(() => props.artist || (props.file ? '本地文件' : ''))
+
+/** 封面（缓存 + 原始地址）两次都没加载出来：退回音符占位，别留破图 */
+const coverFailed = ref(false)
+watch(() => props.cover, () => { coverFailed.value = false })
 
 const hasDuration = computed(() => Number.isFinite(duration.value) && duration.value > 0)
 
@@ -195,6 +221,19 @@ function pause(): void {
 function toggle(): void {
   if (playing.value) pause()
   else void play()
+}
+
+/**
+ * 播放键：有音源就是普通的播放 / 暂停；
+ * 没音源（重启后只恢复了队列那种）但调用方允许恢复，就把活儿交出去（emit('resume')），
+ * 由它去解析音源再播 —— 这样大按钮不用先灰着非得去点上面那行。
+ */
+function onPlayButton(): void {
+  if (!hasSource.value && props.canResume) {
+    emit('resume')
+    return
+  }
+  toggle()
 }
 
 function seekTo(seconds: number): void {
@@ -470,7 +509,7 @@ defineExpose({
       <!-- 封面 + 标题/歌手 -->
       <div class="mp-meta">
         <div class="mp-cover">
-          <img v-if="cover" :src="cover" :alt="displayTitle" draggable="false" referrerpolicy="no-referrer" />
+          <CoverImage v-if="cover && !coverFailed" :src="cover" :alt="displayTitle" @error="coverFailed = true" />
           <span v-else class="mp-cover-fallback" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="24" height="24">
               <path
@@ -486,15 +525,29 @@ defineExpose({
         </div>
       </div>
 
-      <!-- 播放 / 暂停 -->
+      <!-- 播放 / 暂停；transport 打开时两侧是上一首 / 下一首（图标按钮） -->
       <div class="mp-controls">
+        <button
+          v-if="transport"
+          class="mp-icon-btn mp-skip"
+          type="button"
+          :disabled="!canPrevious"
+          aria-label="上一首"
+          title="上一首"
+          @click="emit('previous')"
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <rect x="4.7" y="5" width="2.8" height="14" rx="1.4" />
+            <path d="M19.4 5.8v12.4L9.5 12l9.9-6.2Z" />
+          </svg>
+        </button>
         <button
           class="mp-play"
           type="button"
-          :disabled="!hasSource"
+          :disabled="!hasSource && !canResume"
           :aria-label="playing ? '暂停' : '播放'"
           :title="playing ? '暂停' : '播放'"
-          @click="toggle"
+          @click="onPlayButton"
         >
           <svg v-if="playing" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
             <rect x="6.6" y="5" width="4" height="14" rx="1.6" fill="currentColor" />
@@ -507,7 +560,24 @@ defineExpose({
             />
           </svg>
         </button>
+        <button
+          v-if="transport"
+          class="mp-icon-btn mp-skip"
+          type="button"
+          :disabled="!canNext"
+          aria-label="下一首"
+          title="下一首"
+          @click="emit('next')"
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <rect x="16.5" y="5" width="2.8" height="14" rx="1.4" />
+            <path d="M4.6 5.8v12.4L14.5 12 4.6 5.8Z" />
+          </svg>
+        </button>
       </div>
+
+      <!-- 播放模式等扩展位：播放条把「播放模式」图标按钮放在这里（组件本身不依赖列表数据） -->
+      <slot name="mode" />
 
       <!-- 音量：悬停展开滑杆 -->
       <div
@@ -832,6 +902,16 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 播放按钮和两侧的上一首 / 下一首之间留一点空（视觉上约 10px，见下图） */
+  gap: 6px;
+}
+
+/* 上一首 / 下一首：形状是「竖条 + 三角」，和设计稿一致；颜色跟随文字色 */
+.mp-skip svg {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
 }
 
 .mp-play {
@@ -892,7 +972,7 @@ defineExpose({
   transition: background 0.12s ease;
 }
 
-.mp-icon-btn:hover {
+.mp-icon-btn:hover:not(:disabled) {
   background: var(--mp-hover);
 }
 

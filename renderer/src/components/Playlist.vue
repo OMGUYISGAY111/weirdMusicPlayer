@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { PlaylistTrack } from '@/playlist/playlist'
 import { findSourceInfo } from '@/search/sources'
+import CoverImage from './CoverImage.vue'
 
 const props = defineProps<{
   items: readonly PlaylistTrack[]
@@ -39,7 +40,7 @@ const flat = computed(() => props.heading === false)
     <ol v-else>
       <li v-for="(item, index) in items" :key="item.id" :class="{ current: item.id === currentId }">
         <span class="number">{{ index + 1 }}</span>
-        <img v-if="item.cover" class="cover" :src="item.cover" alt="" loading="lazy" referrerpolicy="no-referrer" @error="($event.target as HTMLImageElement).hidden = true" />
+        <CoverImage v-if="item.cover" class="cover" :src="item.cover" alt="" loading="lazy" />
         <div class="info">
           <strong>{{ item.title }}</strong>
           <small>{{ item.artist || '未知作者' }} · {{ kindLabel(item) }}</small>

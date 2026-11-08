@@ -25,6 +25,8 @@ internal static class Program
         {
             options = StartupOptions.Parse(args, PromptForDataDirectory);
             PlaybackLog.Initialize(options.UserDataDir);
+            // 封面缓存落在数据目录的 covers\ 下；建不出来就自动降级为「不缓存」，不影响启动
+            CoverCache.Initialize(options.UserDataDir);
             // 界面设置存在数据目录的 settings.json，读取失败只记一条警告，不影响启动
             PlayerSettings.Initialize(options.UserDataDir);
             PlaybackLog.Write("app", "startup", new { version = typeof(Program).Assembly.GetName().Version?.ToString(), dev = options.Dev,
@@ -160,6 +162,20 @@ internal static class Program
             SchemeName = "stream",
             DomainName = "media",
             SchemeHandlerFactory = new StreamProxySchemeHandlerFactory(),
+            IsStandard = true,
+            IsSecure = true,
+            IsCorsEnabled = true,
+            IsFetchEnabled = true,
+        });
+
+        // 封面缓存：<img src="cover://media/?u=...">，宿主按地址哈希存本地文件，
+        // 重启 / 离线也能显示上次那首歌的封面（细节见 CoverCache.cs）。
+        // 和 stream:// 一样必须在所有启动模式下、Cef.Initialize 之前注册。
+        settings.RegisterScheme(new CefCustomScheme
+        {
+            SchemeName = CoverCache.SchemeName,
+            DomainName = CoverCache.DomainName,
+            SchemeHandlerFactory = new CoverSchemeHandlerFactory(),
             IsStandard = true,
             IsSecure = true,
             IsCorsEnabled = true,

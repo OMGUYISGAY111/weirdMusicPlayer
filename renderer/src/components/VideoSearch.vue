@@ -5,6 +5,7 @@ import { SEARCH_SOURCES } from '@/search/hostSources'
 import type { PlaylistOption } from '@/playlist/library'
 import { useSearchStore, type SearchPanel } from '@/stores/search'
 import { host, type MediaSearchItem } from '@/bridge/host'
+import CoverImage from './CoverImage.vue'
 
 /**
  * 搜索结果面板（搜索页内容区）：只画结果、选「加入哪个歌单」，把「立即播放 / 加入列表」抛给页面。
@@ -158,10 +159,12 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** 封面挂了就直接藏掉，留深色占位，不让破图占版面 */
-function hideBrokenImage(event: Event): void {
-  const image = event.target as HTMLImageElement | null
-  if (image) image.hidden = true
+/** 封面（本地缓存 + 原始地址）都加载失败的地址：缩略图位置显示 ▶ 占位，不让破图占版面 */
+const brokenCovers = ref<ReadonlySet<string>>(new Set())
+
+function onCoverBroken(url: string | undefined): void {
+  if (!url) return
+  brokenCovers.value = new Set(brokenCovers.value).add(url)
 }
 
 function formatDuration(seconds: number): string {
@@ -205,7 +208,13 @@ function panelFallback(panel: SearchPanel): string {
       <p v-else-if="linkError" class="vs-state error" role="alert">{{ linkError }}</p>
       <section v-else-if="linkItem" class="vs-panel" aria-live="polite">
         <div class="vs-link-summary">
-          <img v-if="linkItem.thumbnail" class="vs-link-cover" :src="linkItem.thumbnail" alt="视频封面" referrerpolicy="no-referrer" @error="hideBrokenImage" />
+          <CoverImage
+            v-if="linkItem.thumbnail && !brokenCovers.has(linkItem.thumbnail)"
+            class="vs-link-cover"
+            :src="linkItem.thumbnail"
+            alt="视频封面"
+            @error="onCoverBroken(linkItem.thumbnail)"
+          />
           <div class="vs-info">
             <h3 class="vs-title">{{ linkItem.title }}</h3>
             <p class="vs-meta">
@@ -273,13 +282,12 @@ function panelFallback(panel: SearchPanel): string {
               :title="`在浏览器打开：${item.title}`"
               @click.prevent="openItem(item)"
             >
-              <img
-                v-if="item.thumbnail"
+              <CoverImage
+                v-if="item.thumbnail && !brokenCovers.has(item.thumbnail)"
                 :src="item.thumbnail"
                 alt=""
                 loading="lazy"
-                referrerpolicy="no-referrer"
-                @error="hideBrokenImage"
+                @error="onCoverBroken(item.thumbnail)"
               />
               <span v-else class="vs-thumb-fallback" aria-hidden="true">▶</span>
               <span v-if="formatDuration(item.duration)" class="vs-duration">

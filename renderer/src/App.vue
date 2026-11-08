@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import PlaylistSidebar from '@/components/PlaylistSidebar.vue'
@@ -21,6 +21,21 @@ const router = useRouter()
  * 中间的内容区才是 RouterView（换页面时只有它变）。
  */
 const withShell = computed(() => route.meta.sidebar === true)
+
+/** 内容区是否已经滚到搜索栏下面（滚了才给搜索栏加阴影，免得空滚时凭空一条边） */
+const contentEl = ref<HTMLElement | null>(null)
+const contentScrolled = ref(false)
+
+function onContentScroll(): void {
+  contentScrolled.value = (contentEl.value?.scrollTop ?? 0) > 2
+}
+
+// 换页面：内容区回到顶部，阴影状态跟着重算（外壳不重建，滚动位置得自己清）
+watch(() => route.fullPath, async () => {
+  await nextTick()
+  if (contentEl.value) contentEl.value.scrollTop = 0
+  onContentScroll()
+})
 
 /** 在外壳的搜索栏里回车：不在搜索页就先回去，结果由 search store 持有，页面挂载后直接显示 */
 async function onSubmit(): Promise<void> {
@@ -44,12 +59,13 @@ async function onSubmit(): Promise<void> {
         v-model:mode="search.mode"
         :busy="search.searching"
         :can-submit="search.canSearch"
+        :elevated="contentScrolled"
         @submit="onSubmit"
       />
     </template>
 
     <!-- 只有这里跟着路由换 -->
-    <main class="shell-content">
+    <main ref="contentEl" class="shell-content" @scroll.passive="onContentScroll">
       <RouterView />
     </main>
 
@@ -102,6 +118,15 @@ async function onSubmit(): Promise<void> {
   grid-column: 2;
   grid-row: 1;
   padding-top: var(--mp-header-h);
+}
+
+/*
+ * 搜索栏浮起：内容滚到它下面（或搜索栏展开盖住内容）时点亮栏底那条向下渐隐的阴影带。
+ * 阴影带本身在 AppHeader 的 `::after` 里，这里只开关不透明度 —— 只有下边有阴影。
+ */
+.app-shell.has-shell .app-header.is-elevated::after,
+.app-shell.has-shell .app-header:has(.search-control.show-controls)::after {
+  opacity: 1;
 }
 
 /* 播放条是全局 fixed，有侧边栏时让开左边一列 */

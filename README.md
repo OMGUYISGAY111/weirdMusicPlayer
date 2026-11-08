@@ -20,18 +20,22 @@ app端/
 │     ├─ stores/playlist.ts    # 多播放列表仓库（播放队列 + 歌单库 + 导入导出）
 │     ├─ stores/settings.ts    # 设置面板状态
 │     ├─ playlist/             # 播放核心 / 列表库 / 存档 / 播放适配
+│     ├─ covers/coverUrl.ts    # ★ 封面地址 → 宿主 cover:// 缓存地址（纯函数，有单测）
 │     ├─ search/               # ★ 站点注册表：sourceKeys.ts / sources.ts / modes.ts / hostSources.ts
 │     ├─ components/PlaylistSidebar.vue # ★ 左侧「我的歌单」侧边栏（新建 / 导入导出 / 覆盖 · 追加播放队列）
 │     ├─ components/Playlist.vue       # 歌单的歌曲行（播放 / 下一首播放 / 移除）
+│     ├─ components/CoverImage.vue     # ★ 统一封面图（先读本地缓存，失败退回原始地址）
+│     ├─ components/QueueModeButton.vue # ★ 播放条里的播放模式图标按钮（点一下切顺序 / 循环 / 随机）
 │     ├─ components/QueuePlaylistButton.vue # ★ 播放条音量右边的播放列表按钮（显示当前播放队列）
 │     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
 │     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
 │     ├─ views/SearchView.vue  # 搜索页内容（搜索栏在外壳里，这里只有结果和提示）
 │     └─ views/PlaylistView.vue # ★ 歌单详情页（/playlist/:id）
 ├─ host/                       # 宿主：C# / WinForms / CefSharp
-│  ├─ Program.cs               # CEF 初始化、自定义 app:// 协议注册
+│  ├─ Program.cs               # CEF 初始化、自定义 app:// / stream:// / cover:// 协议注册
 │  ├─ MainForm.cs              # 主窗口 + 注册 hostApi
 │  ├─ HostApi.cs               # ★ 暴露给 JS 的 C# 方法
+│  ├─ CoverCache.cs            # ★ 封面本地缓存 + cover:// 协议（去 YouTube 签名、按哈希落盘）
 │  ├─ Settings.cs              # ★ settings.json 读写、Cookie 文件体检
 │  ├─ DataLocation.cs          # ★ 数据目录解析（userdata.txt / portable.txt / 默认 / 兜底）
 │  ├─ DataDirectoryDialog.cs   # ★ 首次启动「选择数据目录」对话框
@@ -40,6 +44,7 @@ app端/
 │  ├─ StartupOptions.cs        # --dev / --url / --web-root
 │  └─ app.manifest             # PerMonitorV2 DPI
 ├─ tools/make-package.ps1      # ★ 一键产出自包含便携包（dist/ + ZIP）
+├─ tools/cover-check/          # ★ 封面缓存真实 CEF 回归（本地图片站 + cover://，可离线验证）
 ├─ tools/ui-check/searchBar.mjs # ★ 搜索栏真实点击回归（CDP，见「验证命令」）
 ├─ renderer/src/debug/uiTrace.ts # ★ UI 诊断时间线（--debug-ui / Ctrl+Shift+D）
 ├─ package.json                # 一键脚本
@@ -211,8 +216,9 @@ const raw = await window.hostApi.getHostInfo()
              QueuePlayer（底部播放条，fixed）
 ```
 
-- 布局用 CSS Grid：`.app-shell.has-shell` 两列（`--mp-sidebar-w` + 剩余）、一行；`.shell-content` 是唯一的滚动容器。所以滚内容区时，侧边栏、搜索栏、播放条都不动。
+- 布局用 CSS Grid：`.app-shell.has-shell` 两列（`--mp-sidebar-w` + 剩余）、一行；`.shell-content` 是唯一的滚动容器。所以滚内容区时，侧边栏、搜索栏、播放条都不动。换页面时内容区会自己回到顶部（外壳不重建，滚动位置由 `App.vue` 清）。
 - **顶部搜索栏是 `position: fixed` 的覆盖层**，不参与布局：内容区只留一条固定的 `--mp-header-h: 84px`（收起时的高度）顶部留白。搜索栏展开（模式圆点 / 说明 / 歌手专辑）时是往下长、盖住内容，**内容区位置一点不动**；内容滚动时会滑到它下面。
+- **只在它真的压住内容时才加阴影**：内容滚到栏下面（`.app-header.is-elevated`，`App.vue` 监听 `.shell-content` 的滚动）或搜索栏展开（`:has(.search-control.show-controls)`）时，栏底浮出一条**只有下边**的渐隐阴影带（`.app-header::after`，14px 高、从 10% 文字色渐变到透明、0.16s 过渡）；空页面上不画这条边，左右两侧也没有阴影。
 
   ![搜索栏展开时盖住内容、内容不动](docs/shell-search-overlay.png)
 - 搜索栏属于外壳，关键词 / 模式 / 结果都在 `stores/search.ts` 里，换页面不丢；在外壳搜索栏回车时如果不在搜索页，会先回搜索页再搜。
@@ -250,9 +256,12 @@ function onPick(event: Event) {
 | `file` | `File \| null` | 本地选中的音频，优先于 `src`；内部 `createObjectURL`，卸载时自动释放 |
 | `src` | `string` | 音频地址（`app://` / `blob:` / `http(s)` 都行） |
 | `title` / `artist` | `string` | 不传时标题取文件名、副标题显示「本地文件」 |
-| `cover` | `string` | 封面图；不传显示音符占位 |
+| `cover` | `string` | 封面图；不传显示音符占位。http(s) 地址会先走宿主封面缓存（见上文「封面缓存」），缓存和原始地址都失败才退回占位 |
 | `defaultVolume` | `number` | 初始音量 0~1，默认 0.8 |
 | `autoplay` | `boolean` | 元数据就绪后自动播放 |
+| `transport` | `boolean` | 播放按钮两侧显示「上一首 / 下一首」图标按钮（底部播放条打开；演示页不传就还是单个播放键） |
+| `canPrevious` / `canNext` | `boolean` | 上一首 / 下一首是否可用；不可用时按钮半透明 |
+| `canResume` | `boolean` | 没有音源时播放键是否还能点：点了不播放，而是 `emit('resume')`，由调用方解析音源再播（播放条恢复队列后就是这条路） |
 
 | 事件 | 参数 | 说明 |
 | --- | --- | --- |
@@ -260,11 +269,14 @@ function onPick(event: Event) {
 | `loaded` | `duration` | 元数据加载完成 |
 | `timeupdate` | `currentTime, duration` | 进度变化（约 4 次/秒） |
 | `error` | `message` | 解码/加载失败 |
+| `previous` / `next` | — | 点「上一首 / 下一首」；切歌逻辑由调用方决定（播放队列调 `playlist.previous()/next()`） |
+| `resume` | — | 没有音源时点了播放键；播放条接成 `playlist.resume()`（解析 → 播放） |
 
 对外方法（通过 `ref` 调用）：`play()`、`pause()`、`toggle()`、`seekTo(seconds)`、`setVolume(0~1)`、`toggleMute()`。
 
 | 插槽 | 说明 |
 | --- | --- |
+| `mode` | 上一首 / 下一首右边的扩展位。底部播放条把「播放模式」图标按钮（`QueueModeButton.vue`）放在这里；不传插槽时不占位 |
 | `actions` | 音量右边的扩展位。底部播放条把「播放列表」按钮（`QueuePlaylistButton.vue`）放在这里；组件本身不依赖播放列表数据，不传插槽时就是最初的三件套 |
 
 ```vue
@@ -464,6 +476,43 @@ B站优先 AAC-LC 192K，当前 CEF 不支持时按需转码；YouTube 优先 We
 
 2026-10-28 验证：真实 CEF 中合成 WebM/Opus 的直接流播放、实时转码的前后跳转和结束事件通过；B站 `BV1GJ411x7h7` 约 212 秒音轨的在线转码播放、前后跳转及自然结束通过。YouTube 当前网络出口要求登录/人机验证，尚未完成本次真实平台播放验证。
 
+### 封面缓存（`cover://`，已实现）
+
+封面也会「过期」：站点返回的缩略图地址带签名（YouTube 的 `i.ytimg.com/vi/<id>/hq720.jpg?sqp=…&rs=…`），签名过期后直接 403；而浏览器的 HTTP 缓存按 URL 命中，换一次签名就是一条新地址，旧缓存用不上。于是重启后恢复「上次那首歌」时，界面只剩破图（alt 文本 + 破图图标）。
+
+现在封面统一走宿主缓存：
+
+```
+页面                                        宿主
+──────────────────────────────────────────────────────────────
+<CoverImage :src="track.cover">
+  └ coverUrl() → cover://media/?u=<urlencode(原始地址)>
+        │                                     ┌─ 规范化地址（YouTube 去掉 sqp/rs/usqp）
+        ▼                                     ├─ 按 SHA-256 找 covers\<hash>.<ext>
+  <img src="cover://…">  ───────────────────►┤   命中 → 直接读本地文件，不走网络
+                                              ├─ 没有 → HttpClient 下载（每次尝试 8s 超时，单张 ≤8MB）
+                                              └─ 失败 → 404，前端退回原始地址
+```
+
+| 项 | 说明 |
+| --- | --- |
+| 前端入口 | `renderer/src/covers/coverUrl.ts`：只改写 http(s)，`file:` / `app:` / `data:` 原样返回；签名参数原样编码，交给宿主规范化（纯函数，单测 `renderer/tests/coverUrl.test.mjs`） |
+| 组件 | `renderer/src/components/CoverImage.vue`：播放条、歌单行、搜索结果卡片统一用它；缓存和原始地址都失败才 `emit('error')`，由调用方显示占位 |
+| 宿主实现 | `host/CoverCache.cs`（`cover://` scheme + 缓存目录 + 数量淘汰），协议在 `host/Program.cs` 里和 `stream://` 一起、`Cef.Initialize` 之前注册 |
+| 缓存位置 | `<数据目录>\covers\<sha256>.<ext>`，按内容寻址；超过 600 张按最后使用时间删最旧的一批（`host/CoverCache.cs` 的 `MaxFiles` / `PruneBatch`） |
+| 离线 / 重启 | 命中缓存完全不走网络；换数据目录、删掉 `covers\` 只是回到「重新下载」，不影响歌单和队列 |
+| 失败兜底 | 下载失败（404 / 防盗链 / 网络不通）= 和没有缓存时一样：退回原始地址，再失败就显示占位（播放条是音符图标）。下载会先试「去掉签名」的稳定地址，不行再试原始地址（按签名取图的站点也能存下来） |
+| CSP | `renderer/index.html` 的 `img-src` 已放行 `cover:` |
+
+真实 CEF 回归（宿主起一个本地图片站，验证「首次走网络并落盘 → 源站停掉后仍能显示 → 404 不写缓存」）：
+
+```powershell
+pnpm build:web     # 页面用 renderer/dist 的正式产物，顺带验证 CSP 放行了 cover:
+dotnet run --project tools/cover-check -c Release
+```
+
+> 为什么不在渲染进程里自己缓存（IndexedDB / localStorage）：封面是二进制，写 localStorage 会撑爆配额；交给宿主还能顺带绕开防盗链、`http://` 混合内容和签名过期，和 `stream://` 是同一套思路。
+
 #### YouTube 报 Requested format is not available
 
 若 `--list-formats` 只列出 `sb0`～`sb3` 的 storyboard 图片，并出现 `Signature solving failed` 或 `n challenge solving failed`，说明签名解析未完成，不能据此认为原视频没有音轨。按 [yt-dlp EJS 官方说明](https://github.com/yt-dlp/yt-dlp/wiki/EJS)安装匹配的 `yt-dlp-ejs` 并启用支持的 JS 运行时。Node 已安装也需要传入 `--js-runtimes node`，宿主现在自动处理此参数；使用 Python 安装的 yt-dlp 可运行上表中的 `yt-dlp[default]` 安装命令。解析器保留警告用于诊断，不再用 `--no-warnings` 隐藏签名失败。
@@ -645,7 +694,10 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - 点某首歌的「播放」、或侧边栏的「覆盖播放队列」= 把那份歌单的歌**复制**进队列再播；歌单本身一个字都不改，之后队列里怎么插队、追加都写不到歌单里。
 - 「下一首播放」「立即播放」「追加到播放队列」只改队列。`♪` 只是「这次从哪份歌单载入的」标记：删掉那份歌单不会停播，只会让标记消失。
 - 歌单这边的增删改（详情页的「移除」「清空列表」、搜索结果的「加入列表」）只改歌单存档，也不会动正在播的队列。
-- 播放条上写的是 `播放队列（N）`，悬停能看到来源歌单；播放条右侧的播放列表面板里也写着「从「XX」载入 · 独立于歌单」。
+- 播放条上**不再写队列名 / 数量**：队列和来源都在右侧播放列表按钮的面板里（标题是 `播放队列（N 首）`，副标题「从「XX」载入 · 独立于歌单」），上面那一行只留操作和状态。
+- 播放条里的「上一首 / 下一首」是**播放按钮两侧的 SVG 图标**（竖条 + 三角，跟设计稿一致），不在上面那行控件里：`AudioPlayer` 的 `transport` 打开时渲染，文字只在 `title` / `aria-label` 里保留（悬停显示「上一首 / 下一首」），不可用时半透明。
+- 「播放模式」也是播放条里的图标按钮（[`QueueModeButton.vue`](renderer/src/components/QueueModeButton.vue)，在下一首右边、音量左边）：图标表示当前模式（顺序 = 列表+下箭头、列表循环 = 循环箭头、单曲循环 = 循环箭头+1、随机 = 交叉箭头），**点一下切到下一个**，切完在按钮下方浮出 1.2 秒的模式名，免得只看图标猜不出来；`title` / `aria-label` 也写着「播放模式：XX（点击切换）」。上面那行控件只剩「打开日志」（解析中时的「取消播放」、出错时的「重试」）和状态文案。
+- **恢复队列后大播放键直接可用**：重启后队列还在、但音源没解析时，中间那个圆形播放键不再灰掉 —— 点一下就是「恢复并播放」（`AudioPlayer` 的 `canResume` → `emit('resume')` → `playlist.resume()`，解析音源再播）。上面那行原来那个多余的「播放」按钮已经删掉；解析中会换成「取消播放」。
 - 老版本升级：第一次启动还没有队列存档时，按**当前选中的歌单**复制一份当队列，看起来和原来一致。
 
 | 数据 | 存储键 | 谁在改 |
@@ -746,6 +798,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 
 - 想搬走已有数据：先关掉应用，把旧目录整个拷到新位置，再用上面的方式指过去即可（缓存可以不清，CEF 会自己校验）。从旧版升级过来时，把 `%LOCALAPPDATA%\MusicPlayer\ver2` 里的内容拷进 `D:\MusicPlayerData` 即可延续登录态。
 - 界面设置（目前是 YouTube Cookie 文件和浏览器）存在目录里的 `settings.json`，与 CEF 缓存、`logs` 诊断日志放在一起；删掉它即回到「未配置」，拷到别的机器也能带走。
+- 封面缓存在同一目录的 `covers\`（文件名是地址的 SHA-256）。删掉它只会让封面重新下载，不影响歌单和队列；换机器时想连封面一起带走，把整个目录拷过去即可。
 - 播放列表存在同一目录里 CEF profile 的 localStorage（换目录 / 清站点数据会丢），跨机器搬家用搜索页的「导出 / 导入」。
 - 注意事项：路径含中文没问题（已实测 `D:\code\项目\音乐播放器\...` 可用）；不要指向网络盘 / OneDrive 同步目录 / 只读盘，CEF 对缓存目录的写入要求较高，容易启动失败。目录不可写时会弹出带完整路径的中文错误提示，而不是 CEF 内部的报错。
 
@@ -753,7 +806,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 
 - `autoplay-policy=no-user-gesture-required`：无需用户点击即可自动播放。
 - 用户数据 / 缓存目录可配置（见上一节），登录态、播放列表可持久化。
-- CSP 的 `media-src` 已放行 `file:` / `blob:` / `stream:` / dev server 与本地 http（`http://127.0.0.1:*`）；http 媒体走 `stream://` 宿主代理（已实现，见上文「`stream://` 宿主代理」）。
+- CSP 的 `media-src` 已放行 `file:` / `blob:` / `stream:` / dev server 与本地 http（`http://127.0.0.1:*`）；http 媒体走 `stream://` 宿主代理（已实现，见上文「`stream://` 宿主代理」）。`img-src` 额外放行 `cover:`，封面走宿主缓存（见上文「封面缓存」）。
 - 窗口尺寸会按屏幕可用区域自适应，小屏也不会撑出屏幕。
 
 ## 踩过的坑（都已处理）
@@ -767,4 +820,6 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - **远程调试端口要避开 Windows 保留段**：本机 `netsh int ipv4 show excludedportrange protocol=tcp` 里有 `9960–10059` 等保留区间，`--debug-port` 选到里面会让 `TcpListener` 绑定失败，宿主按设计把端口降级成 `0`（调试直接关闭，且没有任何报错）。选 `92xx` 之类没被保留的端口即可。
 - **自定义 scheme 里加载 `http://` 媒体会被混合内容拦掉**：`app://` 是 secure origin，Chromium 会把 http 媒体「自动升级成 https」再失败（`net::ERR_ABORTED`，上游服务端根本收不到请求）。解决方案是 `stream://` 宿主代理（见上文），不要指望 `--allow-running-insecure-content`。
 - **CefSharp 资源处理器优先用同步 `Open`**：异步 `callback.Continue()` 那条路在本版本不会继续调用 `GetResponseHeaders`，结果就是元素一直 `readyState=0` 直到超时。
+- **封面地址会过期，浏览器缓存救不了**：YouTube 缩略图带 `sqp` / `rs` 签名，过期后 403；而 Chromium 的 HTTP 缓存按完整 URL 命中，换一次签名就是一条新地址，重启后恢复的旧地址既不在缓存里、也下载不下来 —— 表现就是「上次播放那首歌的封面变成破图」。所以封面必须在应用层按内容缓存（`cover://`，见上文「封面缓存」），并在缓存键里去掉签名参数。
+- **自定义 scheme 要在所有启动模式下注册**：`cover://` 和 `stream://` 一样，如果只在 `target.UsesAppScheme` 分支里注册，`pnpm dev` 下 `<img>` 会直接加载失败；`Cef.Initialize` 之后再注册也无效。
 - **`focusout` 里不要用微任务判断焦点**：原生点击从输入框移向圆点时，微任务会在新按钮获焦之前执行，此时 `activeElement` 还是 `body`；照此收起会让圆点在 `click` 前被隐藏，点击落到下面的页面上 —— 表现就是「点红点/灰点，整个搜索区缩回，选模式卡片不弹」。这种时序问题**换台机器/换种点击速度才出现**，用 CDP 注入的假点击还可能复现不出来（假阴性），排查靠 `--debug-ui` 的事件时间线 + 真实鼠标操作（见「搜索模式圆点与焦点处理」「UI 诊断模式」）。
