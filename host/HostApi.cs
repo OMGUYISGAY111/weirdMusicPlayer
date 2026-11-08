@@ -166,6 +166,111 @@ internal sealed class HostApi
         return string.Empty;
     }
 
+    /// <summary>设置面板「下载」区块：把下载目录改成传进来的值；空字符串 = 回到默认（数据目录\downloads）。</summary>
+    public string SetDownloadFolder(string directory)
+    {
+        try
+        {
+            var saved = PlayerSettings.SaveDownloadDirectory(directory);
+            var effective = PlayerSettings.EffectiveDownloadDirectory;
+            PlaybackLog.Write("settings", "download_folder_changed", new { dir = saved ?? effective, isDefault = saved is null });
+            return JsonSerializer.Serialize(
+                new { ok = true, canceled = false, dir = effective, error = string.Empty }, JsonOptions);
+        }
+        catch (Exception ex)
+        {
+            PlaybackLog.Exception("settings", "download_folder_failed", ex);
+            return JsonSerializer.Serialize(
+                new { ok = false, canceled = false, dir = string.Empty, error = ex.Message }, JsonOptions);
+        }
+    }
+
+    /// <summary>弹文件夹选择框挑下载目录，选完立刻保存（下载功能马上生效，不用重启）。</summary>
+    public string PickDownloadFolder()
+    {
+        try
+        {
+            var picked = ShowDownloadFolderDialog();
+            if (string.IsNullOrWhiteSpace(picked))
+            {
+                return JsonSerializer.Serialize(
+                    new { ok = true, canceled = true, dir = string.Empty, error = string.Empty }, JsonOptions);
+            }
+
+            var saved = PlayerSettings.SaveDownloadDirectory(picked);
+            PlaybackLog.Write("settings", "download_folder_changed", new { dir = saved, isDefault = saved is null });
+            return JsonSerializer.Serialize(
+                new { ok = true, canceled = false, dir = PlayerSettings.EffectiveDownloadDirectory, error = string.Empty }, JsonOptions);
+        }
+        catch (Exception ex)
+        {
+            PlaybackLog.Exception("settings", "pick_download_folder_failed", ex);
+            return JsonSerializer.Serialize(
+                new { ok = false, canceled = false, dir = string.Empty, error = ex.Message }, JsonOptions);
+        }
+    }
+
+    /// <summary>在资源管理器里打开下载目录（不存在就先建出来）。</summary>
+    public void OpenDownloadFolder()
+    {
+        var directory = PlayerSettings.EffectiveDownloadDirectory;
+        try
+        {
+            Directory.CreateDirectory(directory);
+        }
+        catch (Exception ex)
+        {
+            PlaybackLog.Exception("download", "open_folder_failed", ex, new { directory });
+            return;
+        }
+
+        OnUiThread(() => Process.Start(new ProcessStartInfo
+        {
+            FileName = "explorer.exe",
+            Arguments = $"\"{directory}\"",
+            UseShellExecute = true,
+        }));
+    }
+
+    /// <summary>FolderBrowserDialog：选下载目录，默认停在当前生效的目录。</summary>
+    private string? ShowDownloadFolderDialog()
+    {
+        if (_form.IsDisposed)
+        {
+            return null;
+        }
+
+        string? selected = null;
+
+        void Show()
+        {
+            var current = PlayerSettings.EffectiveDownloadDirectory;
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "选择下载目录（播放条「下载这首曲子」保存到这里）",
+                UseDescriptionForTitle = true,
+                ShowNewFolderButton = true,
+                SelectedPath = Directory.Exists(current) ? current : _form.Options.UserDataDir,
+            };
+
+            if (dialog.ShowDialog(_form) == DialogResult.OK)
+            {
+                selected = dialog.SelectedPath;
+            }
+        }
+
+        if (_form.InvokeRequired)
+        {
+            _form.Invoke((Action)Show);
+        }
+        else
+        {
+            Show();
+        }
+
+        return selected;
+    }
+
     /// <summary>FolderBrowserDialog 必须跑在 UI 线程；CEF 的 JS 调用线程要同步切回来拿结果。</summary>
     private string? ShowDataDirectoryDialog()
     {
@@ -241,12 +346,19 @@ internal sealed class HostApi
             var persist = root.TryGetProperty("persistToUserEnvironment", out var flag)
                 && flag.ValueKind is JsonValueKind.True;
 
-            var saved = PlayerSettings.Save(Text("youtubeCookiesFile"), Text("youtubeCookiesBrowser"));
+            // 老前端不带 downloadDirectory：保持原来的下载目录不变
+            var hasDownloadDirectory = root.TryGetProperty("downloadDirectory", out var downloadValue)
+                && downloadValue.ValueKind == JsonValueKind.String;
+
+            var saved = hasDownloadDirectory
+                ? PlayerSettings.Save(Text("youtubeCookiesFile"), Text("youtubeCookiesBrowser"), downloadValue.GetString())
+                : PlayerSettings.Save(Text("youtubeCookiesFile"), Text("youtubeCookiesBrowser"));
             var warning = persist ? MirrorToUserEnvironment(saved) : string.Empty;
             PlaybackLog.Write("settings", "saved", new
             {
                 cookieFile = saved.YouTubeCookiesFile,
                 cookieBrowser = saved.YouTubeCookiesBrowser,
+                downloadDirectory = saved.DownloadDirectory,
                 persistToEnvironment = persist,
                 warning,
             });
@@ -288,6 +400,7 @@ internal sealed class HostApi
         var effectiveBrowser = PlayerSettings.EffectiveCookiesBrowser ?? string.Empty;
         var mode = effectiveFile.Length > 0 ? "file" : effectiveBrowser.Length > 0 ? "browser" : "none";
         var ytDlp = YtDlpLocator.Find();
+        var downloadDirectory = PlayerSettings.EffectiveDownloadDirectory;
 
         return new
         {
@@ -299,6 +412,7 @@ internal sealed class HostApi
             {
                 youtubeCookiesFile = saved.YouTubeCookiesFile ?? string.Empty,
                 youtubeCookiesBrowser = saved.YouTubeCookiesBrowser ?? string.Empty,
+                downloadDirectory = saved.DownloadDirectory ?? string.Empty,
             },
             // 环境变量里另配的值（设置优先，界面需要提示「这条其实没用上」）
             environment = new
@@ -312,6 +426,14 @@ internal sealed class HostApi
                 source = PlayerSettings.DescribeSource(cookiesFile: mode == "file"),
                 youtubeCookiesFile = effectiveFile,
                 youtubeCookiesBrowser = effectiveBrowser,
+            },
+            // 下载：实际生效的目录，没配时是数据目录下的 downloads
+            download = new
+            {
+                directory = downloadDirectory,
+                isDefault = string.IsNullOrWhiteSpace(saved.DownloadDirectory),
+                defaultDirectory = PlayerSettings.DefaultDownloadDirectory,
+                exists = Directory.Exists(downloadDirectory),
             },
             cookieFile = DescribeCookieFile(
                 CookieFileInspector.Inspect(mode == "file" ? effectiveFile : null)),
@@ -700,6 +822,71 @@ internal sealed class HostApi
         duration = 0d,
         streamUrl = (string?)null,
         cached = false,
+        error = message,
+    }, JsonOptions);
+
+    /// <summary>
+    /// 把一首歌的音频下载到设置里的下载目录（播放条「更多 → 下载这首曲子」）。
+    /// 入参：站点 key、视频页地址、标题、歌手。返回 JSON：{ ok, path, fileName, bytes, directory, error }
+    ///
+    /// 和播放走同一条解析链路（B站 DASH 音轨 / yt-dlp 选音轨），但**不转码**：
+    /// 保存的是站点给的原始音轨（m4a / webm），扩展名按 MIME 决定，文件名「歌手 - 标题」。
+    /// </summary>
+    public string DownloadTrack(string source, string url, string title, string artist)
+    {
+        try
+        {
+            if (!IsKnownSource(source))
+            {
+                return SerializeDownloadFailure($"暂不支持的站点：{source}");
+            }
+
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                return SerializeDownloadFailure("这首歌没有可下载的来源地址。");
+            }
+
+            PlaybackLog.Write("download", "started", new { source, url });
+            var track = source == "bilibili"
+                ? BilibiliResolver.ResolveAsync(url).GetAwaiter().GetResult()
+                : YoutubeResolver
+                    .ResolveAsync(url, _form.Options.Proxy ?? SystemProxy.Detect(), preferOpus: false)
+                    .GetAwaiter()
+                    .GetResult();
+
+            // 标题/歌手以界面上的为准（解析结果偶尔是英文占位，界面上显示的是搜索里那条）
+            if (!string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist))
+            {
+                track = track with { Title = title.Trim(), Artist = artist.Trim() };
+            }
+
+            var directory = PlayerSettings.EffectiveDownloadDirectory;
+            var saved = TrackDownloader.SaveAsync(track, directory).GetAwaiter().GetResult();
+            PlaybackLog.Write("download", "saved", new { path = saved.Path, bytes = saved.Bytes, source, trackId = track.Id });
+            return JsonSerializer.Serialize(new
+            {
+                ok = true,
+                path = saved.Path,
+                fileName = saved.FileName,
+                bytes = saved.Bytes,
+                directory,
+                error = (string?)null,
+            }, JsonOptions);
+        }
+        catch (Exception ex)
+        {
+            PlaybackLog.Exception("download", "failed", ex, new { source, url });
+            return SerializeDownloadFailure(ResolveMessage(ex));
+        }
+    }
+
+    private static string SerializeDownloadFailure(string message) => JsonSerializer.Serialize(new
+    {
+        ok = false,
+        path = string.Empty,
+        fileName = string.Empty,
+        bytes = 0L,
+        directory = string.Empty,
         error = message,
     }, JsonOptions);
 

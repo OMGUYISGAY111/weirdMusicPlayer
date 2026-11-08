@@ -34,7 +34,7 @@ internal sealed class PlayerSettings
     private static string? _directory;
     private static string? _loadWarning;
 
-    /// <summary>settings.json 的内容；目前只有 YouTube 登录方式。</summary>
+    /// <summary>settings.json 的内容：YouTube 登录方式 + 下载目录。</summary>
     internal sealed class SettingsData
     {
         /// <summary>Netscape 格式 Cookie 文件路径（绝对路径，界面保存时已规范化）</summary>
@@ -46,10 +46,15 @@ internal sealed class PlayerSettings
         [JsonPropertyName("youtubeCookiesBrowser")]
         public string? YouTubeCookiesBrowser { get; set; }
 
+        /// <summary>下载目录（绝对路径）；空 = 用数据目录下的 downloads</summary>
+        [JsonPropertyName("downloadDirectory")]
+        public string? DownloadDirectory { get; set; }
+
         internal SettingsData Clone() => new()
         {
             YouTubeCookiesFile = YouTubeCookiesFile,
             YouTubeCookiesBrowser = YouTubeCookiesBrowser,
+            DownloadDirectory = DownloadDirectory,
         };
     }
 
@@ -92,6 +97,7 @@ internal sealed class PlayerSettings
                 {
                     YouTubeCookiesFile = Trimmed(loaded.YouTubeCookiesFile),
                     YouTubeCookiesBrowser = Trimmed(loaded.YouTubeCookiesBrowser),
+                    DownloadDirectory = Trimmed(loaded.DownloadDirectory),
                 };
             }
             catch (Exception ex)
@@ -109,8 +115,12 @@ internal sealed class PlayerSettings
     /// <summary>
     /// 校验并保存，返回保存后的内容。用户输入有问题时抛 <see cref="InvalidOperationException"/>，
     /// 调用方（HostApi）把 message 直接显示在设置面板里。
+    /// 两参重载保留原来的下载目录（工具类检查项目在用）。
     /// </summary>
     internal static SettingsData Save(string? cookiesFile, string? cookiesBrowser)
+        => Save(cookiesFile, cookiesBrowser, Read().DownloadDirectory);
+
+    internal static SettingsData Save(string? cookiesFile, string? cookiesBrowser, string? downloadDirectory)
     {
         var file = NormalizeCookiesFile(cookiesFile);
         var browser = NormalizeBrowser(cookiesBrowser);
@@ -122,15 +132,83 @@ internal sealed class PlayerSettings
                 throw new InvalidOperationException("设置文件路径尚未初始化，请重启播放器后重试。");
             }
 
+            var folder = NormalizeDownloadDirectory(downloadDirectory);
             var next = new SettingsData
             {
                 YouTubeCookiesFile = file,
                 YouTubeCookiesBrowser = browser,
+                DownloadDirectory = folder,
             };
             WriteToDisk(next);
             _data = next;
             return next.Clone();
         }
+    }
+
+    /// <summary>单独保存下载目录（设置面板「更改… / 用默认」用），返回保存后的值；null 表示回到默认。</summary>
+    internal static string? SaveDownloadDirectory(string? raw)
+    {
+        lock (Gate)
+        {
+            if (_directory is null)
+            {
+                throw new InvalidOperationException("设置文件路径尚未初始化，请重启播放器后重试。");
+            }
+
+            var folder = NormalizeDownloadDirectory(raw);
+            var next = _data.Clone();
+            next.DownloadDirectory = folder;
+            WriteToDisk(next);
+            _data = next;
+            return next.DownloadDirectory;
+        }
+    }
+
+    /// <summary>没配置时的下载目录：数据目录下的 downloads</summary>
+    internal static string DefaultDownloadDirectory =>
+        Path.Combine(DataDirectory ?? AppContext.BaseDirectory, "downloads");
+
+    /// <summary>实际生效的下载目录：设置里配了就用它，否则用默认</summary>
+    internal static string EffectiveDownloadDirectory
+    {
+        get
+        {
+            var saved = Read().DownloadDirectory;
+            return string.IsNullOrWhiteSpace(saved) ? DefaultDownloadDirectory : saved;
+        }
+    }
+
+    /// <summary>下载目录：空白 / null = 回到默认；相对路径按数据目录解析；不存在就建，并做一次写测试。</summary>
+    private static string? NormalizeDownloadDirectory(string? raw)
+    {
+        var text = Trimmed(raw)?.Trim('"', '\'').Trim();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+
+        string full;
+        try
+        {
+            var expanded = Environment.ExpandEnvironmentVariables(text);
+            var baseDirectory = DataDirectory ?? AppContext.BaseDirectory;
+            full = Path.GetFullPath(Path.IsPathRooted(expanded) ? expanded : Path.Combine(baseDirectory, expanded));
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"下载目录无效：{text}（{ex.Message}）");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(full);
+            var probe = Path.Combine(full, ".write-probe");
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"下载目录不可写：{full}\n请换一个目录，或检查权限。\n{ex.Message}");
+        }
+
+        return full;
     }
 
     /// <summary>实际生效的 Cookie 文件：界面设置优先，未设置时回退环境变量。</summary>

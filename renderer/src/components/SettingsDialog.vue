@@ -46,6 +46,59 @@ const choosingDir = ref(false)
 const dirMessage = ref('')
 const dirMessageKind = ref<MessageKind>('ok')
 
+/** 下载区块的状态（目录本身存在 settings.json 里，读的是 snapshot.download） */
+const pickingDownload = ref(false)
+const downloadMessage = ref('')
+const downloadMessageKind = ref<MessageKind>('ok')
+
+function setDownloadMessage(kind: MessageKind, text: string): void {
+  downloadMessageKind.value = kind
+  downloadMessage.value = text
+}
+
+/** 在资源管理器里打开下载目录（不存在时宿主会先建出来） */
+async function openDownloadFolder(): Promise<void> {
+  downloadMessage.value = ''
+  await host.openDownloadFolder()
+}
+
+/** 选一个文件夹当下载目录：宿主选完即保存，下一次下载就生效 */
+async function chooseDownloadFolder(): Promise<void> {
+  if (pickingDownload.value || !inHost.value) return
+  pickingDownload.value = true
+  downloadMessage.value = ''
+  try {
+    const result = await host.pickDownloadFolder()
+    if (!result.ok) {
+      setDownloadMessage('error', result.error || '选择下载目录失败')
+      return
+    }
+    if (result.canceled) return
+    await settings.refresh()
+    setDownloadMessage('ok', `下载目录已改到 ${result.dir}`)
+  } finally {
+    pickingDownload.value = false
+  }
+}
+
+/** 回到默认下载目录（数据目录下的 downloads） */
+async function useDefaultDownloadFolder(): Promise<void> {
+  if (pickingDownload.value || !inHost.value) return
+  pickingDownload.value = true
+  downloadMessage.value = ''
+  try {
+    const result = await host.setDownloadFolder('')
+    if (!result.ok) {
+      setDownloadMessage('error', result.error || '改回默认下载目录失败')
+      return
+    }
+    await settings.refresh()
+    setDownloadMessage('ok', `已回到默认下载目录 ${result.dir}`)
+  } finally {
+    pickingDownload.value = false
+  }
+}
+
 async function loadDataDirectory(): Promise<void> {
   dataDir.value = await host.getDataDirectory()
 }
@@ -276,6 +329,39 @@ onBeforeUnmount(() => {
             </p>
 
             <p v-if="dirMessage" class="dir-note" :class="dirMessageKind" role="status">{{ dirMessage }}</p>
+          </section>
+
+          <section class="settings-section">
+            <h3>下载</h3>
+            <p class="settings-hint">
+              播放条最右边「更多」里的「下载这首曲子」把音频保存到这里（宿主重新解析音轨、原样保存，不转码）。
+              文件名是「歌手 - 标题」，重名自动加 (2)；格式跟着站点走（B站 m4a、YouTube webm）。
+            </p>
+
+            <p class="settings-effective">
+              当前：<code>{{ snapshot.download?.directory || '读取中…' }}</code>
+              <span>{{ snapshot.download?.isDefault ? '（默认：数据目录下的 downloads）' : '（自定义）' }}</span>
+            </p>
+
+            <div class="field-row">
+              <button type="button" :disabled="!inHost" @click="openDownloadFolder">打开文件夹</button>
+              <button type="button" :disabled="!inHost || pickingDownload" @click="chooseDownloadFolder">
+                {{ pickingDownload ? '选择中…' : '更改…' }}
+              </button>
+              <button
+                type="button"
+                :disabled="!inHost || pickingDownload || snapshot.download?.isDefault"
+                @click="useDefaultDownloadFolder"
+              >
+                用默认
+              </button>
+            </div>
+
+            <p class="settings-hint">
+              路径存在 <code>{{ snapshot.settingsPath || 'settings.json' }}</code> 里，改完立刻生效，不用重启。
+            </p>
+
+            <p v-if="downloadMessage" class="dir-note" :class="downloadMessageKind" role="status">{{ downloadMessage }}</p>
           </section>
 
           <section class="settings-section">

@@ -26,6 +26,7 @@ app端/
 │     ├─ components/Playlist.vue       # 歌单的歌曲行（播放 / 下一首播放 / 移除）
 │     ├─ components/CoverImage.vue     # ★ 统一封面图（先读本地缓存，失败退回原始地址）
 │     ├─ components/QueueModeButton.vue # ★ 播放条里的播放模式图标按钮（点一下切顺序 / 循环 / 随机）
+│     ├─ components/PlayerMenuButton.vue # ★ 播放条最右边的「更多」（下载这首曲子 / 打开下载文件夹）
 │     ├─ components/QueuePlaylistButton.vue # ★ 播放条音量右边的播放列表按钮（显示当前播放队列）
 │     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
 │     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
@@ -36,6 +37,7 @@ app端/
 │  ├─ MainForm.cs              # 主窗口 + 注册 hostApi
 │  ├─ HostApi.cs               # ★ 暴露给 JS 的 C# 方法
 │  ├─ CoverCache.cs            # ★ 封面本地缓存 + cover:// 协议（去 YouTube 签名、按哈希落盘）
+│  ├─ TrackDownloader.cs       # ★ 下载音频到本地（原始音轨 + 「歌手 - 标题」命名、重名加 (2)）
 │  ├─ Settings.cs              # ★ settings.json 读写、Cookie 文件体检
 │  ├─ DataLocation.cs          # ★ 数据目录解析（userdata.txt / portable.txt / 默认 / 兜底）
 │  ├─ DataDirectoryDialog.cs   # ★ 首次启动「选择数据目录」对话框
@@ -45,6 +47,7 @@ app端/
 │  └─ app.manifest             # PerMonitorV2 DPI
 ├─ tools/make-package.ps1      # ★ 一键产出自包含便携包（dist/ + ZIP）
 ├─ tools/cover-check/          # ★ 封面缓存真实 CEF 回归（本地图片站 + cover://，可离线验证）
+├─ tools/download-check/       # ★ 下载落盘回归（本地音频站：命名 / 重名 / 404 / 设置目录）
 ├─ tools/ui-check/searchBar.mjs # ★ 搜索栏真实点击回归（CDP，见「验证命令」）
 ├─ renderer/src/debug/uiTrace.ts # ★ UI 诊断时间线（--debug-ui / Ctrl+Shift+D）
 ├─ package.json                # 一键脚本
@@ -185,7 +188,7 @@ const raw = await window.hostApi.getHostInfo()
 - 浏览器里（`pnpm dev:web`）没有宿主，桥接层自动降级成模拟值，页面照常开发。
 - UI 相关调用必须切到 WinForms 线程（`HostApi.OnUiThread`）。
 
-已有方法：`getHostInfo` / `echo` / `minimize` / `toggleMaximize` / `closeWindow` / `openDevTools` / `setZoomLevel` / `openUserDataFolder` / `openLogFolder` / `recordPlaybackLog` / `registerStream` / `searchMedia` / `getVideoInfo` / `resolveMedia` / `openExternalUrl` / `getSettings` / `pickYouTubeCookiesFile` / `checkCookiesFile` / `saveSettings` / `getDataDirectory` / `chooseDataDirectory` / `exportPlaylists` / `importPlaylists`。
+已有方法：`getHostInfo` / `echo` / `minimize` / `toggleMaximize` / `closeWindow` / `openDevTools` / `setZoomLevel` / `openUserDataFolder` / `openLogFolder` / `recordPlaybackLog` / `registerStream` / `searchMedia` / `getVideoInfo` / `resolveMedia` / `openExternalUrl` / `getSettings` / `pickYouTubeCookiesFile` / `checkCookiesFile` / `saveSettings` / `getDataDirectory` / `chooseDataDirectory` / `exportPlaylists` / `importPlaylists` / `downloadTrack` / `pickDownloadFolder` / `setDownloadFolder` / `openDownloadFolder`。
 
 ### 新增一个宿主能力
 
@@ -277,7 +280,7 @@ function onPick(event: Event) {
 | 插槽 | 说明 |
 | --- | --- |
 | `mode` | 上一首 / 下一首右边的扩展位。底部播放条把「播放模式」图标按钮（`QueueModeButton.vue`）放在这里；不传插槽时不占位 |
-| `actions` | 音量右边的扩展位。底部播放条把「播放列表」按钮（`QueuePlaylistButton.vue`）放在这里；组件本身不依赖播放列表数据，不传插槽时就是最初的三件套 |
+| `actions` | 音量右边的扩展位。底部播放条把「播放列表」按钮（`QueuePlaylistButton.vue`）和「更多」按钮（`PlayerMenuButton.vue`，下载等低频操作）放在这里；组件本身不依赖播放列表数据，不传插槽时就是最初的三件套 |
 
 ```vue
 <AudioPlayer :file="file">
@@ -513,6 +516,29 @@ dotnet run --project tools/cover-check -c Release
 
 > 为什么不在渲染进程里自己缓存（IndexedDB / localStorage）：封面是二进制，写 localStorage 会撑爆配额；交给宿主还能顺带绕开防盗链、`http://` 混合内容和签名过期，和 `stream://` 是同一套思路。
 
+### 下载音频（播放条「更多 → 下载这首曲子」）
+
+播放条最右边的 `⋯`（[`PlayerMenuButton.vue`](renderer/src/components/PlayerMenuButton.vue)）展开一个小面板，放低频操作：
+
+- **下载这首曲子**：宿主重新解析一次音轨（和播放同一条链路），把**原始音频**存到设置里的下载目录，**不转码**。B站是 m4a（AAC），YouTube 一般是 webm（Opus）；文件名「歌手 - 标题.ext」，Windows 不允许的字符换成空格，重名自动加 `(2)`、`(3)`。
+- **打开下载文件夹**：用资源管理器打开；目录不存在会先建出来。
+- 本地文件本来就在电脑里，菜单项会灰掉并写「本地文件不用下载」；浏览器预览没有宿主时两项都是灰的。
+- 下载失败（404 / 风控 / 网络）会在面板里显示原因；写文件先落 `.part` 再改名，失败不留半个文件。
+
+下载位置在 设置 → **下载** 区块里改（[`SettingsDialog.vue`](renderer/src/components/SettingsDialog.vue)）：
+
+- 显示当前目录 + 「打开文件夹 / 更改… / 用默认」；改完**立刻生效**，不用重启。
+- 默认是 `<数据目录>\downloads`，存在 `settings.json` 的 `downloadDirectory`（删掉这个字段就回到默认）。
+
+| 项 | 说明 |
+| --- | --- |
+| JS 入口 | `host.downloadTrack({ source, url, title, artist })` → `{ ok, path, fileName, bytes, directory, error }` |
+| 宿主实现 | [`TrackDownloader.cs`](host/TrackDownloader.cs)：按 MIME 定扩展名、清理文件名、`.part` 临时文件、重名避让；代理 / Cookie / 请求头跟着解析结果走 |
+| 下载目录接口 | `host.pickDownloadFolder()`（弹框并保存）、`host.setDownloadFolder(dir)`（空串 = 默认）、`host.openDownloadFolder()` |
+| 验证 | `dotnet run --project tools/download-check -c Release`（本地音频站，覆盖命名 / 重名 / 扩展名 / 字节一致 / 404 / 设置目录读写） |
+
+> 为什么不直接截当前播放的 `stream://`：stream 代理为了播放做了 Range 和按需转码，下载要的是完整的原始音轨；重新解析一次（几秒）比从代理里截流更简单，暂停 / 恢复状态下也都能下。
+
 #### YouTube 报 Requested format is not available
 
 若 `--list-formats` 只列出 `sb0`～`sb3` 的 storyboard 图片，并出现 `Signature solving failed` 或 `n challenge solving failed`，说明签名解析未完成，不能据此认为原视频没有音轨。按 [yt-dlp EJS 官方说明](https://github.com/yt-dlp/yt-dlp/wiki/EJS)安装匹配的 `yt-dlp-ejs` 并启用支持的 JS 运行时。Node 已安装也需要传入 `--js-runtimes node`，宿主现在自动处理此参数；使用 Python 安装的 yt-dlp 可运行上表中的 `yt-dlp[default]` 安装命令。解析器保留警告用于诊断，不再用 `--no-warnings` 隐藏签名失败。
@@ -549,7 +575,7 @@ Cookie 是登录凭据，不要上传或提交到仓库；过期后需重新导�
 #### 设置面板（右上角齿轮）
 
 - 入口：首页、搜索页、播放器调试页的「设置」按钮（搜索页的在搜索栏所在 header 右侧，与搜索胶囊垂直居中）；`Esc` 或点遮罩关闭。
-- 目前两项：**数据目录**（当前目录 / 来源 / 打开目录 / 更改…，改了要重启生效）和 **YouTube 登录（Cookie）**（不配置 / Cookie 文件 / 浏览器）。后续设置项按同样方式往面板里加。
+- 目前三项：**数据目录**（当前目录 / 来源 / 打开目录 / 更改…，改了要重启生效）、**下载**（下载目录，改了立刻生效）和 **YouTube 登录（Cookie）**（不配置 / Cookie 文件 / 浏览器）。后续设置项按同样方式往面板里加。
 - 保存位置：数据目录下的 `settings.json`（默认 `D:\MusicPlayerData\settings.json`）。删掉它或把选项改回「不配置」就回到未配置状态。
 - 宿主接口：`host.getSettings()` / `host.pickYouTubeCookiesFile()` / `host.checkCookiesFile(path)` / `host.saveSettings({ youtubeCookiesFile, youtubeCookiesBrowser, persistToUserEnvironment })` / `host.getDataDirectory()` / `host.chooseDataDirectory()`，都返回 JSON 字符串，前端只渲染，不自己判断优先级。
 
@@ -813,7 +839,8 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
   ![设置面板·数据目录](docs/settings-datadir.png)
 
 - 想搬走已有数据：先关掉应用，把旧目录整个拷到新位置，再用上面的方式指过去即可（缓存可以不清，CEF 会自己校验）。从旧版升级过来时，把 `%LOCALAPPDATA%\MusicPlayer\ver2` 里的内容拷进 `D:\MusicPlayerData` 即可延续登录态。
-- 界面设置（目前是 YouTube Cookie 文件和浏览器）存在目录里的 `settings.json`，与 CEF 缓存、`logs` 诊断日志放在一起；删掉它即回到「未配置」，拷到别的机器也能带走。
+- 界面设置（目前是 YouTube Cookie 文件 / 浏览器、下载目录）存在目录里的 `settings.json`，与 CEF 缓存、`logs` 诊断日志放在一起；删掉它即回到「未配置」，拷到别的机器也能带走。
+- 下载的音频默认落在同一目录的 `downloads\`（设置 → 下载里可以改到别处）；换机器时想连下载一起带走，把那个目录拷过去即可。
 - 封面缓存在同一目录的 `covers\`（文件名是地址的 SHA-256）。删掉它只会让封面重新下载，不影响歌单和队列；换机器时想连封面一起带走，把整个目录拷过去即可。
 - 播放列表存在同一目录里 CEF profile 的 localStorage（换目录 / 清站点数据会丢），跨机器搬家用搜索页的「导出 / 导入」。
 - 注意事项：路径含中文没问题（已实测 `D:\code\项目\音乐播放器\...` 可用）；不要指向网络盘 / OneDrive 同步目录 / 只读盘，CEF 对缓存目录的写入要求较高，容易启动失败。目录不可写时会弹出带完整路径的中文错误提示，而不是 CEF 内部的报错。

@@ -14,6 +14,8 @@ tools/playback-check/bin/
 tools/playback-check/obj/
 tools/cover-check/bin/
 tools/cover-check/obj/
+tools/download-check/bin/
+tools/download-check/obj/
 tools/log-check/bin/
 tools/log-check/obj/
 # 便携包发布目录与压缩产物（pnpm package 生成）

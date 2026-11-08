@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount } from 'vue'
 import AudioPlayer from './AudioPlayer.vue'
 import QueuePlaylistButton from './QueuePlaylistButton.vue'
 import QueueModeButton from './QueueModeButton.vue'
+import PlayerMenuButton from './PlayerMenuButton.vue'
 import { usePlaylistStore } from '@/stores/playlist'
 import { createHostMediaController } from '@/playback/hostMediaController'
 import { host, hostBridge } from '@/bridge/host'
@@ -62,9 +63,12 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
       <template #mode>
         <QueueModeButton />
       </template>
-      <!-- 音量右边的播放列表按钮：展开正在使用的播放队列 -->
+      <!-- 音量右边：播放列表 + 更多（下载等低频操作） -->
       <template #actions>
-        <QueuePlaylistButton />
+        <div class="player-actions">
+          <QueuePlaylistButton />
+          <PlayerMenuButton />
+        </div>
       </template>
     </AudioPlayer>
   </div>
@@ -76,4 +80,6 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 .queue-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 0; font-size: 12px; }
 .queue-controls button { padding: 4px 9px; font-size: 12px; }
 .queue-controls span { color: var(--mp-dim); overflow-wrap: anywhere; }
+/* 音量右边两个图标按钮：播放列表 + 更多，挨紧一点，和音量按钮的间距一致 */
+.player-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 </style>

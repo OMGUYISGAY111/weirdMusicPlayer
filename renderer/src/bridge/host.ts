@@ -83,6 +83,14 @@ export interface CefHostApi {
   exportPlaylists(json: string): Promise<string>
   /** 选播放列表文件并读回文本，返回 { ok, canceled, path, fileName, text, error } */
   importPlaylists(): Promise<string>
+  /** 把一首歌的音频下载到设置里的下载目录，返回 JSON { ok, path, fileName, bytes, directory, error } */
+  downloadTrack(source: string, url: string, title: string, artist: string): Promise<string>
+  /** 弹宿主的文件夹选择框改下载目录（选完立刻保存），返回 { ok, canceled, dir, error } */
+  pickDownloadFolder(): Promise<string>
+  /** 直接把下载目录改成传进来的值（空串 = 回到默认），返回 { ok, canceled, dir, error } */
+  setDownloadFolder(directory: string): Promise<string>
+  /** 用资源管理器打开下载目录 */
+  openDownloadFolder(): Promise<void>
 }
 
 /** 搜索来源：键表在 search/sourceKeys.ts（加站点只改那一处） */
@@ -154,7 +162,7 @@ export interface SettingsSnapshot {
   /** settings.json 的绝对路径，浏览器预览时为空 */
   settingsPath: string
   /** 设置文件里保存的值（设置面板的初值） */
-  ui: CookieSelection
+  ui: CookieSelection & { downloadDirectory: string }
   /** 环境变量里另配的值（仅用于提示，设置优先） */
   environment: CookieSelection
   /** 实际生效的 YouTube 登录方式 */
@@ -164,6 +172,14 @@ export interface SettingsSnapshot {
     source: string
     youtubeCookiesFile: string
     youtubeCookiesBrowser: string
+  }
+  /** 下载：实际生效的目录（没配时是数据目录下的 downloads） */
+  download: {
+    directory: string
+    /** true = 用的默认目录（设置里没配） */
+    isDefault: boolean
+    defaultDirectory: string
+    exists: boolean
   }
   /** 当前生效 Cookie 文件的体检结果；没配文件时 path 为空 */
   cookieFile: CookieFileStatus
@@ -177,6 +193,27 @@ export interface SettingsSnapshot {
 export interface SettingsInput extends CookieSelection {
   /** 同时写入用户级环境变量，方便命令行工具复用 */
   persistToUserEnvironment: boolean
+  /** 下载目录；不传 = 保持原样，空串 = 回到默认 */
+  downloadDirectory?: string
+}
+
+/** 下载一首歌的结果 */
+export interface DownloadTrackResult {
+  ok: boolean
+  /** 保存后的完整路径 */
+  path: string
+  fileName: string
+  bytes: number
+  directory: string
+  error: string
+}
+
+/** 改下载目录的结果；canceled 为 true 表示用户取消 */
+export interface PickDownloadFolderResult {
+  ok: boolean
+  canceled: boolean
+  dir: string
+  error: string
 }
 
 /** 宿主 GetDataDirectory() 返回的数据目录信息 */
@@ -295,9 +332,10 @@ const MOCK_SETTINGS: SettingsSnapshot = {
   ok: true,
   inHost: false,
   settingsPath: '',
-  ui: { youtubeCookiesFile: '', youtubeCookiesBrowser: '' },
+  ui: { youtubeCookiesFile: '', youtubeCookiesBrowser: '', downloadDirectory: '' },
   environment: { youtubeCookiesFile: '', youtubeCookiesBrowser: '' },
   effective: { mode: 'none', source: '', youtubeCookiesFile: '', youtubeCookiesBrowser: '' },
+  download: { directory: '（浏览器预览没有下载目录）', isDefault: true, defaultDirectory: '', exists: false },
   cookieFile: {
     path: '',
     exists: false,
@@ -599,5 +637,56 @@ export const host = {
     } catch (error) {
       return { ...empty, error: String(error) }
     }
+  },
+
+  /**
+   * 下载一首歌的音频到设置里的下载目录（宿主会重新解析音轨，原样保存，不转码）。
+   * 浏览器预览没有宿主，直接返回失败。
+   */
+  async downloadTrack(input: { source: MediaSearchSource; url: string; title: string; artist: string }): Promise<DownloadTrackResult> {
+    const fallback: DownloadTrackResult = {
+      ok: false, path: '', fileName: '', bytes: 0, directory: '', error: '浏览器预览模式没有宿主，无法下载',
+    }
+    const raw = await invoke<string | null>(
+      (api) => api.downloadTrack(input.source, input.url, input.title, input.artist), null)
+    if (!raw) return fallback
+    try {
+      return { ...fallback, ...(JSON.parse(raw) as Partial<DownloadTrackResult>) }
+    } catch (error) {
+      return { ...fallback, error: String(error) }
+    }
+  },
+
+  /** 弹文件夹选择框改下载目录（选完立刻保存，不用重启）。取消时 canceled=true。 */
+  async pickDownloadFolder(): Promise<PickDownloadFolderResult> {
+    const fallback: PickDownloadFolderResult = {
+      ok: false, canceled: false, dir: '', error: '浏览器预览模式没有宿主，无法选择下载目录',
+    }
+    const raw = await invoke<string | null>((api) => api.pickDownloadFolder(), null)
+    if (!raw) return fallback
+    try {
+      return JSON.parse(raw) as PickDownloadFolderResult
+    } catch (error) {
+      return { ...fallback, error: String(error) }
+    }
+  },
+
+  /** 直接把下载目录改掉；传空串回到默认（数据目录下的 downloads）。 */
+  async setDownloadFolder(directory: string): Promise<PickDownloadFolderResult> {
+    const fallback: PickDownloadFolderResult = {
+      ok: false, canceled: false, dir: '', error: '浏览器预览模式没有宿主，无法修改下载目录',
+    }
+    const raw = await invoke<string | null>((api) => api.setDownloadFolder(directory), null)
+    if (!raw) return fallback
+    try {
+      return JSON.parse(raw) as PickDownloadFolderResult
+    } catch (error) {
+      return { ...fallback, error: String(error) }
+    }
+  },
+
+  /** 在资源管理器里打开下载目录。 */
+  async openDownloadFolder(): Promise<void> {
+    await invoke((api) => api.openDownloadFolder(), undefined)
   },
 }
