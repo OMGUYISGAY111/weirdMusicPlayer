@@ -20,6 +20,7 @@ import {
   mergeTrackMetadata,
   normalizeName,
   parseLibraryText,
+  selectPlaylists,
   serializeLibrary,
   toPlaylistData,
   uniqueName,
@@ -392,12 +393,18 @@ export const usePlaylistStore = defineStore('playlist', () => {
 
   // ── 导入 / 导出 ─────────────────────────────────────────────────────
 
-  async function exportToFile(): Promise<PlaylistTransferResult> {
-    const current = library.value
-    const result = await host.exportPlaylists(libraryFileText(current))
+  /**
+   * 导出播放列表。传 ids 就只导出勾中的那几份（导出对话框用），不传就是整库。
+   * 文件格式不变（还是整库 JSON），导入时照样按列表合并。
+   */
+  async function exportToFile(ids?: readonly string[]): Promise<PlaylistTransferResult> {
+    const subset = ids === undefined ? library.value : selectPlaylists(library.value, ids)
+    if (!subset) return { ok: false, message: '没有勾选任何列表' }
+    const result = await host.exportPlaylists(libraryFileText(subset))
     if (!result.ok) return { ok: false, message: result.error || '导出失败' }
     if (result.canceled) return { ok: false, message: '' }
-    return { ok: true, message: `已导出 ${current.playlists.length} 个列表：${result.path}` }
+    const names = subset.playlists.map((record) => `「${record.name}」`).join('')
+    return { ok: true, message: `已导出 ${subset.playlists.length} 个列表：${names}（${result.path}）` }
   }
 
   async function importFromFile(): Promise<PlaylistTransferResult> {

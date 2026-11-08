@@ -13,6 +13,7 @@ import {
   normalizeName,
   normalizeRecord,
   parseLibraryText,
+  selectPlaylists,
   serializeLibrary,
   toPlaylistData,
   uniqueName,
@@ -244,4 +245,24 @@ test('下一首播放：重复条目用队列里已有的信息，只补全缺�
   assert.equal(items.length, 2)
   const movedIn = insertAfterCurrent(queue, 'a', { ...track('a'), artist: '新作者' }).items
   assert.equal(movedIn[0].artist, '队列作者')
+})
+
+test('导出勾选：只留选中的列表，顺序按原库，一份没选返回 null', () => {
+  const library = {
+    activeId: 'p1',
+    playlists: [createRecord('p1', '通勤'), createRecord('p2', '学习'), createRecord('p3', '跑步')],
+  }
+
+  const subset = selectPlaylists(library, ['p3', 'p1'])
+  assert.deepEqual(subset.playlists.map((playlist) => playlist.id), ['p1', 'p3'])
+  assert.equal(subset.activeId, 'p1')
+
+  assert.deepEqual(selectPlaylists(library, ['p2']).playlists.map((playlist) => playlist.name), ['学习'])
+  assert.equal(selectPlaylists(library, ['nope']), null)
+  assert.equal(selectPlaylists(library, []), null)
+
+  // 勾选导出不改变文件格式：子集照样能序列化 / 解析回同样的列表
+  const parsed = parseLibraryText(serializeLibrary(subset))
+  assert.deepEqual(parsed.playlists.map((playlist) => playlist.name), ['通勤', '跑步'])
+  assert.deepEqual(parsed.playlists.map((playlist) => playlist.id), ['p1', 'p3'])
 })

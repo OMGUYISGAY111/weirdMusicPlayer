@@ -683,8 +683,8 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 ![我的歌单侧边栏](docs/playlist-sidebar.png)
 
 - 点其中一项就进 `/playlist/:id` 的**歌单详情页**（[`PlaylistView.vue`](renderer/src/views/PlaylistView.vue)）：单独一页展示这份歌单的歌曲，地址栏带列表 id，刷新 / 直达都行，id 不存在时跳回搜索页。
-- 每项显示条目数，`♪` 标出**播放队列是从哪份歌单载入的**（只是来源标记，不代表队列等于它）；行右侧的 `⋯` 是**播放队列操作**（覆盖 / 追加，见下表）。
-- 底部是 `＋ 新建列表`、`导入` / `导出`。新建后：正在看歌单就直接进新歌单，在搜索页则留在原地（免得丢搜索结果）。
+- 每项显示条目数，`♪` 标出**播放队列是从哪份歌单载入的**（只是来源标记，不代表队列等于它）；行右侧的 `⋯` 是这份歌单的操作（覆盖 / 追加播放队列、导出这个列表，见下表）。
+- 底部是 `＋ 新建列表`、`导入` / `导出`。新建后：正在看歌单就直接进新歌单，在搜索页则留在原地（免得丢搜索结果）。**导出会先让你勾要导哪几份列表**（见下文「导出：自己挑要导哪几份列表」），导入则是选一个文件后合并进当前库。
 - 详情页能做这份歌单的全部维护：重命名（回车提交、Esc 取消）、清空、删除（点一次变成「确认删除「XX」？」再确认；只剩一份时按钮是灰的）；歌曲行里可以「播放」「下一首播放」「移除」。
 
 ![歌单详情页](docs/playlist-page.png)
@@ -705,18 +705,19 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 | 歌单库 | `music-player.playlists.v2` | 侧边栏 / 详情页 / 搜索结果的「加入列表」 |
 | 播放队列 | `music-player.queue.v1` | 播放、下一首播放、立即播放、覆盖 / 追加播放队列 |
 
-**播放队列操作**（侧边栏每一项的 `⋯`）：
+**侧边栏每一项的 `⋯`**（`⋯` 的悬停提示是「操作：覆盖 / 追加播放队列、导出这个列表」）：
 
-![侧边栏的播放队列操作](docs/playlist-queue-menu.png)
+![侧边栏每一项的 ⋯ 菜单（播放队列操作 + 导出这个列表）](docs/playlist-queue-menu.png)
 
 | 操作 | 效果 |
 | --- | --- |
 | 覆盖播放队列 | 队列变成这份歌单的副本，并从它记住的当前曲目（没有就从第一首）开始播；歌单本身不变，`♪` 移到它上面 |
 | 追加到播放队列 | 把这份歌单的歌曲接到**队列**末尾；队列里已有的同一首不会重复插入，而是**移到新加的位置**，正在播的歌不受影响 |
+| 导出这个列表 | **只导出这一份**，不用再弹勾选框：走 store 的 `exportToFile([id])` → 系统保存框；文件还是同一种整库 JSON（`playlists` 里只有它），导入时按列表合并。空列表也能导（保留名字）。 |
 
-追加规则（`playlist/library.ts` 的 `appendItems`）：先按原顺序保留队列里**不在**目标歌单的歌，再按目标歌单的顺序接在后面；重复条目的标题 / 作者 / 封面沿用队列里已有的，只补全缺失字段。两个操作都只改队列，被引用的歌单不变；空歌单时两个操作是灰的。
+追加规则（`playlist/library.ts` 的 `appendItems`）：先按原顺序保留队列里**不在**目标歌单的歌，再按目标歌单的顺序接在后面；重复条目的标题 / 作者 / 封面沿用队列里已有的，只补全缺失字段。两个队列操作都只改队列，被引用的歌单不变；空歌单时两项是灰的。
 
-手动回归：播放 A 载入的队列，点侧边栏里 B 那一行的 `⋯` → 追加 → B 的歌接在队列末尾、重复的移到末尾对应的位置、正在播的歌不中断、A 和 B 的存档都不变；再点一次追加 → 提示「顺序没有变化」；点覆盖 → 队列变成 B 的副本（`♪` 移到 B 上），从 B 记住的那首开始播；空歌单的 `⋯` 里两项都是灰的；点菜单外或按 `Esc` 收起。
+手动回归：播放 A 载入的队列，点侧边栏里 B 那一行的 `⋯` → 追加 → B 的歌接在队列末尾、重复的移到末尾对应的位置、正在播的歌不中断、A 和 B 的存档都不变；再点一次追加 → 提示「顺序没有变化」；点覆盖 → 队列变成 B 的副本（`♪` 移到 B 上），从 B 记住的那首开始播；空歌单的 `⋯` 里两项队列操作是灰的；点导出这个列表 → 保存框 → 打开文件只有这一份歌单；点菜单外或按 `Esc` 收起。
 
 **歌曲行里的「下一首播放」**（[`Playlist.vue`](renderer/src/components/Playlist.vue) 的行按钮，在歌单详情页里）：
 
@@ -757,12 +758,26 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 | --- | --- |
 | 存储位置 | CEF profile 的 localStorage，key `music-player.playlists.v2`（随用户数据目录走） |
 | 旧版升级 | 旧的单列表 `music-player.playlist.v1` 首次启动时升级成「我的音乐」，旧键保留不销毁 |
-| 导出 | 系统保存框写 JSON 文件（UTF-8 无 BOM，文件名带时间戳），`HostApi.ExportPlaylists` |
+| 导出 | 先勾选要导出的列表（默认全选），再走系统保存框写 JSON 文件（UTF-8 无 BOM，文件名带时间戳），`HostApi.ExportPlaylists`；侧边栏 `⋯` 里的「导出这个列表」是同一套，只是 id 只有一份 |
 | 导入 | 系统打开框读回文本，前端校验后**合并**进当前库：保留已有列表，新列表重新生成 id，同名自动追加「 2」 |
 | 兼容格式 | 本程序导出的整库、旧版单列表存档、只有 `items` 的裸列表对象；坏 JSON / 空列表 / 未知格式会明确报错 |
 | 校验 | 坏条目、重复 id、`File` / `blob:` / `stream:` 临时地址丢弃；`currentId` 必须存在，历史末尾对应当前项 |
 
-相关代码：[`playlist/library.ts`](renderer/src/playlist/library.ts)（数据层与校验，追加用的 `appendItems`、下一首用的 `insertAfterCurrent`、`mergeTrackMetadata`）、[`playlist/persistence.ts`](renderer/src/playlist/persistence.ts)（存储与升级）、[`playlist/playlist.ts`](renderer/src/playlist/playlist.ts)（播放核心，追加 / 插队时用 `setItems` 只换顺序）、[`stores/playlist.ts`](renderer/src/stores/playlist.ts)（列表管理、加入、`replaceQueueAndPlay` / `appendToQueue` / `insertNext`、导入导出）。单元测试见 `renderer/tests/library.test.mjs`、`playlistPersistence.test.mjs`、`playlist.test.mjs`。
+**导出：自己挑要导哪几份列表**
+
+点侧边栏的「导出」不再直接弹保存框，而是先弹一个选择框（[`ExportPlaylistsDialog.vue`](renderer/src/components/ExportPlaylistsDialog.vue)）：
+
+![导出播放列表：勾选要导出的列表](docs/export-dialog.png)
+
+- 默认全选，可以逐份勾 / 取消，也有「全选 / 全不选」；底部写着「已选 3 / 4 个列表 · 17 首」，按钮是「导出所选（3 个）」，确认后才走系统保存框。
+- **只想导一份**就不用开这个对话框：侧边栏那一行的 `⋯` 里直接有「导出这个列表」，走同一个 `exportToFile([id])`。
+- **只导出勾中的列表**，文件格式不变（还是 `version: 2` 的整库 JSON，只是 `playlists` 里少了没勾的），所以老播放器、以前导出的文件照样能导入。
+- 一份都没勾时「导出所选」是灰的；取消 / `Esc` / 点遮罩都只是关掉对话框，不写文件；宿主保存框里点取消也不会报错。
+- 勾选逻辑是纯函数 [`selectPlaylists`](renderer/src/playlist/library.ts:266)（按原库顺序保留、不认识的 id 忽略、一份没有返回 `null`），有单测；store 的 [`exportToFile(ids?)`](renderer/src/stores/playlist.ts:400) 不传 ids 时仍然是整库导出。
+
+手动回归：点「导出」→ 默认全选、底部计数和条目数对得上；取消勾一份 → 计数、首数、「导出所选（N 个）」同步 -1；点「导出所选」→ 系统保存框；打开导出的文件，`playlists` 里只有勾中的那几份；一份都不勾 → 按钮是灰的；`Esc` / 点遮罩 → 关掉且不写文件。
+
+相关代码：[`playlist/library.ts`](renderer/src/playlist/library.ts)（数据层与校验，追加用的 `appendItems`、下一首用的 `insertAfterCurrent`、勾选导出用的 `selectPlaylists`、`mergeTrackMetadata`）、[`playlist/persistence.ts`](renderer/src/playlist/persistence.ts)（存储与升级）、[`playlist/playlist.ts`](renderer/src/playlist/playlist.ts)（播放核心，追加 / 插队时用 `setItems` 只换顺序）、[`stores/playlist.ts`](renderer/src/stores/playlist.ts)（列表管理、加入、`replaceQueueAndPlay` / `appendToQueue` / `insertNext`、导入导出）。单元测试见 `renderer/tests/library.test.mjs`、`playlistPersistence.test.mjs`、`playlist.test.mjs`。
 
 ## 数据目录（CEF profile / 缓存 / localStorage）
 

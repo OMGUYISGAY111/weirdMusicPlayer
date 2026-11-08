@@ -256,6 +256,20 @@ export function mergeLibrary(
   return { library: { playlists, activeId }, names: addedNames }
 }
 
+/**
+ * 只留下指定 id 的列表（导出勾选「只导这几份」用）。
+ *
+ * - 顺序按原库顺序，不按传入 ids 的顺序；
+ * - 不认识的 id 直接忽略；
+ * - 一份都没选中返回 null，由调用方提示「没有勾选任何列表」。
+ */
+export function selectPlaylists(library: PlaylistLibrary, ids: readonly string[]): PlaylistLibrary | null {
+  const wanted = new Set(ids)
+  const playlists = library.playlists.filter((record) => wanted.has(record.id))
+  if (!playlists.length) return null
+  return { playlists, activeId: playlists[0]!.id }
+}
+
 /** 单条列表转换成播放核心认识的数据结构 */
 export function toPlaylistData(record: PlaylistRecord): PlaylistData {
   return { items: record.items, currentId: record.currentId, mode: record.mode, history: record.history }

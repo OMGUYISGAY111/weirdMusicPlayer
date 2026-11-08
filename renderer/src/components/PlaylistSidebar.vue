@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlaylistStore } from '@/stores/playlist'
+import ExportPlaylistsDialog from './ExportPlaylistsDialog.vue'
 
 /**
  * 左侧「我的歌单」侧边栏（搜索页 / 歌单详情页共用）：
@@ -22,6 +23,8 @@ const menuStyle = ref<Record<string, string>>({})
 const menuEl = ref<HTMLElement | null>(null)
 const sideEl = ref<HTMLElement | null>(null)
 const transferBusy = ref(false)
+/** 「导出」先弹选择框：勾哪些列表才导哪些 */
+const exportOpen = ref(false)
 
 /** 当前地址栏里的歌单（只有详情页才有） */
 const currentId = computed(() => (route.name === 'playlist' ? String(route.params.id ?? '') : ''))
@@ -55,11 +58,24 @@ async function toggleMenu(id: string, event: MouseEvent): Promise<void> {
   menuStyle.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, visibility: 'visible' }
 }
 
-async function pickMenu(action: 'replace' | 'append'): Promise<void> {
+async function pickMenu(action: 'replace' | 'append' | 'export'): Promise<void> {
   const id = menuId.value
   menuId.value = ''
   if (!id) return
   const target = track(id)
+  if (action === 'export') {
+    if (transferBusy.value) return
+    transferBusy.value = true
+    note.value = `正在导出「${target.name}」…`
+    try {
+      // 单份导出不用再弹勾选框，直接走 store；取消保存框时 message 为空，顺手清掉提示
+      const result = await playlist.exportToFile([id])
+      note.value = result.message
+    } finally {
+      transferBusy.value = false
+    }
+    return
+  }
   if (action === 'append') {
     note.value = playlist.appendToQueue(id).message
     return
@@ -124,16 +140,16 @@ async function onImport(): Promise<void> {
   }
 }
 
-async function onExport(): Promise<void> {
+function onExport(): void {
   if (transferBusy.value) return
-  transferBusy.value = true
   note.value = ''
-  try {
-    const result = await playlist.exportToFile()
-    if (result.message) note.value = result.message
-  } finally {
-    transferBusy.value = false
-  }
+  exportOpen.value = true
+}
+
+/** 导出对话框选完并写盘成功：收起对话框，把结果写到提示行 */
+function onExported(message: string): void {
+  exportOpen.value = false
+  if (message) note.value = message
 }
 </script>
 
@@ -168,8 +184,8 @@ async function onExport(): Promise<void> {
           class="side-menu-btn"
           aria-haspopup="menu"
           :aria-expanded="record.id === menuId ? 'true' : 'false'"
-          :aria-label="`「${record.name}」的播放队列操作`"
-          title="播放队列操作（覆盖 / 追加）"
+          :aria-label="`「${record.name}」的操作（播放队列 / 导出）`"
+          title="操作：覆盖 / 追加播放队列、导出这个列表"
           @click="toggleMenu(record.id, $event)"
         >⋯</button>
       </li>
@@ -188,7 +204,7 @@ async function onExport(): Promise<void> {
 
   <!-- 播放队列操作菜单：跟按钮定位，超出窗口时自动收进来 -->
   <Teleport to="body">
-    <div v-if="menuId" ref="menuEl" class="side-menu" :style="menuStyle" role="menu" aria-label="播放队列操作">
+    <div v-if="menuId" ref="menuEl" class="side-menu" :style="menuStyle" role="menu" aria-label="列表操作">
       <p class="side-menu-note">
         {{ track(menuId).count }} 首
         <span v-if="menuId === playlist.playerListId" class="side-menu-tag">队列来源</span>
@@ -201,8 +217,19 @@ async function onExport(): Promise<void> {
         <strong>追加到播放队列</strong>
         <small>接在当前队列末尾；重复的移到新位置，不打断播放</small>
       </button>
+      <span class="side-menu-sep" aria-hidden="true" />
+      <button type="button" role="menuitem" class="side-menu-item" :disabled="transferBusy" @click="pickMenu('export')">
+        <strong>导出这个列表</strong>
+        <small>只导出「{{ track(menuId).name }}」这一份，导入时按列表合并</small>
+      </button>
     </div>
   </Teleport>
+  <!-- 导出：先勾要导哪几份列表，再走宿主保存框 -->
+  <ExportPlaylistsDialog
+    v-if="exportOpen"
+    @close="exportOpen = false"
+    @exported="onExported"
+  />
 </template>
 
 <style scoped>
@@ -447,6 +474,13 @@ async function onExport(): Promise<void> {
   margin: 0 4px 4px;
   font-size: 11px;
   color: var(--mp-dim);
+}
+
+/* 队列操作和「导出这个列表」之间的分隔线 */
+.side-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--mp-border);
 }
 
 .side-menu-tag {
