@@ -303,8 +303,7 @@ onBeforeUnmount(() => {
           <section class="settings-section">
             <h3>数据目录</h3>
             <p class="settings-hint">
-              播放列表、CEF 缓存、诊断日志和 <code>settings.json</code> 都存在这里。
-              第一次启动时会让你选一次；以后想换地方就在这里改。
+              用于存储播放列表、CEF 缓存、诊断日志和 <code>settings.json</code>。
             </p>
 
             <p class="settings-effective">
@@ -323,8 +322,9 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
+            <!-- （需要重启播放器是因为CEF 的缓存目录在启动时就定死了） -->
             <p class="settings-hint">
-              改完需要<strong>重启播放器</strong>才生效（CEF 的缓存目录在启动时就定死了）。
+              改完需要<strong>重启播放器</strong>才生效。
               选择结果记在 <code>{{ dataDir?.configPath || 'userdata.txt' }}</code>，删掉这个文件就回到默认位置。
             </p>
 
@@ -333,9 +333,9 @@ onBeforeUnmount(() => {
 
           <section class="settings-section">
             <h3>下载</h3>
+            <!-- 播放条最右边「更多」里的「下载这首曲子」把音频保存到这里（宿主重新解析音轨、原样保存，不转码）。 -->
             <p class="settings-hint">
-              播放条最右边「更多」里的「下载这首曲子」把音频保存到这里（宿主重新解析音轨、原样保存，不转码）。
-              文件名是「歌手 - 标题」，重名自动加 (2)；格式跟着站点走（B站 m4a、YouTube webm）。
+              文件名是「歌手 - 标题」；格式由站点决定（B站 m4a、YouTube webm）。
             </p>
 
             <p class="settings-effective">
@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
             </div>
 
             <p class="settings-hint">
-              路径存在 <code>{{ snapshot.settingsPath || 'settings.json' }}</code> 里，改完立刻生效，不用重启。
+              路径存在 <code>{{ snapshot.settingsPath || 'settings.json' }}</code> 里，改完不用重启。
             </p>
 
             <p v-if="downloadMessage" class="dir-note" :class="downloadMessageKind" role="status">{{ downloadMessage }}</p>

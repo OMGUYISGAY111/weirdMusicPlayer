@@ -219,7 +219,7 @@ function onExported(message: string): void {
       </button>
       <span class="side-menu-sep" aria-hidden="true" />
       <button type="button" role="menuitem" class="side-menu-item" :disabled="transferBusy" @click="pickMenu('export')">
-        <strong>导出这个列表</strong>
+        <strong>导出「{{ track(menuId).name }}」</strong>
         <small>只导出「{{ track(menuId).name }}」这一份，导入时按列表合并</small>
       </button>
     </div>

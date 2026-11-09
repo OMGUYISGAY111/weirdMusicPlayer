@@ -42,15 +42,6 @@ async function onPlay(item: MediaSearchItem): Promise<void> {
 
 <template>
   <main class="page">
-    <header class="head">
-      <h1>搜视频 · 找链接 · 直接听</h1>
-      <p>
-        输入歌曲名 / 歌手 / 专辑，同时搜索 B站 和 YouTube；也可以切换为视频链接模式。
-        点「立即播放」会把它插到播放队列里正在播放的下一首并马上播（不往歌单里加东西），
-        要存进歌单请点「加入列表」；播完自动接下一首。左边是我的歌单，点一份进去看详细列表。
-      </p>
-    </header>
-
     <VideoSearch
       :playlists="playlistOptions"
       @play="onPlay"

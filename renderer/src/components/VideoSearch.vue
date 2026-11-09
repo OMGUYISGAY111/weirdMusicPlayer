@@ -195,7 +195,7 @@ function panelFallback(panel: SearchPanel): string {
       <div>
         <h2 class="vs-title">搜索音乐</h2>
         <p class="vs-sub">
-          输入歌曲信息搜索视频，或切换模式粘贴 {{ supportedSites }} 视频链接。
+          在搜索栏输入歌曲信息搜索视频，或切换模式粘贴 {{ supportedSites }} 视频链接。
         </p>
       </div>
       <span class="vs-pill" :class="inHost ? 'ok' : 'warn'">
