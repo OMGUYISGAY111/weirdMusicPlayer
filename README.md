@@ -20,7 +20,10 @@ app端/
 │     ├─ stores/playlist.ts    # 多播放列表仓库（播放队列 + 歌单库 + 导入导出）
 │     ├─ stores/settings.ts    # 设置面板状态
 │     ├─ playlist/             # 播放核心 / 列表库 / 存档 / 播放适配
+│     ├─ playlist/modes.ts     # ★ 播放模式的唯一声明：类型 / 校验 / 默认值（无 import 的叶子）
+│     ├─ playlist/presentation.ts # ★ 播放状态 → 文案 / 忙 / 是否解析中（纯函数，有单测）
 │     ├─ covers/coverUrl.ts    # ★ 封面地址 → 宿主 cover:// 缓存地址（纯函数，有单测）
+│     ├─ lib/format.ts         # ★ 时长 / 时间码格式化：formatTimecode / formatDuration（纯函数，有单测）
 │     ├─ search/               # ★ 站点注册表：sourceKeys.ts / sources.ts / modes.ts / hostSources.ts
 │     ├─ components/PlaylistSidebar.vue # ★ 左侧「我的歌单」侧边栏（新建 / 导入导出 / 覆盖 · 追加播放队列）
 │     ├─ components/Playlist.vue       # 歌单的歌曲行（播放 / 下一首播放 / 移除）
@@ -50,6 +53,7 @@ app端/
 ├─ tools/download-check/       # ★ 下载落盘回归（本地音频站：命名 / 重名 / 404 / 设置目录）
 ├─ tools/ui-check/searchBar.mjs # ★ 搜索栏真实点击回归（CDP，见「验证命令」）
 ├─ renderer/src/debug/uiTrace.ts # ★ UI 诊断时间线（--debug-ui / Ctrl+Shift+D）
+├─ rules/pitfalls.md           # ★ 踩坑记录：现象 / 根因 / 解法 / 教训（修 bug 必须追加一条）
 ├─ package.json                # 一键脚本
 └─ pnpm-workspace.yaml
 ```
@@ -314,7 +318,7 @@ function onPick(event: Event) {
 
 进度线**紧贴卡片上沿**（顶部两角是直角，没有白边）。已播放段是实心主题红，未播放段是灰色轨道（`--mp-track`）。
 
-**接触时**（hover / 拖动 / 键盘聚焦）圆点上方会浮出一个**垂直于进度条的红色竖标**，竖标两侧是时间：左边红色数字 = 已播放时长、右边灰色数字 = 总时长（13px 粗体）。竖标与圆点严格同心（实测中心 x 完全一致），整组跟着圆点移动；贴近两端时按实测宽度整体夹紧，既不会溢出，也不会两个标签互相压住。
+**接触时**（hover / 拖动 / 键盘聚焦）圆点上方会浮出一个**垂直于进度条的红色竖标**，竖标两侧是时间：左边红色数字 = 已播放时长、右边灰色数字 = 总时长（13px 粗体）。时间码统一由 [`renderer/src/lib/format.ts`](renderer/src/lib/format.ts) 的 `formatTimecode` 生成：`m:ss`，**不显示小时**（超过一小时累加分钟，避免标签宽度跳变），无效值给 `0:00`；搜索结果里的视频时长用同文件的 `formatDuration`：`mm:ss`、满一小时 `h:mm:ss`，分钟补零让同一列对齐，未知时长返回空串不渲染。竖标与圆点严格同心（实测中心 x 完全一致），整组跟着圆点移动；贴近两端时按实测宽度整体夹紧，既不会溢出，也不会两个标签互相压住。
 
 几何都能只用变量调（覆盖在 `.mp-player` 上）：
 
@@ -741,7 +745,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 | 追加到播放队列 | 把这份歌单的歌曲接到**队列**末尾；队列里已有的同一首不会重复插入，而是**移到新加的位置**，正在播的歌不受影响 |
 | 导出这个列表 | **只导出这一份**，不用再弹勾选框：走 store 的 `exportToFile([id])` → 系统保存框；文件还是同一种整库 JSON（`playlists` 里只有它），导入时按列表合并。空列表也能导（保留名字）。 |
 
-追加规则（`playlist/library.ts` 的 `appendItems`）：先按原顺序保留队列里**不在**目标歌单的歌，再按目标歌单的顺序接在后面；重复条目的标题 / 作者 / 封面沿用队列里已有的，只补全缺失字段。两个队列操作都只改队列，被引用的歌单不变；空歌单时两项是灰的。
+追加规则（`playlist/library.ts` 的 `appendItems`）：先按原顺序保留队列里**不在**目标歌单的歌，再按目标歌单的顺序接在后面；重复条目的**作者 / 封面**沿用队列里已有的，只补全缺失字段；**标题允许被新值替换** —— 队列里那个可能是 `B站 视频 · BVxxx` 这类占位标题，解析出的真实标题应该能覆盖它。两个队列操作都只改队列，被引用的歌单不变；空歌单时两项是灰的。
 
 手动回归：播放 A 载入的队列，点侧边栏里 B 那一行的 `⋯` → 追加 → B 的歌接在队列末尾、重复的移到末尾对应的位置、正在播的歌不中断、A 和 B 的存档都不变；再点一次追加 → 提示「顺序没有变化」；点覆盖 → 队列变成 B 的副本（`♪` 移到 B 上），从 B 记住的那首开始播；空歌单的 `⋯` 里两项队列操作是灰的；点导出这个列表 → 保存框 → 打开文件只有这一份歌单；点菜单外或按 `Esc` 收起。
 
@@ -787,7 +791,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 | 导出 | 先勾选要导出的列表（默认全选），再走系统保存框写 JSON 文件（UTF-8 无 BOM，文件名带时间戳），`HostApi.ExportPlaylists`；侧边栏 `⋯` 里的「导出这个列表」是同一套，只是 id 只有一份 |
 | 导入 | 系统打开框读回文本，前端校验后**合并**进当前库：保留已有列表，新列表重新生成 id，同名自动追加「 2」 |
 | 兼容格式 | 本程序导出的整库、旧版单列表存档、只有 `items` 的裸列表对象；坏 JSON / 空列表 / 未知格式会明确报错 |
-| 校验 | 坏条目、重复 id、`File` / `blob:` / `stream:` 临时地址丢弃；`currentId` 必须存在，历史末尾对应当前项 |
+| 校验 | 坏条目、重复 id、`File` / `blob:` / `stream:` 临时地址丢弃；`currentId` 必须存在，历史末尾对应当前项。**歌单存档和队列存档的读、写都走同一份 `normalizeCursor`**（历史维护另有 `pushHistory`，上限 100 只定义一次），不要在存储适配器里再写一遍 |
 
 **导出：自己挑要导哪几份列表**
 
@@ -803,7 +807,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 
 手动回归：点「导出」→ 默认全选、底部计数和条目数对得上；取消勾一份 → 计数、首数、「导出所选（N 个）」同步 -1；点「导出所选」→ 系统保存框；打开导出的文件，`playlists` 里只有勾中的那几份；一份都不勾 → 按钮是灰的；`Esc` / 点遮罩 → 关掉且不写文件。
 
-相关代码：[`playlist/library.ts`](renderer/src/playlist/library.ts)（数据层与校验，追加用的 `appendItems`、下一首用的 `insertAfterCurrent`、勾选导出用的 `selectPlaylists`、`mergeTrackMetadata`）、[`playlist/persistence.ts`](renderer/src/playlist/persistence.ts)（存储与升级）、[`playlist/playlist.ts`](renderer/src/playlist/playlist.ts)（播放核心，追加 / 插队时用 `setItems` 只换顺序）、[`stores/playlist.ts`](renderer/src/stores/playlist.ts)（列表管理、加入、`replaceQueueAndPlay` / `appendToQueue` / `insertNext`、导入导出）。单元测试见 `renderer/tests/library.test.mjs`、`playlistPersistence.test.mjs`、`playlist.test.mjs`。
+相关代码：[`playlist/library.ts`](renderer/src/playlist/library.ts)（数据层与校验，追加用的 `appendItems`、下一首用的 `insertAfterCurrent`、勾选导出用的 `selectPlaylists`、`mergeTrackMetadata`、判断一次操作有没有真的改变队列顺序的 `sameOrder`、歌单与队列共用的归一化 `normalizeCursor` 和历史维护 `pushHistory`）、[`playlist/persistence.ts`](renderer/src/playlist/persistence.ts)（存储与升级）、[`playlist/playlist.ts`](renderer/src/playlist/playlist.ts)（播放核心，追加 / 插队时用 `setItems` 只换顺序）、[`playlist/modes.ts`](renderer/src/playlist/modes.ts)（播放模式的唯一声明）、[`playlist/presentation.ts`](renderer/src/playlist/presentation.ts)（播放状态 → 文案 / 忙 / 是否解析中，纯函数）、[`stores/playlist.ts`](renderer/src/stores/playlist.ts)（列表管理、加入、`replaceQueueAndPlay` / `appendToQueue` / `insertNext`、导入导出）。单元测试见 `renderer/tests/library.test.mjs`、`playlistPersistence.test.mjs`、`playlist.test.mjs`、`presentation.test.mjs`。
 
 ## 数据目录（CEF profile / 缓存 / localStorage）
 
@@ -852,17 +856,12 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - CSP 的 `media-src` 已放行 `file:` / `blob:` / `stream:` / dev server 与本地 http（`http://127.0.0.1:*`）；http 媒体走 `stream://` 宿主代理（已实现，见上文「`stream://` 宿主代理」）。`img-src` 额外放行 `cover:`，封面走宿主缓存（见上文「封面缓存」）。
 - 窗口尺寸会按屏幕可用区域自适应，小屏也不会撑出屏幕。
 
-## 踩过的坑（都已处理）
+## 踩过的坑
 
-- **TypeScript 固定在 5.9**：TS 7 移除了 `./lib/tsc` 子路径导出，`vue-tsc` 3 还依赖它，用 TS 7 会直接报 `ERR_PACKAGE_PATH_NOT_EXPORTED`。编辑器请用工作区版本（`.vscode/settings.json` 已指定 `typescript.tsdk`，首次打开时选 “Use Workspace Version”）。
-- **tsconfig 里不要用 `baseUrl`**：TS 6/7 已将它标记为弃用并会移除。`paths` 从 TS 4.1 起默认相对 tsconfig 所在目录解析，所以 `"@/*": ["./src/*"]` 直接可用。
-- **CefSharp 154 的 `CefSettings` 在 `CefSharp.WinForms` 命名空间**，不在 `CefSharp`；`CefSettingsBase` 是抽象类。
-- `Cef.Initialize` / `Cef.IsInitialized` 返回 `bool?`，不能直接 `if (...)`。
-- 必须 `PlatformTarget=x64` + `RuntimeIdentifier=win-x64`，否则 CEF 原生库不会拷到输出目录。
-- 页面必须在 `app.mount()` 之前完成 `BindObjectAsync`，否则首屏拿到的是降级数据。
-- **远程调试端口要避开 Windows 保留段**：本机 `netsh int ipv4 show excludedportrange protocol=tcp` 里有 `9960–10059` 等保留区间，`--debug-port` 选到里面会让 `TcpListener` 绑定失败，宿主按设计把端口降级成 `0`（调试直接关闭，且没有任何报错）。选 `92xx` 之类没被保留的端口即可。
-- **自定义 scheme 里加载 `http://` 媒体会被混合内容拦掉**：`app://` 是 secure origin，Chromium 会把 http 媒体「自动升级成 https」再失败（`net::ERR_ABORTED`，上游服务端根本收不到请求）。解决方案是 `stream://` 宿主代理（见上文），不要指望 `--allow-running-insecure-content`。
-- **CefSharp 资源处理器优先用同步 `Open`**：异步 `callback.Continue()` 那条路在本版本不会继续调用 `GetResponseHeaders`，结果就是元素一直 `readyState=0` 直到超时。
-- **封面地址会过期，浏览器缓存救不了**：YouTube 缩略图带 `sqp` / `rs` 签名，过期后 403；而 Chromium 的 HTTP 缓存按完整 URL 命中，换一次签名就是一条新地址，重启后恢复的旧地址既不在缓存里、也下载不下来 —— 表现就是「上次播放那首歌的封面变成破图」。所以封面必须在应用层按内容缓存（`cover://`，见上文「封面缓存」），并在缓存键里去掉签名参数。
-- **自定义 scheme 要在所有启动模式下注册**：`cover://` 和 `stream://` 一样，如果只在 `target.UsesAppScheme` 分支里注册，`pnpm dev` 下 `<img>` 会直接加载失败；`Cef.Initialize` 之后再注册也无效。
-- **`focusout` 里不要用微任务判断焦点**：原生点击从输入框移向圆点时，微任务会在新按钮获焦之前执行，此时 `activeElement` 还是 `body`；照此收起会让圆点在 `click` 前被隐藏，点击落到下面的页面上 —— 表现就是「点红点/灰点，整个搜索区缩回，选模式卡片不弹」。这种时序问题**换台机器/换种点击速度才出现**，用 CDP 注入的假点击还可能复现不出来（假阴性），排查靠 `--debug-ui` 的事件时间线 + 真实鼠标操作（见「搜索模式圆点与焦点处理」「UI 诊断模式」）。
+**清单在 [`rules/pitfalls.md`](rules/pitfalls.md)** —— 按领域分组：工具链与构建、CefSharp 集成、自定义协议与安全上下文、流式播放与转码、封面与浏览器缓存、外部工具与平台、前端交互时序、数据目录与打包、文档与代码的一致性。每条按**现象 / 根因 / 解法 / 教训**四段写，末尾有按编号的速查索引。
+
+这份清单是**权威真源**：
+
+- **修 bug 的提交必须在对应领域追加一条**（见 [`AGENTS.md`](AGENTS.md)），功能提交、重构提交不强制；
+- 已修复的条目不删除，编号只增不减 —— 它的价值是防复发，不是待办；
+- README 和 `docs/` 保留**设计理由**（例如为什么封面要在应用层按内容缓存、为什么 http 媒体必须走 `stream://`），`rules/pitfalls.md` 保留**排查路径**（看到什么现象 → 为什么会这样 → 怎么查）。两者冲突时以 `rules/pitfalls.md` 为准。
