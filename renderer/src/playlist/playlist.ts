@@ -1,5 +1,7 @@
 import type { PlaybackSource } from '../playback/types'
 import type { RemoteSourceKey } from '../search/sourceKeys'
+import { mergeTrackMetadata, pushHistory } from './library.ts'
+import { DEFAULT_PLAYBACK_MODE, type PlaybackMode } from './modes.ts'
 
 /** 列表只保存原始来源；视频临时播放地址在播放时解析。 */
 export interface PlaylistTrack {
@@ -18,8 +20,6 @@ export interface PlaylistPlayer {
   position?(): number
   seek?(seconds: number): void
 }
-
-export type PlaybackMode = 'sequential' | 'repeat-all' | 'repeat-one' | 'shuffle'
 
 /** 可恢复的数据，不含播放状态、临时流地址和媒体进度。 */
 export interface PlaylistData {
@@ -56,7 +56,7 @@ export function createPlaylist(
     currentId: initial?.currentId ?? null,
     status: initial?.currentId ? 'paused' : 'idle',
     error: '', source: null,
-    mode: initial?.mode ?? 'sequential',
+    mode: initial?.mode ?? DEFAULT_PLAYBACK_MODE,
     history: initial ? [...initial.history] : [],
     autoRetryIn: 0,
   }
@@ -124,16 +124,17 @@ export function createPlaylist(
     return track.id
   }
 
+  /**
+   * 用解析到的真实信息补全条目：不复制条目、不改来源。
+   *
+   * 合并规则只有一份，在 `library.ts` 的 `mergeTrackMetadata`（标题可被新值替换，
+   * 作者 / 封面只在缺失时补全）。这里不再自己写一遍优先级。
+   */
   function updateMetadata(id: string, metadata: Pick<PlaylistTrack, 'title' | 'artist' | 'cover'>): void {
     const existing = state.items.find((item) => item.id === id)
     if (!existing) return
-    const updated = {
-      ...existing,
-      title: metadata.title || existing.title,
-      artist: metadata.artist || existing.artist,
-      cover: metadata.cover || existing.cover,
-    }
-    if (updated.title === existing.title && updated.artist === existing.artist && updated.cover === existing.cover) return
+    const updated = mergeTrackMetadata(existing, { ...existing, ...metadata })
+    if (updated === existing) return
     patch({ items: state.items.map((item) => item.id === id ? updated : item) })
   }
 
@@ -150,7 +151,7 @@ export function createPlaylist(
     const token = ++generation
     const target = player
     target?.pause()
-    const history = state.history.at(-1) === track.id ? state.history : [...state.history, track.id].slice(-100)
+    const history = pushHistory(state.history, track.id)
     patch({ currentId: track.id, status: 'resolving', error: '', source: null, history })
     try {
       if (!target) throw new Error('播放器尚未连接')

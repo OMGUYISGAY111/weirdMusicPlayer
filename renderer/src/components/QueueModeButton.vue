@@ -1,23 +1,55 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { usePlaylistStore } from '@/stores/playlist'
-import type { PlaybackMode } from '@/playlist/playlist'
+import { PLAYBACK_MODES, type PlaybackMode } from '@/playlist/modes'
 
 /**
  * 播放模式按钮（播放条里、上一首/下一首右边）：图标表示当前模式，点一下切到下一个。
  * 顺序播放 → 列表循环 → 单曲循环 → 随机播放 → 顺序播放，切完浮出一下模式名，
  * 只看图标猜不出来时也知道现在是哪个。样式和音量的图标按钮一致（配色只走 --mp-*）。
+ *
+ * 模式集合与循环顺序来自 `playlist/modes.ts`；下面这张表用 `satisfies Record<PlaybackMode, …>`
+ * 兜住漏项 —— 加模式时忘了补标签或图标会编译报错，不会再静默画成最后一个图标。
  */
 const playlist = usePlaylistStore()
 
-const MODES: readonly { mode: PlaybackMode; label: string }[] = [
-  { mode: 'sequential', label: '顺序播放' },
-  { mode: 'repeat-all', label: '列表循环' },
-  { mode: 'repeat-one', label: '单曲循环' },
-  { mode: 'shuffle', label: '随机播放' },
-]
+/** 每个模式的文案和图标（`<path d>` 列表，24×24 视角，描边用 currentColor 跟随主题色） */
+const MODE_VIEWS = {
+  // 顺序播放：从上往下依次播
+  sequential: {
+    label: '顺序播放',
+    paths: ['M4 6.5h9M4 12h9M4 17.5h6', 'M17.5 6.5v10.3', 'm15 14.4 2.5 2.5 2.5-2.5'],
+  },
+  // 列表循环：首尾相接的循环箭头
+  'repeat-all': {
+    label: '列表循环',
+    paths: [
+      'M4.5 10.5V9a3 3 0 0 1 3-3h11', 'm15.6 2.9 3 3-3 3',
+      'M19.5 13.5V15a3 3 0 0 1-3 3h-11', 'm8.4 21.1-3-3 3-3',
+    ],
+  },
+  // 单曲循环：循环箭头中间一个 1
+  'repeat-one': {
+    label: '单曲循环',
+    paths: [
+      'M4.5 10.5V9a3 3 0 0 1 3-3h11', 'm15.6 2.9 3 3-3 3',
+      'M19.5 13.5V15a3 3 0 0 1-3 3h-11', 'm8.4 21.1-3-3 3-3',
+      'm11.3 10.4 1.7-1.2v5.4',
+    ],
+  },
+  // 随机播放：交叉的两支箭头
+  shuffle: {
+    label: '随机播放',
+    paths: [
+      'M15.5 4H20v4.5', 'M4 20 20 4', 'M20 15.5V20h-4.5', 'm14.5 14.5 5.5 5.5', 'M4 4l5 5',
+    ],
+  },
+} satisfies Record<PlaybackMode, { label: string; paths: readonly string[] }>
 
-const current = computed(() => MODES.find((entry) => entry.mode === playlist.state.mode) ?? MODES[0]!)
+const current = computed(() => {
+  const mode = playlist.state.mode
+  return { mode, ...MODE_VIEWS[mode] }
+})
 const title = computed(() => `播放模式：${current.value.label}（点击切换）`)
 
 /** 切换后浮出的模式名；空串表示不显示 */
@@ -25,10 +57,10 @@ const hint = ref('')
 let hintTimer: number | undefined
 
 function cycle(): void {
-  const index = MODES.findIndex((entry) => entry.mode === current.value.mode)
-  const next = MODES[(index + 1) % MODES.length]!
-  playlist.setMode(next.mode)
-  hint.value = next.label
+  const index = PLAYBACK_MODES.indexOf(current.value.mode)
+  const next = PLAYBACK_MODES[(index + 1) % PLAYBACK_MODES.length]!
+  playlist.setMode(next)
+  hint.value = MODE_VIEWS[next].label
   window.clearTimeout(hintTimer)
   hintTimer = window.setTimeout(() => { hint.value = '' }, 1200)
 }
@@ -44,44 +76,9 @@ onBeforeUnmount(() => window.clearTimeout(hintTimer))
     :title="title"
     @click="cycle"
   >
-    <!-- 顺序播放：从上往下依次播 -->
-    <svg v-if="current.mode === 'sequential'" viewBox="0 0 24 24" aria-hidden="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
       <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 6.5h9M4 12h9M4 17.5h6" />
-        <path d="M17.5 6.5v10.3" />
-        <path d="m15 14.4 2.5 2.5 2.5-2.5" />
-      </g>
-    </svg>
-
-    <!-- 列表循环：首尾相接的循环箭头 -->
-    <svg v-else-if="current.mode === 'repeat-all'" viewBox="0 0 24 24" aria-hidden="true">
-      <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4.5 10.5V9a3 3 0 0 1 3-3h11" />
-        <path d="m15.6 2.9 3 3-3 3" />
-        <path d="M19.5 13.5V15a3 3 0 0 1-3 3h-11" />
-        <path d="m8.4 21.1-3-3 3-3" />
-      </g>
-    </svg>
-
-    <!-- 单曲循环：循环箭头中间一个 1 -->
-    <svg v-else-if="current.mode === 'repeat-one'" viewBox="0 0 24 24" aria-hidden="true">
-      <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4.5 10.5V9a3 3 0 0 1 3-3h11" />
-        <path d="m15.6 2.9 3 3-3 3" />
-        <path d="M19.5 13.5V15a3 3 0 0 1-3 3h-11" />
-        <path d="m8.4 21.1-3-3 3-3" />
-        <path d="m11.3 10.4 1.7-1.2v5.4" />
-      </g>
-    </svg>
-
-    <!-- 随机播放：交叉的两支箭头 -->
-    <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-      <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M15.5 4H20v4.5" />
-        <path d="M4 20 20 4" />
-        <path d="M20 15.5V20h-4.5" />
-        <path d="m14.5 14.5 5.5 5.5" />
-        <path d="M4 4l5 5" />
+        <path v-for="(path, index) in current.paths" :key="index" :d="path" />
       </g>
     </svg>
 

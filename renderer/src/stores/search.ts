@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { SEARCH_SOURCES, sourcesForMode, type SearchSource } from '@/search/hostSources'
-import { searchSongVideos, songKeyword } from '@/search/songVideoSearch'
+import { searchSongVideos, songKeyword, DEFAULT_LIMIT } from '@/search/songVideoSearch'
 import { resolveVideoLink } from '@/search/videoLink'
 import type { SearchModeKey } from '@/search/modes'
 import {
@@ -42,7 +42,7 @@ export const useSearchStore = defineStore('search', () => {
   const videoUrl = ref('')
   const mode = ref<SearchModeKey>('song')
   /** 每个站点最多返回几条（1~30，宿主侧也会夹紧） */
-  const limit = ref(6)
+  const limit = ref(DEFAULT_LIMIT)
 
   // ── 链接模式：解析出的单条视频 ──────────────────────────────────────
   const linkItem = ref<MediaSearchItem | null>(null)

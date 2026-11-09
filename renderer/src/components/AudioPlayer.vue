@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { formatTimecode } from '@/lib/format'
 import { createHostMediaController } from '@/playback/hostMediaController'
 import type { PlaybackController, PlaybackSnapshot } from '@/playback/types'
 import CoverImage from './CoverImage.vue'
@@ -440,14 +441,6 @@ function clamp01(value: number): number {
   return clamp(Number.isFinite(value) ? value : 0, 0, 1)
 }
 
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
-  const total = Math.floor(seconds)
-  const minutes = Math.floor(total / 60)
-  const rest = total % 60
-  return `${minutes}:${rest.toString().padStart(2, '0')}`
-}
-
 defineExpose({
   play,
   pause,
@@ -474,11 +467,11 @@ defineExpose({
       class="mp-progress"
       role="slider"
       tabindex="0"
-      :aria-label="`播放进度 ${formatTime(currentTime)} / ${formatTime(duration)}`"
+      :aria-label="`播放进度 ${formatTimecode(currentTime)} / ${formatTimecode(duration)}`"
       :aria-valuemin="0"
       :aria-valuemax="Math.round(duration)"
       :aria-valuenow="Math.round(currentTime)"
-      :aria-valuetext="`${formatTime(currentTime)} / ${formatTime(duration)}`"
+      :aria-valuetext="`${formatTimecode(currentTime)} / ${formatTimecode(duration)}`"
       :aria-disabled="!hasDuration"
       @pointerdown="onProgressPointerDown"
       @pointermove="onProgressPointerMove"
@@ -487,9 +480,9 @@ defineExpose({
       @keydown="onProgressKeydown"
     >
       <span ref="timeGroupEl" class="mp-time-group" :style="timeGroupStyle" aria-hidden="true">
-        <span class="mp-time mp-time-played">{{ formatTime(currentTime) }}</span>
+        <span class="mp-time mp-time-played">{{ formatTimecode(currentTime) }}</span>
         <span class="mp-time-gap" :style="tickStyle" />
-        <span class="mp-time mp-time-total" :style="totalLabelStyle">{{ formatTime(duration) }}</span>
+        <span class="mp-time mp-time-total" :style="totalLabelStyle">{{ formatTimecode(duration) }}</span>
       </span>
 
       <div class="mp-progress-track">

@@ -1,5 +1,6 @@
-import type { PlaybackMode, PlaylistData, PlaylistTrack } from './playlist'
+import type { PlaylistData, PlaylistTrack } from './playlist'
 import { isRemoteSourceKey } from '../search/sourceKeys.ts'
+import { DEFAULT_PLAYBACK_MODE, isPlaybackMode, type PlaybackMode } from './modes.ts'
 
 /**
  * 多播放列表的数据层（纯函数，无 Vue / 宿主 / 存储依赖）。
@@ -36,13 +37,6 @@ export interface PlaylistOption {
   name: string
   count: number
   active: boolean
-}
-
-const MODES: readonly PlaybackMode[] = ['sequential', 'repeat-all', 'repeat-one', 'shuffle']
-const DEFAULT_MODE: PlaybackMode = 'sequential'
-
-export function isPlaybackMode(value: unknown): value is PlaybackMode {
-  return typeof value === 'string' && (MODES as readonly string[]).includes(value)
 }
 
 /** 列表 id：浏览器和 Node 都有 crypto.randomUUID，缺失时退化成时间戳 */
@@ -84,7 +78,7 @@ export function createRecord(
     id,
     name: normalizeName(name),
     items: normalizeItems(options.items ?? []),
-    mode: isPlaybackMode(options.mode) ? options.mode : DEFAULT_MODE,
+    mode: isPlaybackMode(options.mode) ? options.mode : DEFAULT_PLAYBACK_MODE,
     currentId: options.currentId ?? null,
     history: [...(options.history ?? [])],
     createdAt: options.createdAt ?? Date.now(),
@@ -142,25 +136,66 @@ export function normalizeItems(values: unknown): PlaylistTrack[] {
   return items
 }
 
+/** 归一化后的「条目 / 当前曲目 / 历史」三联 */
+export interface TrackCursor {
+  items: PlaylistTrack[]
+  currentId: string | null
+  history: string[]
+}
+
+/** 历史最多保留多少条 */
+const MAX_HISTORY = 100
+
+/**
+ * 历史维护的唯一实现：当前曲目不在末尾就追加，并且只保留最近 `MAX_HISTORY` 条。
+ * 返回新数组，不修改入参。
+ *
+ * 「历史末尾必须对应当前曲目」是同一条不变量 —— 随机播放的 `previous()` 靠
+ * `history.at(-2)` 回退。存档归一化（`normalizeCursor`）和播放核心启动一首歌时
+ * 都走这里，`MAX_HISTORY` 也就只有这一个定义。
+ */
+export function pushHistory(history: readonly string[], currentId: string | null): string[] {
+  const next = currentId !== null && history.at(-1) !== currentId ? [...history, currentId] : [...history]
+  return next.slice(-MAX_HISTORY)
+}
+
+/**
+ * 把「条目 / 当前曲目 / 历史」归一化到同一套不变量（纯函数）。
+ *
+ * **歌单存档、队列存档的读和写都必须走这里。** 这四条不变量是随机播放
+ * `previous()` 正确性的前提（靠 `history.at(-2)` 回退），以前在三处各写一遍，
+ * 改一处就会漂。
+ *
+ *   - 坏条目、重复 id、运行期地址（`File` / `blob:` / `stream:`）一律丢掉
+ *   - `currentId` 必须存在于条目里，否则置 `null`
+ *   - `history` 只保留仍然存在的 id
+ *   - 长度 ≤ `MAX_HISTORY`，且**末尾必须等于 `currentId`**
+ */
+export function normalizeCursor(
+  itemsValue: unknown,
+  currentIdValue: unknown,
+  historyValue: unknown,
+): TrackCursor {
+  const items = normalizeItems(itemsValue)
+  const ids = new Set(items.map((item) => item.id))
+  const currentId = typeof currentIdValue === 'string' && ids.has(currentIdValue) ? currentIdValue : null
+  const history = Array.isArray(historyValue)
+    ? historyValue.filter((id): id is string => typeof id === 'string' && ids.has(id))
+    : []
+  return { items, currentId, history: pushHistory(history, currentId) }
+}
+
 /** 单条列表记录：修正模式、当前曲目和历史，丢弃指向不存在条目的引用 */
 export function normalizeRecord(value: unknown, fallbackName: string, fallbackId: string): PlaylistRecord | null {
   if (!record(value)) return null
-  const items = normalizeItems(value.items)
-  const ids = new Set(items.map((item) => item.id))
-  const id = typeof value.id === 'string' && value.id.trim() ? value.id : fallbackId
-  const currentId = typeof value.currentId === 'string' && ids.has(value.currentId) ? value.currentId : null
-  const history = Array.isArray(value.history)
-    ? value.history.filter((entry): entry is string => typeof entry === 'string' && ids.has(entry)).slice(-100)
-    : []
-  // 随机播放要求历史末尾对应当前项
-  if (currentId && history.at(-1) !== currentId) history.push(currentId)
+  const { items, currentId, history } = normalizeCursor(value.items, value.currentId, value.history)
   return {
-    id,
+    id: typeof value.id === 'string' && value.id.trim() ? value.id : fallbackId,
     name: normalizeName(value.name, fallbackName),
     items,
-    mode: isPlaybackMode(value.mode) ? value.mode : DEFAULT_MODE,
+    mode: isPlaybackMode(value.mode) ? value.mode : DEFAULT_PLAYBACK_MODE,
     currentId,
-    history: history.slice(-100),
+    history,
     createdAt: typeof value.createdAt === 'number' && Number.isFinite(value.createdAt) ? value.createdAt : Date.now(),
   }
 }
@@ -276,8 +311,15 @@ export function toPlaylistData(record: PlaylistRecord): PlaylistData {
 }
 
 /**
- * 同一首歌再次加入时，用新信息补全旧条目（不覆盖已有值）。
- * 队列里的条目可能已经解析出更完整的标题 / 作者 / 封面，不能反过来被覆盖。
+ * 同一首歌再次加入时，把新条目合进队列里已有的那条。
+ *
+ * 字段优先级**故意不统一**，因为「新值」的可信度不一样：
+ *   - `title`：**新值优先**。旧值可能是占位标题（`B站 视频 · BVxxx`），
+ *     解析出来的真实标题应该能替换它。
+ *   - `artist` / `cover`：**已有值优先**，只补全缺失。队列里已经拿到更完整的信息时，
+ *     不能被粗糙的新条目覆盖。
+ *
+ * 没有任何字段可变时返回原对象（引用不变），调用方可以据此跳过写入。
  */
 export function mergeTrackMetadata(item: PlaylistTrack, incoming: PlaylistTrack): PlaylistTrack {
   const next = {
@@ -287,6 +329,18 @@ export function mergeTrackMetadata(item: PlaylistTrack, incoming: PlaylistTrack)
     cover: item.cover || incoming.cover,
   }
   return next.title === item.title && next.artist === item.artist && next.cover === item.cover ? item : next
+}
+
+/**
+ * 两个条目数组的 id 顺序是否完全相同（纯函数）。
+ *
+ * 「追加到播放队列」「下一首播放」用它判断一次操作有没有真的改变队列顺序：
+ * 没变就不要 `setItems`，也不要提示「已移动」。
+ * 只比 id —— 标题 / 作者 / 封面被补全不算顺序变化。
+ */
+export function sameOrder(a: readonly PlaylistTrack[], b: readonly PlaylistTrack[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((item, index) => item.id === b[index]!.id)
 }
 
 /**

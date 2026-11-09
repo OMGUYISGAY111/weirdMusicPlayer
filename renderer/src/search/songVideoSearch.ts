@@ -26,7 +26,8 @@ export function songKeyword(query: SongVideoQuery): string {
 }
 
 const MAX_LIMIT = 30
-const DEFAULT_LIMIT = 6
+/** 每个站点的默认条数；搜索栏的初始值也用它，不要在别处再写一个 6 */
+export const DEFAULT_LIMIT = 6
 
 /** 各站点并行执行；单个站点失败不影响其他站点，结果按传入顺序返回。 */
 export async function searchSongVideos(

@@ -1,16 +1,16 @@
-import type { PlaybackMode, PlaylistTrack } from './playlist'
+import type { PlaylistTrack } from './playlist'
 import type { PlaylistLibrary } from './library'
 import {
   DEFAULT_PLAYLIST_NAME,
   LIBRARY_VERSION,
   createLibrary,
   createPlaylistId,
-  isPlaybackMode,
-  normalizeItems,
+  normalizeCursor,
   normalizeRecord,
   parseLibraryText,
   serializeLibrary,
 } from './library.ts'
+import { DEFAULT_PLAYBACK_MODE, isPlaybackMode, type PlaybackMode } from './modes.ts'
 
 /**
  * 列表库 + 播放队列的存储适配器（localStorage）。
@@ -123,19 +123,14 @@ export function createQueuePersistence(
       const value: unknown = JSON.parse(text)
       if (typeof value !== 'object' || value === null) return null
       const raw = value as Record<string, unknown>
-      const items = normalizeItems(raw.items)
-      const ids = new Set(items.map((item) => item.id))
-      const currentId = typeof raw.currentId === 'string' && ids.has(raw.currentId) ? raw.currentId : null
-      const history = Array.isArray(raw.history)
-        ? raw.history.filter((id): id is string => typeof id === 'string' && ids.has(id)).slice(-100)
-        : []
-      if (currentId && history.at(-1) !== currentId) history.push(currentId)
+      // 归一化只在 library.ts 的 normalizeCursor 里实现一份，歌单和队列共用
+      const { items, currentId, history } = normalizeCursor(raw.items, raw.currentId, raw.history)
       return {
         sourceListId: typeof raw.sourceListId === 'string' && raw.sourceListId.trim() ? raw.sourceListId : null,
         items,
         currentId,
-        mode: isPlaybackMode(raw.mode) ? raw.mode : 'sequential',
-        history: history.slice(-100),
+        mode: isPlaybackMode(raw.mode) ? raw.mode : DEFAULT_PLAYBACK_MODE,
+        history,
       }
     } catch {
       report('无法读取已保存的播放队列，本次从空白队列开始。')
@@ -145,15 +140,15 @@ export function createQueuePersistence(
 
   function save(queue: SavedQueue): void {
     try {
-      const items = normalizeItems(queue.items)
-      const ids = new Set(items.map((item) => item.id))
+      // 和 load 走同一套归一化：写出去的存档一定满足「历史末尾 = 当前曲目」
+      const { items, currentId, history } = normalizeCursor(queue.items, queue.currentId, queue.history)
       const text = JSON.stringify({
         version: 1,
         sourceListId: queue.sourceListId,
         items,
-        currentId: queue.currentId !== null && ids.has(queue.currentId) ? queue.currentId : null,
+        currentId,
         mode: queue.mode,
-        history: queue.history.filter((id) => ids.has(id)).slice(-100),
+        history,
       })
       if (text === lastText) return
       lastText = text

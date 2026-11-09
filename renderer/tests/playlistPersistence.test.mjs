@@ -158,6 +158,18 @@ test('播放队列存档：扔掉运行期地址、补正当前曲目与历史',
   assert.deepEqual(restored.history, ['a'])
 })
 
+test('播放队列存档：save 也走同一套归一化，历史末尾一定补上当前曲目', () => {
+  const storage = memoryStorage()
+  const persistence = createQueuePersistence(() => storage)
+  // 故意给一个「历史末尾不是当前曲目」的队列 —— 旧实现会原样写下去，只有读回来才被补正
+  persistence.save({ sourceListId: null, items: [track('a'), track('b')], currentId: 'b', mode: 'shuffle', history: ['a'] })
+  assert.deepEqual(JSON.parse(storage.getItem(QUEUE_STORAGE_KEY)).history, ['a', 'b'])
+
+  const restored = persistence.load()
+  assert.equal(restored.currentId, 'b')
+  assert.deepEqual(restored.history, ['a', 'b'])
+})
+
 test('播放队列存档：内容没变不重复写盘，坏存档不阻止启动', () => {
   const storage = memoryStorage()
   const persistence = createQueuePersistence(() => storage)

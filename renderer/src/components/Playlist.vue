@@ -7,7 +7,8 @@ import CoverImage from './CoverImage.vue'
 const props = defineProps<{
   items: readonly PlaylistTrack[]
   currentId: string | null
-  busy?: boolean
+  /** 当前曲目的状态角标（如「解析中」，来自 `playlist/presentation.ts`）；不传就显示「当前曲目」 */
+  statusLabel?: string
   /** 当前播放列表的名字；不传时显示「播放列表」 */
   title?: string
   /** 外层自己画标题和操作时传 false：只渲染歌曲行，列表跟着页面滚动 */
@@ -45,7 +46,7 @@ const flat = computed(() => props.heading === false)
           <strong>{{ item.title }}</strong>
           <small>{{ item.artist || '未知作者' }} · {{ kindLabel(item) }}</small>
         </div>
-        <span v-if="item.id === currentId" class="current-label">{{ busy ? '解析中…' : '当前曲目' }}</span>
+        <span v-if="item.id === currentId" class="current-label">{{ statusLabel || '当前曲目' }}</span>
         <button
           type="button"
           class="next"

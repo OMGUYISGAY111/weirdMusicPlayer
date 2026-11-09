@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlaylistStore } from '@/stores/playlist'
+import { statusView } from '@/playlist/presentation'
 
 /**
  * 播放条音量右边的「播放队列」按钮：展开的是播放器**自己那份队列**
@@ -18,8 +19,8 @@ const buttonEl = ref<HTMLButtonElement | null>(null)
 const items = computed(() => playlist.state.items)
 const currentId = computed(() => playlist.state.currentId)
 const status = computed(() => playlist.state.status)
-/** 解析 / 加载 / 缓冲都算「忙」，面板里的当前曲目会标出来 */
-const busy = computed(() => ['resolving', 'loading', 'buffering'].includes(status.value))
+/** 解析 / 加载 / 缓冲都算「忙」，面板里的当前曲目会标出来（定义在 presentation.ts） */
+const busy = computed(() => statusView(playlist.state).busy)
 
 const buttonTitle = computed(() => `播放队列（${items.value.length} 首）${playlist.queueSource ? ` · 从「${playlist.queueSource}」载入` : ''}`)
 
@@ -61,19 +62,10 @@ function onRemove(id: string): void {
   playlist.removeFromQueue(id)
 }
 
-/** 当前曲目的状态标签；非当前曲目返回空串 */
+/** 当前曲目的状态角标；非当前曲目返回空串。文案来自 `presentation.ts` 的 `statusView` */
 function currentLabel(id: string): string {
   if (id !== currentId.value) return ''
-  switch (status.value) {
-    case 'resolving': return '解析中'
-    case 'loading': return '加载中'
-    case 'buffering': return '缓冲中'
-    case 'playing': return '正在播放'
-    case 'paused': return '已暂停'
-    case 'ended': return '已播完'
-    case 'error': return playlist.state.autoRetryIn > 0 ? `${playlist.state.autoRetryIn}s 后重试` : '播放失败'
-    default: return ''
-  }
+  return statusView(playlist.state).badge
 }
 
 /* ---------- 收起：点面板外面 / Esc ---------- */

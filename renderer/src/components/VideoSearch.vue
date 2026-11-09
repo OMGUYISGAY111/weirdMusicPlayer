@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { formatDuration } from '@/lib/format'
 import { SEARCH_SOURCES } from '@/search/hostSources'
 import type { PlaylistOption } from '@/playlist/library'
 import { useSearchStore, type SearchPanel } from '@/stores/search'
@@ -165,16 +166,6 @@ const brokenCovers = ref<ReadonlySet<string>>(new Set())
 function onCoverBroken(url: string | undefined): void {
   if (!url) return
   brokenCovers.value = new Set(brokenCovers.value).add(url)
-}
-
-function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return ''
-  const total = Math.floor(seconds)
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  const rest = total % 60
-  const pad = (value: number): string => String(value).padStart(2, '0')
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`
 }
 
 /** 站点专属的元信息文案（播放量写法等）；没配就只显示作者 */

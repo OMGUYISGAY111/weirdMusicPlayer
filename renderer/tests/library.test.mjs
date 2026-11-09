@@ -9,10 +9,13 @@ import {
   insertAfterCurrent,
   mergeLibrary,
   mergeTrackMetadata,
+  normalizeCursor,
   normalizeLibrary,
   normalizeName,
   normalizeRecord,
   parseLibraryText,
+  pushHistory,
+  sameOrder,
   selectPlaylists,
   serializeLibrary,
   toPlaylistData,
@@ -44,6 +47,40 @@ test('名称去空格、限长，重名自动加序号', () => {
   assert.equal(uniqueName(['通勤'], '通勤'), '通勤 2')
   assert.equal(uniqueName(['通勤', '通勤 2'], '通勤'), '通勤 3')
   assert.equal(uniqueName([], '通勤'), '通勤')
+})
+
+test('pushHistory：当前曲目已在末尾就不重复追加，并且始终截到 100 条以内', () => {
+  assert.deepEqual(pushHistory(['a'], 'b'), ['a', 'b'])
+  assert.deepEqual(pushHistory(['a', 'b'], 'b'), ['a', 'b'])
+  assert.deepEqual(pushHistory([], 'a'), ['a'])
+  assert.deepEqual(pushHistory(['a'], null), ['a'])
+
+  const long = Array.from({ length: 150 }, (_, index) => `t${index}`)
+  assert.equal(pushHistory(long, 't149').length, 100) // 已在末尾也要受上限约束
+  assert.equal(pushHistory(long, 'new').at(-1), 'new')
+})
+
+test('normalizeCursor：当前曲目必须在条目里，历史只留存在的 id 且末尾等于当前曲目', () => {
+  const { items, currentId, history } = normalizeCursor(
+    [track('a'), track('b'), track('a')], // 重复 id 丢掉
+    'missing', // 不在条目里 → null
+    ['a', 'missing', 42], // 坏值丢掉
+  )
+  assert.deepEqual(items.map((item) => item.id), ['a', 'b'])
+  assert.equal(currentId, null)
+  assert.deepEqual(history, ['a'])
+
+  // 历史末尾不是当前曲目时补上 —— 随机播放的「上一首」靠这个不变量
+  const kept = normalizeCursor([track('a'), track('b')], 'a', ['b'])
+  assert.equal(kept.currentId, 'a')
+  assert.deepEqual(kept.history, ['b', 'a'])
+})
+
+test('normalizeCursor：历史最多保留 100 条，补上当前曲目后仍不超过', () => {
+  const many = Array.from({ length: 120 }, (_, index) => track(`t${index}`))
+  const { history } = normalizeCursor(many, 't119', many.map((item) => item.id))
+  assert.equal(history.length, 100)
+  assert.equal(history.at(-1), 't119')
 })
 
 test('单条列表：修正模式、当前曲目和历史，丢弃坏条目与重复条目', () => {
@@ -202,6 +239,14 @@ test('追加到队列：全在队列里且顺序没变时结果原样返回；�
   assert.equal(empty.moved, 0)
 })
 
+test('mergeTrackMetadata：标题可被新值替换（占位 → 真实），作者 / 封面保留已有的', () => {
+  const placeholder = { ...track('a'), title: 'B站 视频 · BV1GJ411x7h7', artist: '旧作者', cover: 'https://i.example/old.jpg' }
+  const merged = mergeTrackMetadata(placeholder, { ...track('a'), title: '真实标题', artist: '新作者', cover: 'https://i.example/new.jpg' })
+  assert.equal(merged.title, '真实标题')
+  assert.equal(merged.artist, '旧作者')
+  assert.equal(merged.cover, 'https://i.example/old.jpg')
+})
+
 test('mergeTrackMetadata：已有值优先，只补全缺失字段', () => {
   const base = { ...track('a'), artist: '已有作者', cover: 'https://i.example/old.jpg' }
   assert.equal(mergeTrackMetadata(base, track('a')), base) // 没有可补的字段时原对象不变
@@ -210,9 +255,20 @@ test('mergeTrackMetadata：已有值优先，只补全缺失字段', () => {
   assert.equal(filled.cover, 'https://i.example/new.jpg')
 })
 
+test('sameOrder：只比 id 顺序，不比条目内容', () => {
+  const a = track('a')
+  const b = track('b')
+  assert.equal(sameOrder([a, b], [track('a'), track('b')]), true)
+  // 内容被补全不算顺序变化 —— 追加 / 下一首播放正是靠这一点才不误报「已移动」
+  assert.equal(sameOrder([a, b], [{ ...a, title: '改了标题' }, b]), true)
+  assert.equal(sameOrder([a, b], [b, a]), false)
+  assert.equal(sameOrder([a, b], [a]), false)
+  assert.equal(sameOrder([a], [a, b]), false)
+  assert.equal(sameOrder([], []), true)
+})
+
 test('下一首播放：插到当前曲目后面；队列里已有的歌移过去，不重复', () => {
   const queue = [track('a'), track('b'), track('c')]
-
   const fresh = insertAfterCurrent(queue, 'a', track('x'))
   assert.deepEqual(fresh.items.map((item) => item.id), ['a', 'x', 'b', 'c'])
   assert.equal(fresh.moved, false)

@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Playlist from '@/components/Playlist.vue'
 import { usePlaylistStore } from '@/stores/playlist'
+import { statusView } from '@/playlist/presentation'
 
 /**
  * 歌单详情页（`/playlist/:id`）：单独一页展示某份歌单的歌曲列表。
@@ -26,7 +27,11 @@ const listId = computed(() => String(route.params.id ?? ''))
 const record = computed(() => playlist.playlists.find((item) => item.id === listId.value) ?? null)
 const items = computed(() => record.value?.items ?? [])
 const isPlayer = computed(() => listId.value === playlist.playerListId)
-const busy = computed(() => isPlayer.value && playlist.state.status === 'resolving')
+/** 当前曲目正在解析时，行内标出角标（文案来自 presentation.ts）而不是「当前曲目」 */
+const resolvingLabel = computed(() => {
+  const view = statusView(playlist.state)
+  return isPlayer.value && view.resolving ? view.badge : ''
+})
 const onlyOne = computed(() => playlist.playlists.length <= 1)
 
 // 进页面 / 换歌单：把「选中列表」对齐到地址栏里的那份；列表不存在就回搜索页
@@ -155,7 +160,7 @@ function confirmDelete(): void {
       :heading="false"
       :items="items"
       :current-id="playlist.activeCurrentId"
-      :busy="busy"
+      :status-label="resolvingLabel"
       @play="onPlay"
       @play-next="onPlayNext"
       @remove="onRemove"

@@ -20,6 +20,7 @@ import {
   mergeTrackMetadata,
   normalizeName,
   parseLibraryText,
+  sameOrder,
   selectPlaylists,
   serializeLibrary,
   toPlaylistData,
@@ -246,8 +247,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
 
     const current = state.value.items
     const next = appendItems(current, target.items)
-    const unchanged = next.items.length === current.length
-      && next.items.every((item, index) => item.id === current[index]!.id)
+    const unchanged = sameOrder(next.items, current)
 
     if (unchanged) {
       return { ok: true, message: `「${target.name}」的歌曲已经在${queueName.value}末尾，顺序没有变化` }
@@ -275,8 +275,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     const incoming = { ...track, source: { ...track.source } }
     const next = insertAfterCurrent(currentItems, playingId, incoming)
     const anchor = playingId === null ? undefined : currentItems.find((item) => item.id === playingId)
-    const unchanged = next.items.length === currentItems.length
-      && next.items.every((item, index) => item.id === currentItems[index]!.id)
+    const unchanged = sameOrder(next.items, currentItems)
 
     if (unchanged) {
       return {

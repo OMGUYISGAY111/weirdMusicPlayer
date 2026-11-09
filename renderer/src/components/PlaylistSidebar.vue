@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlaylistStore } from '@/stores/playlist'
+import { statusView } from '@/playlist/presentation'
 import ExportPlaylistsDialog from './ExportPlaylistsDialog.vue'
 
 /**
@@ -28,7 +29,9 @@ const exportOpen = ref(false)
 
 /** 当前地址栏里的歌单（只有详情页才有） */
 const currentId = computed(() => (route.name === 'playlist' ? String(route.params.id ?? '') : ''))
-const busy = computed(() => playlist.state.status === 'resolving')
+/** 队列状态的展示来自 presentation.ts；只有「正在解析」时把 ♪ 换成 · */
+const queueView = computed(() => statusView(playlist.state))
+const busy = computed(() => queueView.value.resolving)
 
 function track(id: string): { name: string; count: number } {
   const record = playlist.playlists.find((item) => item.id === id)
@@ -173,7 +176,7 @@ function onExported(message: string): void {
             v-if="record.id === playlist.playerListId"
             class="side-queue"
             :class="{ busy }"
-            :title="busy ? '正在解析音频' : '播放队列是从这份歌单载入的'"
+            :title="busy ? queueView.label : '播放队列是从这份歌单载入的'"
             aria-label="播放队列来源"
           >{{ busy ? '·' : '♪' }}</span>
           <span class="side-name">{{ record.name }}</span>

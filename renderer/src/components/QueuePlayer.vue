@@ -5,6 +5,7 @@ import QueuePlaylistButton from './QueuePlaylistButton.vue'
 import QueueModeButton from './QueueModeButton.vue'
 import PlayerMenuButton from './PlayerMenuButton.vue'
 import { usePlaylistStore } from '@/stores/playlist'
+import { statusView } from '@/playlist/presentation'
 import { createHostMediaController } from '@/playback/hostMediaController'
 import { host, hostBridge } from '@/bridge/host'
 
@@ -24,15 +25,8 @@ const canPrevious = computed(() => playlist.state.currentId !== null && playlist
 const canResume = computed(() => !playlist.state.source
   && playlist.state.items.length > 0
   && ['idle', 'paused'].includes(playlist.state.status))
-const statusText = computed(() => {
-  const status = playlist.state.status
-  if (status === 'error') {
-    const wait = playlist.state.autoRetryIn
-    return wait > 0 ? `${playlist.state.error}（${wait} 秒后自动重试）` : playlist.state.error
-  }
-  if (status === 'paused' && !playlist.state.source) return '已恢复列表，点击播放'
-  return { idle: '选择歌曲开始播放', resolving: '正在解析音频…', loading: '正在加载音频…', buffering: '缓冲中，网络恢复后继续播放…', playing: '正在播放', paused: '已暂停', ended: '列表播放完毕' }[status]
-})
+/** 状态文案唯一来自 `presentation.ts`，这里不再自己判断 error / 重试 / 恢复列表 */
+const statusText = computed(() => statusView(playlist.state).label)
 onBeforeUnmount(() => { disconnect(); controller.dispose() })
 </script>
 
