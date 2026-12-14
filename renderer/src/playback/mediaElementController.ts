@@ -1,3 +1,4 @@
+import { clamp01, DEFAULT_VOLUME } from './levels.ts'
 import type {
   PlaybackCapabilities,
   PlaybackController,
@@ -19,7 +20,7 @@ const CAPABILITIES: PlaybackCapabilities = {
   audioData: false,
 }
 
-export function createMediaElementController(initialVolume = 0.8, options: {
+export function createMediaElementController(initialVolume = DEFAULT_VOLUME, options: {
   sourceError?: (url: string) => Promise<string | { message: string; recoverable: boolean }>
   recoverSource?: (url: string) => Promise<StreamRecoveryResult>
   recoveryDelayMs?: number
@@ -425,8 +426,4 @@ export function createMediaElementController(initialVolume = 0.8, options: {
     setMuted,
     dispose,
   }
-}
-
-function clamp01(value: number): number {
-  return Math.min(Math.max(Number.isFinite(value) ? value : 0, 0), 1)
 }

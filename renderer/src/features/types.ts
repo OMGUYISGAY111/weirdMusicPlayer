@@ -1,0 +1,20 @@
+import type { Component } from 'vue'
+import type { SkinPlayer } from '../skins/usePlayer'
+
+type FeatureView = Component<{ player: SkinPlayer; inMenu: boolean }>
+
+interface FeatureInfo {
+  label: string
+  hint?: string
+  title?: string
+  disabled?: boolean
+  result?: { ok: boolean; text: string; detail: string } | null
+  priority?: number
+  onShow?: () => void
+}
+
+export type Feature = FeatureInfo & (
+  | { control: FeatureView }
+  | { paths: readonly string[]; panel: Component }
+  | { paths: readonly string[]; run: (player: SkinPlayer) => void | string | Promise<void> }
+)

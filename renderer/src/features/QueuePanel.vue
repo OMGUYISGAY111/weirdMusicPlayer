@@ -1,0 +1,281 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { usePlaylistStore } from '@/stores/playlist'
+import { statusView } from '@/playlist/presentation'
+
+const playlist = usePlaylistStore()
+const rootEl = ref<HTMLElement | null>(null)
+const items = computed(() => playlist.state.items)
+const currentId = computed(() => playlist.state.currentId)
+const status = computed(() => playlist.state.status)
+/** 解析 / 加载 / 缓冲都算「忙」，面板里的当前曲目会标出来（定义在 presentation.ts） */
+const busy = computed(() => statusView(playlist.state).busy)
+
+onMounted(() => {
+  rootEl.value?.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' })
+})
+
+/** 点当前曲目 = 暂停 / 继续，点别的曲目 = 在队列里切过去（队列顺序不变） */
+function onPick(id: string): void {
+  if (id === currentId.value) {
+    if (status.value === 'playing' || busy.value) {
+      playlist.pause()
+      return
+    }
+    void playlist.resume()
+    return
+  }
+  void playlist.play(id)
+}
+
+/** 从队列移除一首（歌单不动）；移除当前曲目时由播放核心决定是否接着播下一首 */
+function onRemove(id: string): void {
+  playlist.removeFromQueue(id)
+}
+
+/** 当前曲目的状态角标；非当前曲目返回空串。文案来自 `presentation.ts` 的 `statusView` */
+function currentLabel(id: string): string {
+  if (id !== currentId.value) return ''
+  return statusView(playlist.state).badge
+}
+</script>
+
+<template>
+  <div ref="rootEl" class="queue-panel">
+    <header class="queue-head">
+      <span class="queue-name">{{ playlist.queueName }}</span>
+      <span class="queue-count">{{ items.length }} 首</span>
+    </header>
+    <p class="queue-hint">
+      <template v-if="playlist.queueSource">从「{{ playlist.queueSource }}」载入 · 独立于歌单 · </template>
+      点歌曲切换，× 移除
+    </p>
+
+    <ol v-if="items.length" class="queue-list">
+      <li
+        v-for="(item, index) in items"
+        :key="item.id"
+        class="queue-row"
+        :class="{ current: item.id === currentId }"
+      >
+        <button
+          type="button"
+          class="queue-item"
+          :aria-current="item.id === currentId ? 'true' : undefined"
+          :title="item.artist ? `${item.title} · ${item.artist}` : item.title"
+          @click="onPick(item.id)"
+        >
+          <span class="queue-index" aria-hidden="true">{{ item.id === currentId ? '♪' : index + 1 }}</span>
+          <span class="queue-text">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.artist || '未知作者' }}</small>
+          </span>
+          <span v-if="currentLabel(item.id)" class="queue-flag" :class="{ busy }">{{ currentLabel(item.id) }}</span>
+        </button>
+        <button
+          type="button"
+          class="queue-remove"
+          :aria-label="`从播放队列移除 ${item.title}`"
+          title="从播放队列移除"
+          @click="onRemove(item.id)"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path
+              d="m6.5 6.5 11 11M17.5 6.5l-11 11"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </li>
+    </ol>
+    <p v-else class="queue-empty">播放队列是空的。</p>
+  </div>
+</template>
+
+<style scoped>
+.queue-panel { min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.queue-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 2px 4px 0;
+}
+
+.queue-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-count {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--mp-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-hint {
+  margin: 0;
+  padding: 0 4px 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--mp-dim);
+}
+
+.queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 队列很长时才出现滚动条：做细一点，展开时行宽几乎不跳 */
+.queue-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.queue-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mp-text) 18%, transparent);
+}
+
+.queue-list::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--mp-text) 30%, transparent);
+}
+
+/* 一行 = 「切歌按钮」+「移除按钮」：整行负责 hover / 当前曲目的底色 */
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 8px;
+  transition: background 0.12s ease;
+}
+
+.queue-row:hover {
+  background: var(--mp-hover);
+}
+
+.queue-row.current {
+  background: var(--mp-accent-soft);
+}
+
+.queue-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 6px 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mp-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 底色交给整行，按钮自己不再叠一层 */
+.queue-item:hover {
+  background: transparent;
+  border-color: transparent;
+  transform: none;
+}
+
+.queue-remove {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mp-dim);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.queue-remove:hover {
+  color: var(--mp-danger);
+  background: color-mix(in srgb, var(--mp-danger) 12%, transparent);
+  border-color: transparent;
+  transform: none;
+}
+
+.queue-remove:focus-visible {
+  outline: 2px solid var(--mp-danger);
+  outline-offset: 0;
+}
+
+.queue-index {
+  flex: 0 0 auto;
+  width: 18px;
+  font-size: 11.5px;
+  color: var(--mp-dim);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-row.current .queue-index {
+  color: var(--mp-accent);
+  font-size: 12.5px;
+}
+
+.queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.queue-text strong,
+.queue-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-text strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.queue-row.current .queue-text strong {
+  color: var(--mp-accent);
+}
+
+.queue-text small {
+  font-size: 11px;
+  color: var(--mp-dim);
+}
+
+.queue-flag {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--mp-accent);
+  white-space: nowrap;
+}
+
+.queue-flag.busy {
+  color: var(--mp-warn);
+}
+
+.queue-empty {
+  margin: 6px 4px 8px;
+  font-size: 12px;
+  color: var(--mp-dim);
+}
+</style>

@@ -384,6 +384,20 @@
 
 ---
 
+## 10. 界面布局与长文本
+
+### 10.1 固定宽度的浮层被「一个超长单词」顶破
+
+**现象**：歌单名填成一整串数字（`44444…`）时，侧边栏 `⋯` 菜单里「导出「…」」那两行文字冲出菜单框的右沿、直接画在页面上；同一个名字在侧边栏那一行和导出对话框里却是正常的省略号。
+
+**根因**：`.side-menu` 是固定 232px 的浮层，里面是 `display: grid` 的 `.side-menu-item`，`strong` / `small` 只有默认断行规则 —— 断行只发生在空格和 CJK 字符之间，40 个数字是一个「单词」，它的 `min-content` 宽度就是整串的宽度，容器就被内容顶破（浮层 `overflow` 默认可见，不给滚动条，只是把字画到框外）。侧边栏那一行没出事，是因为 `.side-name` 有 `overflow: hidden` + `text-overflow: ellipsis` 把溢出裁掉了；浮层里缺的正是这道约束。
+
+**解法**：`renderer/src/components/PlaylistSidebar.vue` 的 `.side-menu-item strong` / `small` 加 `overflow-wrap: anywhere`（不能写 `break-word`：只有 `anywhere` 参与 `min-content` 计算，否则 grid 轨道仍按整串宽算）。名字保留全文、按字符折行；菜单高度由现有定位逻辑实测后摆位，不会超出窗口。
+
+**教训**：**凡是显示用户输入文字的容器，先问「这里最长的、不含空格的一串有多宽」。** 列表行 / 侧边栏这类可以裁的，用 `min-width: 0` + `overflow: hidden` + `text-overflow: ellipsis`；浮层、圆角卡片这类裁了会难看但不能出血的，用 `overflow-wrap: anywhere`。只有 `width: fit-content` 的容器才能靠内容撑开 —— 定宽的框一定会被顶破。
+
+---
+
 ## 速查索引
 
 | 编号 | 一句话 |
@@ -419,3 +433,4 @@
 | 8.1 | 数据目录必须是可写、非同步、非网络的本地盘 |
 | 8.2 | 程序目录不可写时连 `userdata.txt` 都存不下 |
 | 9.1 | 合并 / 优先级规则以测试为准，不以注释为准 |
+| 10.1 | 定宽浮层里的用户文字要 `overflow-wrap: anywhere`，否则被超长单词顶破 |

@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { effectScope, reactive } from 'vue'
+import { usePlayer } from '../src/skins/usePlayer.ts'
+
+function mount(props) {
+  const events = []
+  const listeners = new Map()
+  let state = {
+    playing: true, currentTime: 16, duration: 60, volume: 0.75, muted: false,
+    loading: false, error: null, buffered: [[0, 45]],
+  }
+  function update(patch, event = 'statechange') {
+    state = { ...state, ...patch }
+    listeners.get(event)?.()
+  }
+  const controller = {
+    snapshot: () => state,
+    capabilities: { seek: true, buffered: true },
+    on(event, handler) {
+      assert(!listeners.has(event))
+      listeners.set(event, handler)
+      return () => listeners.delete(event)
+    },
+    play: async () => update({ playing: true }),
+    pause: () => update({ playing: false }),
+    seek: currentTime => update({ currentTime }),
+    setVolume: volume => update({ volume, muted: false }),
+    setMuted: muted => update({ muted }),
+    load: () => assert.fail('皮肤不能换源'),
+    dispose: () => assert.fail('皮肤不能释放播放端'),
+  }
+  const scope = effectScope()
+  const player = scope.run(() => usePlayer(controller, props, (...args) => events.push(args)))
+  return { player, update, events, listeners, scope }
+}
+
+test('界面订阅已有播放进度，更新元数据保留播放状态，卸载后取消所有订阅', () => {
+  const props = reactive({ src: 'demo.wav', title: '' })
+  const { player, update, events, listeners, scope } = mount(props)
+  assert.equal(player.displayTitle, 'demo')
+  assert.equal(player.currentTime, 16)
+  props.title = '新标题'
+  assert.equal(player.displayTitle, '新标题')
+  assert.deepEqual(player.buffered, [[0, 45]])
+  assert.equal(player.playing, true)
+  update({ currentTime: 17 }, 'timeupdate')
+  assert.equal(player.currentTime, 17)
+  assert.deepEqual(events, [['timeupdate', 17, 60]])
+  scope.stop()
+  assert.equal(listeners.size, 0)
+})
+
+test('皮肤共用播放、进度、静音和音量边界，恢复队列由调用方处理', async () => {
+  const props = reactive({ src: 'demo.wav', canResume: true })
+  const { player, events, scope } = mount(props)
+  player.onPlayButton()
+  assert.equal(player.playing, false)
+  await player.play()
+  assert.equal(player.playing, true)
+  player.seekTo(100)
+  assert.equal(player.currentTime, 60)
+  player.toggleMute()
+  assert.equal(player.effectiveVolume, 0)
+  player.toggleMute()
+  assert.equal(player.effectiveVolume, 0.75)
+  player.setVolume(-1)
+  assert.equal(player.volume, 0)
+  player.setVolume(1.5)
+  assert.equal(player.volume, 1)
+  props.src = ''
+  player.onPlayButton()
+  assert.deepEqual(events, [['resume']])
+  scope.stop()
+})

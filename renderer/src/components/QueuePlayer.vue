@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from 'vue'
+import { useSettingsStore } from '@/stores/settings'
 import AudioPlayer from './AudioPlayer.vue'
-import QueuePlaylistButton from './QueuePlaylistButton.vue'
-import QueueModeButton from './QueueModeButton.vue'
-import PlayerMenuButton from './PlayerMenuButton.vue'
+import { useQueueFeatures } from '@/features/queueFeatures'
 import { usePlaylistStore } from '@/stores/playlist'
 import { statusView } from '@/playlist/presentation'
 import { createHostMediaController } from '@/playback/hostMediaController'
@@ -11,7 +10,9 @@ import { host, hostBridge } from '@/bridge/host'
 
 // 应用级播放端：路由页面卸载时仍保持同一个控制器。
 // 播放核心只有一个（切列表只换内容），所以这里连接一次即可。
+const settings = useSettingsStore()
 const playlist = usePlaylistStore()
+const features = useQueueFeatures()
 const controller = createHostMediaController()
 const disconnect = playlist.connectPlayer(controller)
 // 先读取共享快照以跟踪队列、模式和历史变化，再向核心查询可用操作。
@@ -26,7 +27,7 @@ const canResume = computed(() => !playlist.state.source
   && playlist.state.items.length > 0
   && ['idle', 'paused'].includes(playlist.state.status))
 /** 状态文案唯一来自 `presentation.ts`，这里不再自己判断 error / 重试 / 恢复列表 */
-const statusText = computed(() => statusView(playlist.state).label)
+const status = computed(() => statusView(playlist.state))
 onBeforeUnmount(() => { disconnect(); controller.dispose() })
 </script>
 
@@ -34,11 +35,13 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
   <div v-show="playlist.state.items.length" class="queue-dock">
     <div class="queue-controls">
       <button type="button" :disabled="!hostBridge.ready" @click="host.openLogFolder()">打开日志</button>
-      <button v-if="playlist.state.status === 'resolving'" type="button" @click="playlist.pause()">取消播放</button>
+      <button v-if="status.resolving" type="button" @click="playlist.pause()">取消播放</button>
       <button v-if="playlist.state.status === 'error'" type="button" @click="playlist.play()">重试</button>
-      <span role="status">{{ statusText }}</span>
+      <span role="status">{{ status.label }}</span>
     </div>
     <AudioPlayer
+      :skin="settings.skin"
+      :queue-features="playlist.state.items.length ? features : undefined"
       :controller="controller"
       :src="playlist.state.source?.url || (playlist.state.source?.file ? 'local-file' : '')"
       :file="playlist.state.source?.file"
@@ -52,19 +55,7 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
       @previous="playlist.previous()"
       @next="playlist.next()"
       @resume="playlist.resume()"
-    >
-      <!-- 上一首/下一首右边：播放模式（图标 + 点击切换） -->
-      <template #mode>
-        <QueueModeButton />
-      </template>
-      <!-- 音量右边：播放列表 + 更多（下载等低频操作） -->
-      <template #actions>
-        <div class="player-actions">
-          <QueuePlaylistButton />
-          <PlayerMenuButton />
-        </div>
-      </template>
-    </AudioPlayer>
+    />
   </div>
 </template>
 
@@ -74,6 +65,4 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 .queue-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 0; font-size: 12px; }
 .queue-controls button { padding: 4px 9px; font-size: 12px; }
 .queue-controls span { color: var(--mp-dim); overflow-wrap: anywhere; }
-/* 音量右边两个图标按钮：播放列表 + 更多，挨紧一点，和音量按钮的间距一致 */
-.player-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 </style>

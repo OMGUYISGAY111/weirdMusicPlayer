@@ -25,6 +25,13 @@
 | 11 | 宿主方法名单 | `host/HostApi.cs`（源）→ `renderer/src/bridge/host.ts`（镜像） | 待 codegen | ⚠️ 待 codegen |
 | 12 | 代理来源（显式 → 环境变量 → WinINET） | `host/ProxyResolver.cs` | 1 处实现 | ⚠️ 待抽出 |
 | 13 | C# 站点分发 | `host` 侧站点注册表（`IMediaSource`） | 0 处内联分派 | ⚠️ 待抽出 |
+| 14 | 内置皮肤清单、默认皮肤及键校验 | `renderer/src/skins/registry.ts` → `PLAYER_SKINS` + `DEFAULT_SKIN` + `isSkinId` | 1 处声明 | ✅ 已收编 |
+| 15 | 播放器界面的状态订阅与公共操作 | `renderer/src/skins/usePlayer.ts` → `usePlayer` + `SkinPlayer` | 1 处实现 | ✅ 已收编 |
+| 16 | 默认音量、进度与音量的比例限制 | `renderer/src/playback/levels.ts` → `DEFAULT_VOLUME` + `clamp01` | 1 处实现 | ✅ 已收编 |
+| 17 | 当前皮肤选择与本机存档 | `renderer/src/stores/settings.ts` → `skin` + `selectSkin` | 1 处实现 | ✅ 已收编 |
+| 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入 | 每项 1 处注册 | ✅ 已收编 |
+| 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
+| 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 管理状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -63,6 +70,12 @@ Get-ChildItem host -Recurse -File -Include *.cs | Select-String -Pattern 'public
 Get-ChildItem host -Recurse -File -Include *.cs | Select-String -Pattern 'Options\.Proxy'
 # 13 C# 站点分发（应为空）
 Get-ChildItem host -Recurse -File -Include *.cs | Select-String -Pattern 'source == "bilibili"'
+# 14、15 皮肤清单和共用界面操作
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const PLAYER_SKINS','const DEFAULT_SKIN','function isSkinId','function usePlayer\(','function toggleMute\('
+# 16、17 默认值、比例与皮肤存档
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function clamp01','DEFAULT_VOLUME =','initialVolume = 0.8','defaultVolume: 0.8','music-player\.skin\.','function selectSkin'
+# 18、19、20 播放功能注册、回退与公共面板
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function playerFeatures','function useQueueFeatures','type FeatureId =','function createLayout','const MODE_VIEWS','host\.downloadTrack\(','<FeaturePanel','function provideFeatures'
 ```
 
 ### 重构的完成定义

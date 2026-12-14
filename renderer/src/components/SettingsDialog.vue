@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { host, type CookieFileStatus, type DataDirectoryInfo, type SettingsSnapshot } from '@/bridge/host'
+import { PLAYER_SKINS } from '@/skins/registry'
 import { useSettingsStore } from '@/stores/settings'
 
 /**
@@ -291,166 +292,181 @@ onBeforeUnmount(() => {
           <button type="button" class="settings-close" aria-label="关闭设置" title="关闭设置" @click="close">✕</button>
         </header>
 
-        <div v-if="!snapshot" class="settings-body">
-          <p class="settings-state" role="status">{{ settings.loading ? '正在读取设置…' : '读取设置失败' }}</p>
-        </div>
-
-        <div v-else class="settings-body">
-          <p v-if="!inHost" class="settings-banner warn">浏览器预览模式没有宿主，这里只能看不能存。</p>
-          <p v-if="snapshot.loadWarning" class="settings-banner warn">{{ snapshot.loadWarning }}</p>
-          <p v-if="settings.error" class="settings-banner error">{{ settings.error }}</p>
-
+        <div class="settings-body">
           <section class="settings-section">
-            <h3>数据目录</h3>
-            <p class="settings-hint">
-              用于存储播放列表、CEF 缓存、诊断日志和 <code>settings.json</code>。
-            </p>
-
-            <p class="settings-effective">
-              当前：<code>{{ dataDir?.current || '读取中…' }}</code>
-              <span v-if="dataDir?.source">来源：{{ dataDir.source }}</span>
-            </p>
-
-            <p v-if="dataDir?.overriddenBy" class="settings-banner warn">
-              当前目录由 {{ dataDir.overriddenBy }} 指定，优先级最高；在下面改了也不会生效，请先去掉那个参数/变量。
-            </p>
-
-            <div class="field-row">
-              <button type="button" :disabled="!inHost" @click="openDataFolder">打开目录</button>
-              <button type="button" :disabled="!inHost || choosingDir" @click="changeDataDirectory">
-                {{ choosingDir ? '选择中…' : '更改…' }}
-              </button>
+            <h3>播放器皮肤</h3>
+            <div class="mode-picker" role="group" aria-label="播放器皮肤">
+              <button
+                v-for="(option, id) in PLAYER_SKINS"
+                :key="id"
+                type="button"
+                :aria-pressed="settings.skin === id"
+                :class="{ current: settings.skin === id }"
+                @click="settings.selectSkin(id)"
+              >{{ option.label }}</button>
             </div>
-
-            <!-- （需要重启播放器是因为CEF 的缓存目录在启动时就定死了） -->
-            <p class="settings-hint">
-              改完需要<strong>重启播放器</strong>才生效。
-              选择结果记在 <code>{{ dataDir?.configPath || 'userdata.txt' }}</code>，删掉这个文件就回到默认位置。
-            </p>
-
-            <p v-if="dirMessage" class="dir-note" :class="dirMessageKind" role="status">{{ dirMessage }}</p>
+            <p v-if="settings.skinSaveFailed" class="settings-banner warn" role="status">无法保存皮肤，本次运行仍可使用。</p>
+            <p v-else class="settings-hint">切换后立即生效，自动记住你的选择。</p>
           </section>
 
-          <section class="settings-section">
-            <h3>下载</h3>
-            <!-- 播放条最右边「更多」里的「下载这首曲子」把音频保存到这里（宿主重新解析音轨、原样保存，不转码）。 -->
-            <p class="settings-hint">
-              文件名是「歌手 - 标题」；格式由站点决定（B站 m4a、YouTube webm）。
-            </p>
+          <p v-if="!snapshot" class="settings-state" role="status">{{ settings.loading ? '正在读取设置…' : '读取设置失败' }}</p>
+          <template v-else>
+            <p v-if="!inHost" class="settings-banner warn">浏览器预览模式仅支持保存播放器皮肤。</p>
+            <p v-if="snapshot.loadWarning" class="settings-banner warn">{{ snapshot.loadWarning }}</p>
+            <p v-if="settings.error" class="settings-banner error">{{ settings.error }}</p>
 
-            <p class="settings-effective">
-              当前：<code>{{ snapshot.download?.directory || '读取中…' }}</code>
-              <span>{{ snapshot.download?.isDefault ? '（默认：数据目录下的 downloads）' : '（自定义）' }}</span>
-            </p>
-
-            <div class="field-row">
-              <button type="button" :disabled="!inHost" @click="openDownloadFolder">打开文件夹</button>
-              <button type="button" :disabled="!inHost || pickingDownload" @click="chooseDownloadFolder">
-                {{ pickingDownload ? '选择中…' : '更改…' }}
-              </button>
-              <button
-                type="button"
-                :disabled="!inHost || pickingDownload || snapshot.download?.isDefault"
-                @click="useDefaultDownloadFolder"
-              >
-                用默认
-              </button>
-            </div>
-
-            <p class="settings-hint">
-              路径存在 <code>{{ snapshot.settingsPath || 'settings.json' }}</code> 里，改完不用重启。
-            </p>
-
-            <p v-if="downloadMessage" class="dir-note" :class="downloadMessageKind" role="status">{{ downloadMessage }}</p>
-          </section>
-
-          <section class="settings-section">
-            <h3>YouTube 登录（Cookie）</h3>
-            <p class="settings-hint">
-              当 YouTube 提示「Sign in to confirm you’re not a bot」时，在这里提供登录凭据。
-              Cookie 文件优先于浏览器；播放器和搜索都会把这份配置传给 yt-dlp。
-            </p>
-
-            <div class="mode-picker" role="radiogroup" aria-label="YouTube 登录方式">
-              <button
-                v-for="option in MODES"
-                :key="option.key"
-                type="button"
-                role="radio"
-                :aria-checked="mode === option.key"
-                :class="{ current: mode === option.key }"
-                @click="mode = option.key"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-
-            <div v-if="mode === 'file'" class="settings-field">
-              <label for="settings-cookies-file">Cookie 文件路径（Netscape 格式）</label>
-              <div class="field-row">
-                <input
-                  id="settings-cookies-file"
-                  v-model="filePath"
-                  spellcheck="false"
-                  autocomplete="off"
-                  placeholder="例如 D:\MusicPlayerData\youtube-cookies.txt"
-                  @change="inspect"
-                  @blur="inspect"
-                />
-                <button type="button" :disabled="saving" @click="pick">选择文件…</button>
-                <button type="button" :disabled="saving || !filePath" @click="clearFile">清除</button>
-              </div>
-              <p v-if="previewState" class="cookie-status" :class="previewState.ok ? 'ok' : previewState.exists ? 'warn' : 'error'">
-                <strong>{{ previewState.title }}</strong>
-                <span v-if="previewState.detail"> · {{ previewState.detail }}</span>
-                <span v-if="previewState.note"> · {{ previewState.note }}</span>
-              </p>
-              <p v-else class="settings-hint">
-                支持按官方说明导出的 cookies.txt；Cookie 是登录凭据，不要放进仓库或分享给别人。
-              </p>
-            </div>
-
-            <div v-else-if="mode === 'browser'" class="settings-field">
-              <label for="settings-cookies-browser">已登录的浏览器</label>
-              <div class="field-row">
-                <input
-                  id="settings-cookies-browser"
-                  v-model="browser"
-                  list="settings-browser-options"
-                  spellcheck="false"
-                  autocomplete="off"
-                  placeholder="edge / chrome / firefox，需要指定配置时写 edge:Default"
-                />
-                <datalist id="settings-browser-options">
-                  <option v-for="name in BROWSERS" :key="name" :value="name" />
-                </datalist>
-              </div>
+            <section class="settings-section">
+              <h3>数据目录</h3>
               <p class="settings-hint">
-                直接读取浏览器里的 Cookie；保存前先完全退出该浏览器，否则可能读不到或被「无法解密」拦住。
+                用于存储播放列表、CEF 缓存、诊断日志和 <code>settings.json</code>。
               </p>
-            </div>
 
-            <p v-else class="settings-hint">不配置时 YouTube 按未登录请求，遇到人机验证会解析失败。</p>
+              <p class="settings-effective">
+                当前：<code>{{ dataDir?.current || '读取中…' }}</code>
+                <span v-if="dataDir?.source">来源：{{ dataDir.source }}</span>
+              </p>
 
-            <p class="settings-effective">
-              当前生效：{{ effectiveLabel }}
-              <span v-if="environmentNote">{{ environmentNote }}</span>
+              <p v-if="dataDir?.overriddenBy" class="settings-banner warn">
+                当前目录由 {{ dataDir.overriddenBy }} 指定，优先级最高；在下面改了也不会生效，请先去掉那个参数/变量。
+              </p>
+
+              <div class="field-row">
+                <button type="button" :disabled="!inHost" @click="openDataFolder">打开目录</button>
+                <button type="button" :disabled="!inHost || choosingDir" @click="changeDataDirectory">
+                  {{ choosingDir ? '选择中…' : '更改…' }}
+                </button>
+              </div>
+
+              <!-- （需要重启播放器是因为CEF 的缓存目录在启动时就定死了） -->
+              <p class="settings-hint">
+                改完需要<strong>重启播放器</strong>才生效。
+                选择结果记在 <code>{{ dataDir?.configPath || 'userdata.txt' }}</code>，删掉这个文件就回到默认位置。
+              </p>
+
+              <p v-if="dirMessage" class="dir-note" :class="dirMessageKind" role="status">{{ dirMessage }}</p>
+            </section>
+
+            <section class="settings-section">
+              <h3>下载</h3>
+              <!-- 播放条最右边「更多」里的「下载这首曲子」把音频保存到这里（宿主重新解析音轨、原样保存，不转码）。 -->
+              <p class="settings-hint">
+                文件名是「歌手 - 标题」；格式由站点决定（B站 m4a、YouTube webm）。
+              </p>
+
+              <p class="settings-effective">
+                当前：<code>{{ snapshot.download?.directory || '读取中…' }}</code>
+                <span>{{ snapshot.download?.isDefault ? '（默认：数据目录下的 downloads）' : '（自定义）' }}</span>
+              </p>
+
+              <div class="field-row">
+                <button type="button" :disabled="!inHost" @click="openDownloadFolder">打开文件夹</button>
+                <button type="button" :disabled="!inHost || pickingDownload" @click="chooseDownloadFolder">
+                  {{ pickingDownload ? '选择中…' : '更改…' }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="!inHost || pickingDownload || snapshot.download?.isDefault"
+                  @click="useDefaultDownloadFolder"
+                >
+                  用默认
+                </button>
+              </div>
+
+              <p class="settings-hint">
+                路径存在 <code>{{ snapshot.settingsPath || 'settings.json' }}</code> 里，改完不用重启。
+              </p>
+
+              <p v-if="downloadMessage" class="dir-note" :class="downloadMessageKind" role="status">{{ downloadMessage }}</p>
+            </section>
+
+            <section class="settings-section">
+              <h3>YouTube 登录（Cookie）</h3>
+              <p class="settings-hint">
+                当 YouTube 提示「Sign in to confirm you’re not a bot」时，在这里提供登录凭据。
+                Cookie 文件优先于浏览器；播放器和搜索都会把这份配置传给 yt-dlp。
+              </p>
+
+              <div class="mode-picker" role="radiogroup" aria-label="YouTube 登录方式">
+                <button
+                  v-for="option in MODES"
+                  :key="option.key"
+                  type="button"
+                  role="radio"
+                  :aria-checked="mode === option.key"
+                  :class="{ current: mode === option.key }"
+                  @click="mode = option.key"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+
+              <div v-if="mode === 'file'" class="settings-field">
+                <label for="settings-cookies-file">Cookie 文件路径（Netscape 格式）</label>
+                <div class="field-row">
+                  <input
+                    id="settings-cookies-file"
+                    v-model="filePath"
+                    spellcheck="false"
+                    autocomplete="off"
+                    placeholder="例如 D:\MusicPlayerData\youtube-cookies.txt"
+                    @change="inspect"
+                    @blur="inspect"
+                  />
+                  <button type="button" :disabled="saving" @click="pick">选择文件…</button>
+                  <button type="button" :disabled="saving || !filePath" @click="clearFile">清除</button>
+                </div>
+                <p v-if="previewState" class="cookie-status" :class="previewState.ok ? 'ok' : previewState.exists ? 'warn' : 'error'">
+                  <strong>{{ previewState.title }}</strong>
+                  <span v-if="previewState.detail"> · {{ previewState.detail }}</span>
+                  <span v-if="previewState.note"> · {{ previewState.note }}</span>
+                </p>
+                <p v-else class="settings-hint">
+                  支持按官方说明导出的 cookies.txt；Cookie 是登录凭据，不要放进仓库或分享给别人。
+                </p>
+              </div>
+
+              <div v-else-if="mode === 'browser'" class="settings-field">
+                <label for="settings-cookies-browser">已登录的浏览器</label>
+                <div class="field-row">
+                  <input
+                    id="settings-cookies-browser"
+                    v-model="browser"
+                    list="settings-browser-options"
+                    spellcheck="false"
+                    autocomplete="off"
+                    placeholder="edge / chrome / firefox，需要指定配置时写 edge:Default"
+                  />
+                  <datalist id="settings-browser-options">
+                    <option v-for="name in BROWSERS" :key="name" :value="name" />
+                  </datalist>
+                </div>
+                <p class="settings-hint">
+                  直接读取浏览器里的 Cookie；保存前先完全退出该浏览器，否则可能读不到或被「无法解密」拦住。
+                </p>
+              </div>
+
+              <p v-else class="settings-hint">不配置时 YouTube 按未登录请求，遇到人机验证会解析失败。</p>
+
+              <p class="settings-effective">
+                当前生效：{{ effectiveLabel }}
+                <span v-if="environmentNote">{{ environmentNote }}</span>
+              </p>
+
+              <label class="settings-check">
+                <input v-model="mirrorToEnvironment" type="checkbox" :disabled="!inHost" />
+                <span>同时写入当前用户的 <code>MUSICPLAYER_YOUTUBE_COOKIES</code> 环境变量</span>
+              </label>
+              <p class="settings-hint">
+                勾选后命令行工具（例如 <code>tools/media-search-check</code>）和新开的终端也能直接用这个文件；
+                播放器自己始终以这里的设置为准，清空 Cookie 文件时会一并删除该变量。
+              </p>
+            </section>
+
+            <p class="settings-meta">
+              设置文件：<code>{{ snapshot.settingsPath || '（浏览器预览没有设置文件）' }}</code><br />
+              yt-dlp：<code>{{ snapshot.ytDlp.found ? snapshot.ytDlp.command : '未找到，YouTube 搜索和解析不可用' }}</code>
             </p>
-
-            <label class="settings-check">
-              <input v-model="mirrorToEnvironment" type="checkbox" :disabled="!inHost" />
-              <span>同时写入当前用户的 <code>MUSICPLAYER_YOUTUBE_COOKIES</code> 环境变量</span>
-            </label>
-            <p class="settings-hint">
-              勾选后命令行工具（例如 <code>tools/media-search-check</code>）和新开的终端也能直接用这个文件；
-              播放器自己始终以这里的设置为准，清空 Cookie 文件时会一并删除该变量。
-            </p>
-          </section>
-
-          <p class="settings-meta">
-            设置文件：<code>{{ snapshot.settingsPath || '（浏览器预览没有设置文件）' }}</code><br />
-            yt-dlp：<code>{{ snapshot.ytDlp.found ? snapshot.ytDlp.command : '未找到，YouTube 搜索和解析不可用' }}</code>
-          </p>
+          </template>
         </div>
 
         <p v-if="message" class="settings-message" :class="messageKind" role="status">{{ message }}</p>

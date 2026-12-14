@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useSettingsStore } from '@/stores/settings'
 import AudioPlayer from '@/components/AudioPlayer.vue'
 import SettingsButton from '@/components/SettingsButton.vue'
 import { host, type MediaSearchSource } from '@/bridge/host'
 
+const settings = useSettingsStore()
 const player = ref<InstanceType<typeof AudioPlayer> | null>(null)
 
 const file = ref<File | null>(null)
@@ -225,7 +227,7 @@ onMounted(() => {
         :src="src"
         :title="title"
         :artist="artist"
-        :default-volume="0.8"
+        :skin="settings.skin"
         autoplay
         @timeupdate="onTimeupdate"
         @ended="status = '播放结束'"

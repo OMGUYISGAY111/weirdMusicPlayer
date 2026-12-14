@@ -10,7 +10,7 @@
         "projectUniqueName": "D:\\code\\项目\\音乐播放器\\ver2\\app端\\tools\\log-check\\Log.Check.csproj",
         "projectName": "Log.Check",
         "projectPath": "D:\\code\\项目\\音乐播放器\\ver2\\app端\\tools\\log-check\\Log.Check.csproj",
-        "packagesPath": "C:\\Users\\MAC\\.nuget\\packages\\",
+        "packagesPath": "D:\\code\\environment\\nuget",
         "outputPath": "D:\\code\\项目\\音乐播放器\\ver2\\app端\\tools\\log-check\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [

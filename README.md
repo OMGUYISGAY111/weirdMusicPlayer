@@ -28,9 +28,10 @@ app端/
 │     ├─ components/PlaylistSidebar.vue # ★ 左侧「我的歌单」侧边栏（新建 / 导入导出 / 覆盖 · 追加播放队列）
 │     ├─ components/Playlist.vue       # 歌单的歌曲行（播放 / 下一首播放 / 移除）
 │     ├─ components/CoverImage.vue     # ★ 统一封面图（先读本地缓存，失败退回原始地址）
-│     ├─ components/QueueModeButton.vue # ★ 播放条里的播放模式图标按钮（点一下切顺序 / 循环 / 随机）
-│     ├─ components/PlayerMenuButton.vue # ★ 播放条最右边的「更多」（下载这首曲子 / 打开下载文件夹）
-│     ├─ components/QueuePlaylistButton.vue # ★ 播放条音量右边的播放列表按钮（显示当前播放队列）
+│     ├─ features/                # 播放器功能注册、布局、音量控件和队列面板
+│     ├─ components/FeatureSlot.vue  # 皮肤内的功能位置和默认控件
+│     ├─ components/FeaturePanel.vue # 更多操作与子面板
+│     ├─ skins/                   # 皮肤注册和共用播放器状态
 │     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
 │     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
 │     ├─ views/SearchView.vue  # 搜索页内容（搜索栏在外壳里，这里只有结果和提示）
@@ -231,9 +232,43 @@ const raw = await window.hostApi.getHostInfo()
 - 搜索栏属于外壳，关键词 / 模式 / 结果都在 `stores/search.ts` 里，换页面不丢；在外壳搜索栏回车时如果不在搜索页，会先回搜索页再搜。
 - 底部播放条也是全局 `position: fixed`，有侧边栏时让开左边一列。
 
+## 播放器皮肤
+
+在 **设置 → 播放器皮肤** 选择「经典简约」或「蓝色随身听」。底部队列播放条和播放器调试页立即切换，关闭设置即可。队列为空时可在调试页用测试音频预览。蓝色随身听的液晶屏显示歌曲和时间，拖动屏内滑杆跳转，按 − / + 调音量，点击中间的音量表切换静音。
+
+![蓝色随身听播放条](docs/player-aqua.png)
+
+皮肤偏好由 [设置 store](renderer/src/stores/settings.ts) 保存到当前站点的 localStorage（`music-player.skin.v1`）。开发版与正式版分别保存。未知键回到默认皮肤，存储不可用时仍可在当前会话切换。
+
+### 增加内置皮肤
+
+1. 在 [skins](renderer/src/skins/) 下新建 Vue 组件，接收 `player: SkinPlayer`。通过 [usePlayer](renderer/src/skins/usePlayer.ts) 提供的只读状态和操作绘制界面，可复用 `PlayerTransport.vue` 的切歌和播放按键。用 `FeatureSlot` 选择要直接放在皮肤上的功能，可按需保留 `mode` 和 `actions` 两个兼容插槽。
+2. 在 [registry.ts](renderer/src/skins/registry.ts) 的 `PLAYER_SKINS` 中注册稳定键、显示名和组件。设置选项和键类型从注册表派生。组件配色沿用 [main.css](renderer/src/styles/main.css) 的 `--mp-*` 变量。
+3. 换肤只替换 `AudioPlayer` 内部的视图。保持 `QueuePlayer`、`AudioPlayer` 及其控制器常驻，避免用皮肤键重建播放器。内置皮肤随应用构建，当前不加载外部脚本，也不改变宿主窗口形状。
+
+### 增加播放器功能
+
+每个播放器拥有独立的功能表和面板。通用功能在 [features/registry.ts](renderer/src/features/registry.ts) 的 `common` 中声明，需要队列的功能在 [useQueueFeatures](renderer/src/features/queueFeatures.ts) 中声明。功能键由两张表派生，`more` 留给公共菜单。只有队列播放器注入模式、队列、下载和打开目录，调试页的本地播放器不会控制后台队列。
+
+按 [Feature 类型](renderer/src/features/types.ts) 选择形态。即时操作提供 `paths` 与 `run(player)`，独立面板提供 `paths` 与 `panel`，内嵌控件提供接收 `player` 和 `inMenu` 的 `control`。面板可发出 `close` 事件。长期状态应存在功能层或 store 中，避免跟着皮肤控件销毁。
+
+例如给通用功能表新增一个回到开头的动作，只需在 `common` 中增加以下条目。
+
+```ts
+restart: {
+  label: '回到开头',
+  paths: ['M5 5v14', 'M19 5 8 12l11 7Z'],
+  run: player => player.seekTo(0),
+},
+```
+
+- 皮肤可直接挂载 `<FeatureSlot name="volume" />` 使用默认控件，也可像 [AquaPlayer](renderer/src/skins/AquaPlayer.vue) 一样在标签内放自己的控件。作用域插槽提供 `feature`、`player` 和可绑定到点击事件的 `activate`。
+- [布局分配](renderer/src/features/layout.ts) 以实际挂载的插槽为准。每个键只显示一次。未分配的功能自动进入 `more`，按 `priority` 降序排列，同优先级按注册顺序。没有更多插槽时由外层补按钮，菜单为空时不显示。响应式布局用 `v-if` 卸载位置，`v-show` 和 CSS 隐藏仍占位。
+- [公共面板](renderer/src/components/FeaturePanel.vue) 随播放器常驻。点击外侧关闭，按 Esc 返回入口。换肤时收起面板，保留播放和下载状态。播放、切歌和进度仍是皮肤的基础界面，新功能要通过注册表接入才能自动回退。
+
 ## 音频播放器组件（`AudioPlayer.vue`）
 
-[`renderer/src/components/AudioPlayer.vue`](renderer/src/components/AudioPlayer.vue)：按设计稿做的播放条，只实现**播放/暂停、进度条、音量**三件事；封面/标题/歌手只是展示属性。
+[`AudioPlayer.vue`](renderer/src/components/AudioPlayer.vue) 管理控制器连接和皮肤切换。下面是默认的[经典简约播放条](renderer/src/skins/DefaultPlayer.vue)。
 
 ![播放器组件](docs/player.png)
 
@@ -260,6 +295,7 @@ function onPick(event: Event) {
 
 | Props | 类型 | 说明 |
 | --- | --- | --- |
+| `skin` | `SkinId` | 注册的皮肤键，省略时使用默认皮肤 |
 | `file` | `File \| null` | 本地选中的音频，优先于 `src`；内部 `createObjectURL`，卸载时自动释放 |
 | `src` | `string` | 音频地址（`app://` / `blob:` / `http(s)` 都行） |
 | `title` / `artist` | `string` | 不传时标题取文件名、副标题显示「本地文件」 |
@@ -283,15 +319,8 @@ function onPick(event: Event) {
 
 | 插槽 | 说明 |
 | --- | --- |
-| `mode` | 上一首 / 下一首右边的扩展位。底部播放条把「播放模式」图标按钮（`QueueModeButton.vue`）放在这里；不传插槽时不占位 |
-| `actions` | 音量右边的扩展位。底部播放条把「播放列表」按钮（`QueuePlaylistButton.vue`）和「更多」按钮（`PlayerMenuButton.vue`，下载等低频操作）放在这里；组件本身不依赖播放列表数据，不传插槽时就是最初的三件套 |
-
-```vue
-<AudioPlayer :file="file">
-  <!-- 放在音量图标右侧、播放条内部，样式与音量按钮一致 -->
-  <template #actions><QueuePlaylistButton /></template>
-</AudioPlayer>
-```
+| `mode` | 兼容插槽，内置皮肤默认放播放模式 |
+| `actions` | 兼容插槽，内置队列播放条默认放队列和更多操作。覆盖后未安排的功能会回到公共菜单 |
 
 全站配色只走 [`renderer/src/styles/main.css`](renderer/src/styles/main.css) 里的 `--mp-*` 令牌：**组件里不允许再写死色值**，也不再保留 `--bg` / `--panel` / `--accent` 这类旧变量。默认是浅色（白底 + 主题红），换主题只在 `:root` 覆盖变量：
 
@@ -316,7 +345,7 @@ function onPick(event: Event) {
 | `--mp-hover` / `--mp-accent-soft` / `--mp-accent-ring` / `--mp-accent-glow` | 悬浮底色 / 主题色浅底、光圈、投影 |
 | `--mp-scrim` / `--mp-shadow-sm` / `--mp-shadow` / `--mp-shadow-lg` | 底部渐隐遮罩 / 三档阴影 |
 
-进度线**紧贴卡片上沿**（顶部两角是直角，没有白边）。已播放段是实心主题红，未播放段是灰色轨道（`--mp-track`）。
+经典简约皮肤的进度线**紧贴卡片上沿**（顶部两角是直角，没有白边）。已播放段是实心主题红，未播放段是灰色轨道（`--mp-track`）。
 
 **接触时**（hover / 拖动 / 键盘聚焦）圆点上方会浮出一个**垂直于进度条的红色竖标**，竖标两侧是时间：左边红色数字 = 已播放时长、右边灰色数字 = 总时长（13px 粗体）。时间码统一由 [`renderer/src/lib/format.ts`](renderer/src/lib/format.ts) 的 `formatTimecode` 生成：`m:ss`，**不显示小时**（超过一小时累加分钟，避免标签宽度跳变），无效值给 `0:00`；搜索结果里的视频时长用同文件的 `formatDuration`：`mm:ss`、满一小时 `h:mm:ss`，分钟补零让同一列对齐，未知时长返回空串不渲染。竖标与圆点严格同心（实测中心 x 完全一致），整组跟着圆点移动；贴近两端时按实测宽度整体夹紧，既不会溢出，也不会两个标签互相压住。
 
@@ -346,7 +375,7 @@ function onPick(event: Event) {
 想让时间**常显**（不只在接触时）就把这段删掉或改成 `opacity: 1`：
 
 ```css
-/* AudioPlayer.vue 里 .mp-time-group 默认 opacity: 0 */
+/* DefaultPlayer.vue 里 .mp-time-group 默认 opacity: 0 */
 .mp-time-group { opacity: 1; }
 ```
 
@@ -522,7 +551,7 @@ dotnet run --project tools/cover-check -c Release
 
 ### 下载音频（播放条「更多 → 下载这首曲子」）
 
-播放条最右边的 `⋯`（[`PlayerMenuButton.vue`](renderer/src/components/PlayerMenuButton.vue)）展开一个小面板，放低频操作：
+播放条最右边的 `⋯`（[公共面板](renderer/src/components/FeaturePanel.vue)）展开一个小面板，放低频操作：
 
 - **下载这首曲子**：宿主重新解析一次音轨（和播放同一条链路），把**原始音频**存到设置里的下载目录，**不转码**。B站是 m4a（AAC），YouTube 一般是 webm（Opus）；文件名「歌手 - 标题.ext」，Windows 不允许的字符换成空格，重名自动加 `(2)`、`(3)`。
 - **打开下载文件夹**：用资源管理器打开；目录不存在会先建出来。
@@ -579,8 +608,8 @@ Cookie 是登录凭据，不要上传或提交到仓库；过期后需重新导�
 #### 设置面板（右上角齿轮）
 
 - 入口：首页、搜索页、播放器调试页的「设置」按钮（搜索页的在搜索栏所在 header 右侧，与搜索胶囊垂直居中）；`Esc` 或点遮罩关闭。
-- 目前三项：**数据目录**（当前目录 / 来源 / 打开目录 / 更改…，改了要重启生效）、**下载**（下载目录，改了立刻生效）和 **YouTube 登录（Cookie）**（不配置 / Cookie 文件 / 浏览器）。后续设置项按同样方式往面板里加。
-- 保存位置：数据目录下的 `settings.json`（默认 `D:\MusicPlayerData\settings.json`）。删掉它或把选项改回「不配置」就回到未配置状态。
+- **播放器皮肤**在本机自动保存，浏览器预览也可切换。**数据目录**需重启后生效，**下载目录**改完立即生效，**YouTube 登录**可选择不配置、Cookie 文件或浏览器。
+- 下载与登录设置保存在数据目录下的 `settings.json`（默认 `D:\MusicPlayerData\settings.json`）。
 - 宿主接口：`host.getSettings()` / `host.pickYouTubeCookiesFile()` / `host.checkCookiesFile(path)` / `host.saveSettings({ youtubeCookiesFile, youtubeCookiesBrowser, persistToUserEnvironment })` / `host.getDataDirectory()` / `host.chooseDataDirectory()`，都返回 JSON 字符串，前端只渲染，不自己判断优先级。
 
 **代理与「被 Google 拦」的排查顺序**（本机踩过的完整路径）：
@@ -726,7 +755,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - 歌单这边的增删改（详情页的「移除」「清空列表」、搜索结果的「加入列表」）只改歌单存档，也不会动正在播的队列。
 - 播放条上**不再写队列名 / 数量**：队列和来源都在右侧播放列表按钮的面板里（标题是 `播放队列（N 首）`，副标题「从「XX」载入 · 独立于歌单」），上面那一行只留操作和状态。
 - 播放条里的「上一首 / 下一首」是**播放按钮两侧的 SVG 图标**（竖条 + 三角，跟设计稿一致），不在上面那行控件里：`AudioPlayer` 的 `transport` 打开时渲染，文字只在 `title` / `aria-label` 里保留（悬停显示「上一首 / 下一首」），不可用时半透明。
-- 「播放模式」也是播放条里的图标按钮（[`QueueModeButton.vue`](renderer/src/components/QueueModeButton.vue)，在下一首右边、音量左边）：图标表示当前模式（顺序 = 列表+下箭头、列表循环 = 循环箭头、单曲循环 = 循环箭头+1、随机 = 交叉箭头），**点一下切到下一个**，切完在按钮下方浮出 1.2 秒的模式名，免得只看图标猜不出来；`title` / `aria-label` 也写着「播放模式：XX（点击切换）」。上面那行控件只剩「打开日志」（解析中时的「取消播放」、出错时的「重试」）和状态文案。
+- 「播放模式」也是播放条里的图标按钮（[模式定义和切换操作](renderer/src/features/queueFeatures.ts)）：图标表示当前模式（顺序 = 列表+下箭头、列表循环 = 循环箭头、单曲循环 = 循环箭头+1、随机 = 交叉箭头），**点一下切到下一个**，切完在按钮下方浮出 1.2 秒的模式名，免得只看图标猜不出来；`title` / `aria-label` 也写着「播放模式：XX（点击切换）」。上面那行控件只剩「打开日志」（解析中时的「取消播放」、出错时的「重试」）和状态文案。
 - **恢复队列后大播放键直接可用**：重启后队列还在、但音源没解析时，中间那个圆形播放键不再灰掉 —— 点一下就是「恢复并播放」（`AudioPlayer` 的 `canResume` → `emit('resume')` → `playlist.resume()`，解析音源再播）。上面那行原来那个多余的「播放」按钮已经删掉；解析中会换成「取消播放」。
 - 老版本升级：第一次启动还没有队列存档时，按**当前选中的歌单**复制一份当队列，看起来和原来一致。
 
@@ -744,6 +773,8 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 | 覆盖播放队列 | 队列变成这份歌单的副本，并从它记住的当前曲目（没有就从第一首）开始播；歌单本身不变，`♪` 移到它上面 |
 | 追加到播放队列 | 把这份歌单的歌曲接到**队列**末尾；队列里已有的同一首不会重复插入，而是**移到新加的位置**，正在播的歌不受影响 |
 | 导出这个列表 | **只导出这一份**，不用再弹勾选框：走 store 的 `exportToFile([id])` → 系统保存框；文件还是同一种整库 JSON（`playlists` 里只有它），导入时按列表合并。空列表也能导（保留名字）。 |
+
+菜单框宽度固定（232px），里面的歌单名按 `overflow-wrap: anywhere` 折行 —— 名字是用户填的、最长 40 字且可能一整串都没有空格（中文按字断行，一串数字 / 英文只能按任意字符断），不这么处理就会从框里顶出去（见 [`rules/pitfalls.md`](rules/pitfalls.md) 10.1）。侧边栏那一行、导出对话框里的名字仍然单行省略号，因为它们是定宽列表行、可以裁。
 
 追加规则（`playlist/library.ts` 的 `appendItems`）：先按原顺序保留队列里**不在**目标歌单的歌，再按目标歌单的顺序接在后面；重复条目的**作者 / 封面**沿用队列里已有的，只补全缺失字段；**标题允许被新值替换** —— 队列里那个可能是 `B站 视频 · BVxxx` 这类占位标题，解析出的真实标题应该能覆盖它。两个队列操作都只改队列，被引用的歌单不变；空歌单时两项是灰的。
 
@@ -767,7 +798,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - 来源标记（`playerListId`）：队列从哪份歌单载入的，只用于侧边栏 `♪`、播放条「来源」和详情页的「♪ 队列来源」徽标。
 - 删掉任意歌单都不会停播；删掉来源歌单只是摘掉标记。歌单里的「移除 / 清空」也不会影响正在播的队列。
 
-**播放条音量右边的播放列表按钮**（[`QueuePlaylistButton.vue`](renderer/src/components/QueuePlaylistButton.vue)，通过 `AudioPlayer` 的 `actions` 插槽挂在音量图标右侧）展开的就是这份**独立队列**：
+**播放条的播放列表按钮**（[队列面板](renderer/src/features/QueuePanel.vue)，由 `queue` 功能提供）展开的就是这份**独立队列**：
 
 ![播放条上的播放列表按钮](docs/player-queue-panel.png)
 

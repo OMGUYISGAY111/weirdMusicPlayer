@@ -7,6 +7,7 @@
 
 ### 契约与能力上报
 types.ts - 契约
+levels.ts - 默认音量与 0～1 比例限制，由控制器和界面共同使用
 supportedAudioTypes.ts   把运行时解码能力报给宿主
 
 ### 内部
@@ -25,7 +26,9 @@ hostMediaController.ts   把 host 的部分功能注入控制器
 ### 一条链路的全貌
 
 ```
-AudioPlayer.vue / QueuePlayer.vue          只认 PlaybackController
+内置皮肤 → skins/usePlayer.ts              读取快照，转发操作与事件
+        │
+AudioPlayer.vue / QueuePlayer.vue          持有或注入 PlaybackController
         │  load / play / pause / seek / setVolume
         ▼
 createHostMediaController()                 组合根（11 行，唯一碰 host 的地方）
@@ -124,6 +127,8 @@ const off = controller.on('timeupdate', () => {
 - `restore()` 失败时会先问 `sourceError` 要原因；媒体错误码 3 兜底成「音频无法解码」。
 
 ### 生命周期与所有权
+
+`AudioPlayer.vue` 每次挂载只创建一份 `usePlayer` 订阅。切换皮肤只替换子组件，音频元素、已有缓冲和恢复任务都由原控制器继续管理。皮肤只接收 `SkinPlayer`，不负责调用 `load()` 或 `dispose()`。
 
 `dispose()`：停两个定时器 → 取消恢复 → `pause()` → 清 `src` → revoke objectURL → 清监听 → `el.remove()`。`load()` 里也会 revoke 上一个 objectURL，换源不会泄漏。
 

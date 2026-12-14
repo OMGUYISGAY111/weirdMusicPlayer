@@ -35,6 +35,17 @@
   --mp-shadow: 0 10px 30px color-mix(in srgb, var(--mp-text) 10%, transparent);
   --mp-shadow-lg: 0 24px 60px color-mix(in srgb, var(--mp-text) 18%, transparent);
 
+  /* 随身听外壳、珠光按键、背光屏幕 */
+  --mp-aqua-deep: #053987;
+  --mp-aqua-blue: #1379dc;
+  --mp-aqua-cyan: #55ceff;
+  --mp-aqua-ice: #daf6ff;
+  --mp-aqua-glass: #ffffff;
+  --mp-aqua-metal: #91aed6;
+  --mp-aqua-lcd: #083c85;
+  --mp-aqua-light: #c3ffff;
+  --mp-aqua-led: #b9ff57;
+
   /* 布局：搜索页 / 歌单详情页左侧播放列表侧边栏的宽度（App.vue 用它让开位置） */
   --mp-sidebar-w: 232px;
   /* 顶部搜索栏收起时的高度（App.vue 的固定表头 + 内容区留白用）：
@@ -64,7 +75,9 @@ body {
   color: var(--mp-text);
   overflow: hidden;
   user-select: none;
-}button {
+}
+
+button {
   font: inherit;
   color: var(--mp-text);
   cursor: pointer;
@@ -141,3 +154,27 @@ code {
 }
 
 /* 应用外壳的布局（网格、内容区滚动、侧边栏列）在 App.vue 里，这里只管页面通用的配色和基础元素 */
+
+/* 播放器的音量、切歌图标按钮 */
+.mp-icon-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mp-text);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.mp-icon-btn:hover:not(:disabled) {
+  background: var(--mp-hover);
+}
+
+.mp-icon-btn:focus-visible {
+  outline: 2px solid var(--mp-accent);
+  outline-offset: 2px;
+}

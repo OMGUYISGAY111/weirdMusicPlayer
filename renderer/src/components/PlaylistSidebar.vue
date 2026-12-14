@@ -223,7 +223,7 @@ function onExported(message: string): void {
       <span class="side-menu-sep" aria-hidden="true" />
       <button type="button" role="menuitem" class="side-menu-item" :disabled="transferBusy" @click="pickMenu('export')">
         <strong>导出「{{ track(menuId).name }}」</strong>
-        <small>只导出「{{ track(menuId).name }}」这一份，导入时按列表合并</small>
+        <small>导入时按列表合并</small>
       </button>
     </div>
   </Teleport>
@@ -514,6 +514,10 @@ function onExported(message: string): void {
 .side-menu-item strong {
   font-size: 12.5px;
   font-weight: 600;
+  /* 歌单名是用户填的（最长 40 字），可能是一整串没有空格和中文的字符：
+     默认只在空格 / 中文处断行，这种「一个超长单词」会直接顶出固定 232px 的菜单框。
+     anywhere 让它按字符折行，min-content 也按一个字算（break-word 不参与 min-content 计算） */
+  overflow-wrap: anywhere;
 }
 
 .side-menu-item small {
@@ -521,6 +525,7 @@ function onExported(message: string): void {
   line-height: 1.35;
   color: var(--mp-dim);
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .side-menu-item:disabled {
