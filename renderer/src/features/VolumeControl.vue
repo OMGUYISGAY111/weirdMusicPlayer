@@ -4,7 +4,7 @@ import type { SkinPlayer } from '@/skins/usePlayer'
 import { useArtwork } from '@/skins/artwork'
 const art = useArtwork()
 
-const props = defineProps<{ player: SkinPlayer; inMenu: boolean }>()
+const props = defineProps<{ player: SkinPlayer; inMenu: boolean; part?: 'mute' | 'range' }>()
 const { effectiveVolume, muteLabel, silent } = toRefs(props.player)
 const { setVolume, toggleMute } = props.player
 const volumeExpanded = ref(false)
@@ -34,6 +34,7 @@ function onVolumeInput(event: Event): void {
     @mouseleave="volumeExpanded = false"
   >
     <button
+      v-if="part !== 'range'"
       class="mp-icon-btn"
       type="button"
       :aria-label="muteLabel"
@@ -71,6 +72,7 @@ function onVolumeInput(event: Event): void {
       </svg>
     </button>
     <input
+      v-if="part !== 'mute'"
       class="mp-volume-range"
       :class="{ 'is-open': volumeExpanded || inMenu }"
       type="range"

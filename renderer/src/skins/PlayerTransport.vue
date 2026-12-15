@@ -2,13 +2,13 @@
 import type { SkinPlayer } from './usePlayer'
 import { useArtwork } from './artwork'
 const art = useArtwork()
-defineProps<{ player: SkinPlayer }>()
+defineProps<{ player: SkinPlayer; part?: 'previous' | 'play' | 'next' }>()
 </script>
 
 <template>
   <div class="mp-controls">
     <button
-      v-if="player.transport"
+      v-if="player.transport && (!part || part === 'previous')"
       class="mp-icon-btn mp-skip"
       type="button"
       :disabled="!player.canPrevious"
@@ -23,6 +23,7 @@ defineProps<{ player: SkinPlayer }>()
       </svg>
     </button>
     <button
+      v-if="!part || part === 'play'"
       class="mp-play"
       type="button"
       :disabled="!player.canPlay"
@@ -43,7 +44,7 @@ defineProps<{ player: SkinPlayer }>()
       </svg>
     </button>
     <button
-      v-if="player.transport"
+      v-if="player.transport && (!part || part === 'next')"
       class="mp-icon-btn mp-skip"
       type="button"
       :disabled="!player.canNext"

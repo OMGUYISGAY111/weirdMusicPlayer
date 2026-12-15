@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import type { PLAYER_SKINS } from './registry'
 import type { SkinPlayer } from './usePlayer'
 import type { SkinAssets, SkinColors } from './external'
+import type { SkinLayout } from './layout'
 
 export type BuiltinSkinId = keyof typeof PLAYER_SKINS
 export type ExternalSkinId = `external:${string}`
@@ -18,16 +19,17 @@ export interface BuiltinSkin extends SkinMetadata {
   component: Component<{ player: SkinPlayer }>
 }
 
-/** 运行时来源只能指定已注册的模板，不能提供组件或模块路径。 */
+/** 外部来源只能提供已校验的布局数据或模板键。 */
 export interface ExternalSkinDefinition extends Omit<SkinMetadata, 'desktopWidth'> {
   id: ExternalSkinId
   base: BuiltinSkinId
   desktopWidth?: number
   assets?: SkinAssets
   colors?: SkinColors
+  layout?: SkinLayout
 }
 
-export interface ExternalSkin extends SkinMetadata, Pick<ExternalSkinDefinition, 'id' | 'assets' | 'colors'> {
+export interface ExternalSkin extends SkinMetadata, Pick<ExternalSkinDefinition, 'id' | 'assets' | 'colors' | 'layout'> {
   kind: 'external'
   base: BuiltinSkin
 }

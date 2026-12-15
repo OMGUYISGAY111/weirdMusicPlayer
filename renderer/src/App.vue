@@ -133,6 +133,19 @@ async function onSubmit(): Promise<void> {
   padding-bottom: 30px;
 }
 
+/* 高度由设计画布决定。给自由布局单独留一行，歌单内容可以完整滚出。 */
+.app-shell.has-shell:has(.queue-dock .layout-player) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.app-shell.has-shell:has(.layout-player) > .side { grid-row: 1 / -1; }
+.app-shell.has-shell .queue-dock:has(.layout-player) {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  left: auto;
+  --mp-layout-limit: max(100px, min(58dvh, calc(100dvh - 218px)));
+}
+
 .app-shell.is-compact {
   background: radial-gradient(ellipse at 50% 48%, var(--mp-bg), var(--mp-page) 68%);
 }

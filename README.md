@@ -223,16 +223,16 @@ const raw = await window.hostApi.getHostInfo()
 │ 歌单侧栏  ├─────────────────────────────┤
 │           │  RouterView（内容区，自己滚）│  ← 只有这里跟着路由换
 └───────────┴─────────────────────────────┘
-             QueuePlayer（底部播放条，fixed）
+             QueuePlayer（底部播放器）
 ```
 
-- 布局用 CSS Grid：`.app-shell.has-shell` 两列（`--mp-sidebar-w` + 剩余）、一行；`.shell-content` 是唯一的滚动容器。所以滚内容区时，侧边栏、搜索栏、播放条都不动。换页面时内容区会自己回到顶部（外壳不重建，滚动位置由 `App.vue` 清）。
+- `.app-shell.has-shell` 用 CSS Grid 分两列（`--mp-sidebar-w` + 剩余）。`.shell-content` 是唯一的滚动容器。滚动内容时，侧边栏、搜索栏和播放器保持原位。换页面时 `App.vue` 将内容区滚回顶部。
 - **顶部搜索栏是 `position: fixed` 的覆盖层**，不参与布局：内容区只留一条固定的 `--mp-header-h: 84px`（收起时的高度）顶部留白。搜索栏展开（模式圆点 / 说明 / 歌手专辑）时是往下长、盖住内容，**内容区位置一点不动**；内容滚动时会滑到它下面。
 - **只在它真的压住内容时才加阴影**：内容滚到栏下面（`.app-header.is-elevated`，`App.vue` 监听 `.shell-content` 的滚动）或搜索栏展开（`:has(.search-control.show-controls)`）时，栏底浮出一条**只有下边**的渐隐阴影带（`.app-header::after`，14px 高、从 10% 文字色渐变到透明、0.16s 过渡）；空页面上不画这条边，左右两侧也没有阴影。
 
   ![搜索栏展开时盖住内容、内容不动](docs/shell-search-overlay.png)
 - 顶部栏和播放条共用 `stores/search.ts` 的输入、模式和结果。顶部栏提交后进入搜索页，播放条提交后留在当前页面。
-- 底部播放条也是全局 `position: fixed`，有侧边栏时让开左边一列。
+- 内置模板的底部播放条使用 `position: fixed`，有侧边栏时让开左边一列。自由布局的播放器高度取决于画布比例，单独占右侧第二行，避免盖住歌单末尾。
 
 ## 播放器皮肤
 
@@ -242,11 +242,21 @@ const raw = await window.hostApi.getHostInfo()
 
 皮肤偏好由 [设置 store](renderer/src/stores/settings.ts) 保存到当前站点的 localStorage（`music-player.skin.v1`）。开发版与正式版分别保存。旧的内置皮肤键直接可用，存储不可用时仍可在当前会话切换。
 
+### 用 skin.ini 自由摆放控件
+
+在 Windows 客户端进入 **设置 → 播放器皮肤 → 打开皮肤目录**，复制 [示例目录](examples/skins/) 下的一个或多个文件夹进去，点击 **刷新皮肤**，再选中皮肤。文件应位于 `Skins/橘色磁带/skin.ini` 这一层。
+
+| 示例 | 可以试着改什么 |
+| --- | --- |
+| [薄荷横条](examples/skins/薄荷横条/skin.ini) | 无需图片。调整两个圆角面板的间距，单独摆放静音键和音量条。 |
+| [橘色磁带](examples/skins/橘色磁带/skin.ini) | 修改磁带标签，移动两个卷轴之间的计时和进度条。 |
+| [夜航唱片](examples/skins/夜航唱片/skin.ini) | 在竖版画布上叠放唱片和圆形封面。 |
+
+![橘色磁带播放预览](docs/layout-tape.png)
+
+复制一份示例，改掉 `Id` 和 `Name`，调节 `[Play]` 的 `X`、`Y`，保存后刷新即可看到效果。参见 [自由布局制作指南](docs/skin-layout.md)，包含最小配置、控件表和三款实机预览。
+
 ### 用一张 PNG 制作皮肤
-
-可以直接试用 [晚霞示例](examples/skins/晚霞/)。将整个 `晚霞` 文件夹复制到 **设置 → 播放器皮肤 → 打开皮肤目录**，刷新后选择「晚霞」。示例使用雪山全景、渐变播放键、切歌键和进度条。要制作自己的版本，复制文件夹，改掉 `skin.ini` 中的 `Id` 和 `Name`，再替换任意一张图片。
-
-![晚霞皮肤播放预览](examples/skins/晚霞/preview.png)
 
 1. 启动 Windows 客户端（开发时可用 `pnpm dev`），进入 **设置 → 播放器皮肤 → 打开皮肤目录**。目录在当前用户数据目录下的 `Skins`。纯浏览器预览只显示内置皮肤。
 2. 新建子文件夹，如 `晚霞`，放一张真正的 PNG，命名为 `background.png`。可以只放按钮图，其他部分自动沿用模板。
@@ -257,9 +267,9 @@ const raw = await window.hostApi.getHostInfo()
 | 两款内置模板共用 | `background.png`、`play.png`、`pause.png`、`previous.png`、`next.png`、`search.png`、`queue.png`、`more.png`、`cover-mask.png` |
 | 经典简约额外支持 | `volume.png`、`mute.png`、`progress-track.png`、`progress-fill.png`、`progress-thumb.png` |
 
-背景居中铺满。经典简约默认在照片两端叠加较多底色，方便阅读曲目信息和识别按钮。按钮图建议用透明底正方形，封面遮罩按透明度裁切。随身听保留自己的音量表和进度滑杆。可替换素材和调整配色，布局和点击范围由模板决定。
+背景居中铺满。经典简约默认在照片两端叠加较多底色，方便阅读曲目信息和识别按钮。按钮图建议用透明底正方形，封面遮罩按透明度裁切。随身听保留自己的音量表和进度滑杆。省略 `[Window]` 时，布局和点击范围由模板决定。
 
-可选的 [skin.ini 示例](examples/skins/晚霞/skin.ini) 放在图片旁，使用 UTF-8。省略时名称和标识取文件夹名，模板为经典简约。指定稳定的 `Id` 后可以重命名文件夹。两个文件夹使用同一 ID 时按文件夹名排序保留第一项，设置页提示冲突。将 `Base` 改成 `aqua` 可使用蓝色随身听。
+可选的 `skin.ini` 放在图片旁，使用 UTF-8。省略时名称和标识取文件夹名，模板为经典简约。指定稳定的 `Id` 后可以重命名文件夹。两个文件夹使用同一 ID 时按文件夹名排序保留第一项，设置页提示冲突。将 `Base` 改成 `aqua` 可使用蓝色随身听。
 
 ```ini
 [Skin]
@@ -294,7 +304,8 @@ OverlayOpacity = 30
 - [注册表](renderer/src/skins/registry.ts) 声明内置皮肤。[皮肤类型](renderer/src/skins/types.ts) 从表的键派生 `BuiltinSkinId`，运行时皮肤使用 `external:<标识>`，两者合为 `SkinId`。外部标识非空，不能含空白或额外的冒号。
 - [目录](renderer/src/skins/catalog.ts) 的 `skins` 供设置列出选项，`getSkin` 和 `hasSkin` 只查当前目录，`resolveSkin` 在缺失时返回默认皮肤。设置的 `selectedSkinId` 保留用户选择，`activeSkin` 随目录派生。设置高亮、播放视图和桌面宽度跟随生效皮肤。临时回退不写存档，皮肤重新出现后自动恢复。
 - `refresh(load)` 接收异步函数，返回完整的外部定义列表。目录按最后发起的请求整批更新，首次成功后 `ready` 为真。读取失败、重复 ID 或无效定义会拒绝该批并保留原目录。空列表只移除外部条目。
-- [外部定义](renderer/src/skins/external.ts) 解析名称、模板和素材，把原始标识编码后加上 `external:` 前缀。外部皮肤沿用模板的桌面宽度。[SkinView](renderer/src/skins/SkinView.vue) 只为当前视图解码图片，保留原有控件和插槽。外部文件不能指定组件或脚本。[目录回归测试](renderer/tests/skinCatalog.test.mjs) 覆盖解析、延迟加载、移除恢复、刷新顺序和模板渲染。
+- [外部定义](renderer/src/skins/external.ts) 解析名称、模板和素材，把原始标识编码后加上 `external:` 前缀。[布局解析](renderer/src/skins/layout.ts) 校验画布和控件。桌面首选宽度取画布宽度，未提供布局时沿用模板。
+- [SkinView](renderer/src/skins/SkinView.vue) 只为当前视图解码图片。有效的自由布局交给 [LayoutPlayer](renderer/src/skins/LayoutPlayer.vue)，它复用播放键、音量和公共功能入口。[useProgress](renderer/src/skins/useProgress.ts) 共享时间、进度和缓冲区计算。外部文件不能指定组件或脚本。[目录回归测试](renderer/tests/skinCatalog.test.mjs) 覆盖解析、刷新、模板回退和示例渲染。
 
 ### 增加内置皮肤
 

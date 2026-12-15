@@ -4,6 +4,7 @@ import { artworkKey } from './artwork'
 import type { SkinAssets } from './external'
 import type { Skin } from './types'
 import type { SkinPlayer } from './usePlayer'
+import LayoutPlayer from './LayoutPlayer.vue'
 
 const props = defineProps<{ skin: Skin; player: SkinPlayer }>()
 // 保持单根透传，桌面模式直接测量皮肤表面。
@@ -11,7 +12,7 @@ const view = computed(() => {
   const skin = props.skin
   switch (skin.kind) {
     case 'builtin': return skin.component
-    case 'external': return skin.base.component
+    case 'external': return skin.layout ? LayoutPlayer : skin.base.component
   }
   const exhaustive: never = skin
   return exhaustive
@@ -54,6 +55,7 @@ const skinStyle = computed(() => {
 
 <template>
   <component :is="view" :key="skin.id" :player="player"
+    v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout } : {}"
     :style="skinStyle" :data-skin-accent="colors?.Accent" :data-skin-assets="Object.keys(artwork).join(' ') || undefined">
     <template v-if="$slots.mode" #mode><slot name="mode" /></template>
     <template v-if="$slots.actions" #actions><slot name="actions" /></template>
@@ -61,7 +63,8 @@ const skinStyle = computed(() => {
 </template>
 
 <style>
-.mp-player[data-desktop-surface][data-skin-assets~="background"], .aqua[data-skin-assets~="background"] .shell {
+.mp-player[data-desktop-surface][data-skin-assets~="background"], .aqua[data-skin-assets~="background"] .shell,
+.layout-player[data-skin-assets~="background"] .layout-canvas[data-desktop-surface] {
   --mp-overlay-color: var(--mp-skin-tint, var(--mp-bg));
   background-image: var(--mp-art-overlay, linear-gradient(color-mix(in srgb, var(--mp-overlay-color) var(--mp-skin-opacity, 36%), transparent) 0 100%)), var(--mp-art-background);
   background-size: cover;
@@ -81,9 +84,9 @@ const skinStyle = computed(() => {
   mask: var(--mp-art-cover-mask) center / 100% 100% no-repeat;
   border-radius: 0;
 }
-.mp-player[data-skin-assets~="progress-track"] .mp-progress-track { background: var(--mp-art-progress-track) center / 100% 100%; }
-.mp-player[data-skin-assets~="progress-fill"] .mp-progress-fill { background: var(--mp-art-progress-fill) center / 100% 100%; }
-.mp-player[data-skin-assets~="progress-thumb"] .mp-progress-thumb {
+:is(.mp-player, .layout-player)[data-skin-assets~="progress-track"] .mp-progress-track { background: var(--mp-art-progress-track) center / 100% 100%; }
+:is(.mp-player, .layout-player)[data-skin-assets~="progress-fill"] .mp-progress-fill { background: var(--mp-art-progress-fill) center / 100% 100%; }
+:is(.mp-player, .layout-player)[data-skin-assets~="progress-thumb"] .mp-progress-thumb {
   background: var(--mp-art-progress-thumb) center / contain no-repeat;
   border: 0;
   border-radius: 0;

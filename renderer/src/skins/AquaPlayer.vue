@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatTimecode } from '@/lib/format'
+import { useProgress } from './useProgress'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import PlayerTransport from './PlayerTransport.vue'
@@ -8,11 +8,7 @@ import type { SkinPlayer } from './usePlayer'
 
 const { player } = defineProps<{ player: SkinPlayer }>()
 const level = computed(() => Math.round(player.effectiveVolume * 100))
-const time = computed(() => formatTimecode(player.currentTime) + ' / ' + formatTimecode(player.duration))
-
-function seek(event: Event): void {
-  player.seekTo((event.target as HTMLInputElement).valueAsNumber)
-}
+const { time, seek } = useProgress(player)
 </script>
 
 <template>

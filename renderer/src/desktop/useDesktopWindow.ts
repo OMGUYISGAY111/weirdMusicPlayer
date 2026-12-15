@@ -70,10 +70,14 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       }
       if (!screenScale) return
       const maxWidth = Math.floor(screen.availWidth * screenScale / scale)
-      const width = Math.min(settings.activeSkin.desktopWidth, maxWidth)
+      const activeSkin = settings.activeSkin
+      // 窄画布两侧给设置和歌单预留透明空间，原生裁切仍按实际可见表面。
+      const minWidth = activeSkin.kind === 'external' && activeSkin.layout ? 600 : 0
+      const width = Math.min(Math.max(activeSkin.desktopWidth, minWidth), maxWidth)
       const dialog = document.querySelector('[data-desktop-dialog]')
       const maxHeight = Math.floor(screen.availHeight * screenScale / scale)
       root.style.setProperty('--desktop-width', width + 'px')
+      root.style.setProperty('--desktop-max-height', maxHeight + 'px')
       const bar = root.querySelector('.desktop-bar')
       const skin = root.querySelector('.player-frame > :first-child')
       if (!bar || !skin) return
@@ -116,6 +120,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       changes.disconnect()
       observer.disconnect()
       root.style.removeProperty('--desktop-width')
+      root.style.removeProperty('--desktop-max-height')
       root.style.removeProperty('--desktop-height')
       root.style.removeProperty('--desktop-panel-height')
       void send('')

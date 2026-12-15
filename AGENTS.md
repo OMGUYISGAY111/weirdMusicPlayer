@@ -60,6 +60,8 @@
 | 32 | 外部皮肤文件与图片协议 | `host/SkinLibrary.cs` → `Scan` 和 `Create` 共用当前数据目录的图片快照 | 1 处扫描 | ✅ 已收编 |
 | 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 和 `parseSkinFolders` 定义可用素材并解析配置，`SkinView.vue` 解码后通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
 | 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
+| 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
+| 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转 | 1 处计算 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -122,6 +124,8 @@ Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class SkinLibrar
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const ASSET_KEYS','function parseSkinFolders','function useArtwork','host\.listSkins\(','image\.decode\('
 # 34 外部皮肤配色
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COLOR_KEYS','type SkinColors','const skinStyle','OverlayOpacity'
+# 35、36 外部布局、进度与缓冲
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function readSections\(','function parseLayout\(','const DECORATIONS =','function useProgress\(','const bufferedSegments =','function seek\(event'
 ```
 
 ### 重构的完成定义

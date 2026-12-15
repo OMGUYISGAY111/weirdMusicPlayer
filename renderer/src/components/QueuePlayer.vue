@@ -64,6 +64,7 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 .queue-controls button { padding: 4px 9px; font-size: 12px; }
 .queue-controls span { color: var(--mp-dim); overflow-wrap: anywhere; }
 .queue-dock.compact {
+  --mp-layout-limit: calc(100dvh - 90px);
   position: static;
   display: grid;
   place-items: center;
@@ -87,7 +88,13 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 }
 .compact :deep(.large-panel) { max-height: min(540px, 72dvh); }
 .compact :deep(.player-frame > :first-child) { flex: none; }
+.compact:not(.desktop):has(.feature-panel) { --mp-layout-limit: 40dvh; }
+.queue-dock:has(.layout-player) :deep(.feature-panel) { align-self: center; }
+.queue-dock:not(.compact):has(.layout-player) :deep(.feature-panel) {
+  max-height: min(54dvh, calc(100dvh - 100% - var(--panel-gap, 6px) - 42px));
+}
 .queue-dock.desktop {
+  --mp-layout-limit: max(120px, calc(var(--desktop-max-height) - 246px));
   position: absolute;
   inset: 0 auto auto 0;
   width: var(--desktop-width);

@@ -5,10 +5,12 @@ import { clamp01 } from '@/playback/levels'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import PlayerTransport from './PlayerTransport.vue'
+import { useProgress } from './useProgress'
 import type { SkinPlayer } from './usePlayer'
 
 const props = defineProps<{ player: SkinPlayer }>()
-const { playing, duration, hasDuration, buffered, cover, displayTitle, displayArtist,
+const { ratio, bufferedSegments } = useProgress(props.player)
+const { playing, duration, hasDuration, cover, displayTitle, displayArtist,
   loading, errorMessage } = toRefs(props.player)
 const { seekTo } = props.player
 const progressEl = ref<HTMLElement | null>(null)
@@ -25,33 +27,11 @@ const coverFailed = ref(false)
 watch(cover, () => { coverFailed.value = false })
 
 /** 拖动中显示手指位置，松手后跟随播放进度 */
-const playedRatio = computed(() => {
-  if (dragging.value) return dragRatio.value
-  if (!hasDuration.value) return 0
-  return clamp01(currentTime.value / duration.value)
-})
+const playedRatio = computed(() => dragging.value ? dragRatio.value : ratio.value)
 
 const fillStyle = computed(() => ({ width: `${(playedRatio.value * 100).toFixed(3)}%` }))
 // 圆点圆心就是播放比例位置（和填充线末端对齐）
 const thumbStyle = computed(() => ({ left: `${(playedRatio.value * 100).toFixed(3)}%` }))
-
-/**
- * 已缓冲区间（只画不参与交互）。控制器没声明 buffered 能力（如 iframe 实现）或
- * 时长未知时返回空数组，UI 自然退化为「只有一条进度线」。
- */
-const bufferedSegments = computed(() => {
-  if (!hasDuration.value) return []
-  return buffered.value
-    .filter(([, end]) => end > 0)
-    .map(([start, end]) => {
-      const from = clamp01(start / duration.value)
-      const to = clamp01(end / duration.value)
-      return {
-        left: `${(from * 100).toFixed(3)}%`,
-        width: `${(Math.max(to - from, 0) * 100).toFixed(3)}%`,
-      }
-    })
-})
 
 // 圆点两侧的时间标签做成一组跟着圆点走：红＝已播放（数字），灰＝总时长（数字）。
 // 半宽用 ResizeObserver 实测，两端按真实宽度夹紧，贴边时不会多缩也不会溢出。

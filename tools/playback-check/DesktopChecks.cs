@@ -192,6 +192,55 @@ internal static class DesktopChecks
             getComputedStyle(document.querySelector('.meter i')).backgroundColor === 'rgb(255, 102, 136)' &&
             getComputedStyle(document.querySelector('.aqua .shell')).getPropertyValue('--mp-skin-opacity') === '0%'
             """), "随身听模板支持配色和透明遮罩");
+        // 在同一皮肤 ID 上切到独立表面布局。检查原生 Region，不只看 DOM。
+        const string splitLayout = """
+            [Window]
+            Width=430
+            Height=100
+            [Surface.left]
+            Width=280
+            Height=100
+            Background=#fffdee
+            Radius=14
+            [Surface.right]
+            X=310
+            Width=120
+            Height=100
+            Background=#eefffa
+            Radius=14
+            [Play]
+            X=24
+            Y=26
+            [More]
+            X=360
+            Y=32
+            """;
+        File.WriteAllText(ini, splitLayout);
+        await Click(".refresh-skins");
+        await Wait("document.querySelectorAll('.layout-player [data-desktop-surface]').length === 2");
+        await Click(".settings-close");
+        await Menu("desktop");
+        await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+        await Visible(".mp-play");
+        await Visible(".more-btn");
+        var gapPoint = (await browser.EvaluateScriptAsync("""
+            (() => {
+              const [a,b] = [...document.querySelectorAll('.layout-player [data-desktop-surface]')].map(el => el.getBoundingClientRect())
+              return [Math.round((a.right+b.left)*devicePixelRatio/2),Math.round((a.top+a.bottom)*devicePixelRatio/2)].join(',')
+            })()
+            """)).Result.ToString()!.Split(',');
+        Check(!form.Region!.IsVisible(int.Parse(gapPoint[0]), int.Parse(gapPoint[1])), "独立表面间的空隙不拦截鼠标");
+        await Menu("settings");
+        await Visible(".settings-close");
+        File.WriteAllText(ini, "[Window]\nWidth=350\nHeight=460\n[Play]\nX=151\nY=367");
+        await Click(".refresh-skins");
+        await Wait("!!document.querySelector('.layout-player .layout-canvas[data-desktop-surface]')");
+        await Click(".settings-close");
+        await Visible(".mp-play");
+        await Visible(".fallback .more-btn");
+        await Click(".desktop-bar [aria-label=退出桌面模式]");
+        await Wait("!!document.querySelector('.queue-controls')", () => !form.Desktop.Active);
+        await Menu("settings");
         File.Move(ini, ini + ".bak");
         await Click(".refresh-skins");
         await Wait("!!document.querySelector('.mp-player[data-skin-assets]:not([data-skin-accent])')");

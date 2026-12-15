@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
                   {{ catalog.scanning ? '扫描中…' : '刷新皮肤' }}
                 </button>
               </div>
-              <p class="settings-hint">每款皮肤建一个子文件夹，放入 background.png 或 play.png 后刷新。</p>
+              <p class="settings-hint">每款皮肤建一个子文件夹，放入 PNG 或 skin.ini 后刷新。在 [Window] 里设置画布宽高可自定义布局。</p>
               <p v-if="folderError" class="settings-banner warn" role="alert">无法打开皮肤目录。</p>
               <p v-if="settings.selectedSkinId !== settings.activeSkin.id && !catalog.scanning" class="settings-banner warn">
                 已选皮肤暂不可用，正在使用默认皮肤。恢复文件后刷新即可。

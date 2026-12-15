@@ -36,15 +36,15 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
     const definitions = await load()
     if (request !== revision) return
     const next = new Map<SkinId, Skin>(builtins)
-    for (const { id, label, desktopWidth: width, base, assets, colors } of definitions) {
+    for (const { id, label, desktopWidth: width, base, assets, colors, layout } of definitions) {
       const template = builtins.get(base)
-      const desktopWidth = width ?? template?.desktopWidth ?? 0
+      const desktopWidth = layout?.width ?? width ?? template?.desktopWidth ?? 0
       if (!isExternalSkinId(id) || !template || typeof label !== 'string' || !label.trim()
         || !Number.isFinite(desktopWidth) || desktopWidth <= 0) {
         throw new Error(`无效的皮肤定义：${id}`)
       }
       if (next.has(id)) throw new Error(`重复的皮肤标识：${id}`)
-      next.set(id, { kind: 'external', id, label, desktopWidth, base: template, assets, colors })
+      next.set(id, { kind: 'external', id, label, desktopWidth, base: template, assets, colors, layout })
     }
     index.value = next
   }

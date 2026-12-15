@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { createPinia } from 'pinia'
 import { createServer } from 'vite'
-import { h, isProxy } from 'vue'
+import { h, isProxy, reactive } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 // 让 Vite 加载实际注册表及 Vue 组件，测试与客户端共用同一组内置皮肤。
@@ -23,6 +24,79 @@ const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 const key = 'music-player.skin.v1'
 const vinyl = { id: 'external:vinyl', label: '黑胶', desktopWidth: 560, base: 'aqua' }
 const url = 'skin://images/' + 'a'.repeat(64)
+
+function readLayout(ini) {
+  return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
+}
+
+test('自由画布共享配色和素材，隐藏项不占位，刷新可回到原模板宽度', async () => {
+  const { catalog } = setup()
+  const ini = '[Skin]\nBase=aqua\n[Colors]\nTitle=#abcDEF\n'
+  const { definitions, issues } = readLayout(ini + `[WINDOW]
+Width=400
+Height=200
+[Play]
+X=12
+Y=30
+Rotation=-12
+Opacity=.8
+[Search]
+Visible=false
+[Image.badge]
+Source=art-1.png
+ZIndex=7`)
+  assert.deepEqual(issues, [])
+  await catalog.refresh(async () => definitions)
+  const skin = catalog.getSkin(definitions[0].id)
+  assert.equal(skin.desktopWidth, 400)
+  assert.equal(skin.layout.height, 200)
+  assert.deepEqual(skin.layout.items.map(item => item.kind), ['play', 'image'])
+  assert.equal(skin.layout.items[0].opacity, 0.8)
+  assert.equal(skin.layout.items[0].rotation, -12)
+  assert.equal(skin.layout.items[1].source, 'art-1')
+  assert.equal(skin.colors.Title, '#abcDEF')
+  await catalog.refresh(async () => readLayout(ini).definitions)
+  assert.equal(catalog.getSkin(skin.id).desktopWidth, catalog.getSkin('aqua').desktopWidth)
+  assert.equal(catalog.getSkin(skin.id).layout, undefined)
+})
+
+test('错误画布仅回退当前皮肤，配置不能注入 CSS 或图片路径', () => {
+  const base = '[Window]\nWidth=300\nHeight=100\n'
+  for (const entry of [
+    'Width=0', 'Height=Infinity', 'Radius=-1', 'Background=url(a)',
+    '[Play]\nVisible=0', '[Play]\nX=290', '[Play]\nOpacity=1.1', '[Play]\nColor=#abcdef;opacity:0',
+    '[Image.photo]\nSource=../bad.png', '[Image]\nSource=https://example.org',
+    '[Surface.one]\nX=120\nWidth=120\nHeight=100', '[Script]\nText=foo',
+  ]) {
+    const result = readLayout(base + entry + '\n[Play]\nY=5')
+    assert.equal(result.definitions[0].layout, undefined, entry)
+    assert.match(result.issues[0], /已使用基础模板/)
+  }
+  assert.match(readLayout(base).issues[0], /Play/)
+})
+
+test('三款示例共用同一个渲染器，保留真实播放、时间与裁切表面', async () => {
+  for (const [name, count] of [['薄荷横条', 2], ['橘色磁带', 1], ['夜航唱片', 1]]) {
+    const ini = readFileSync(new URL(`../../examples/skins/${name}/skin.ini`, import.meta.url), 'utf8')
+    const { definitions, issues } = readLayout(ini)
+    assert.deepEqual(issues, [])
+    const { catalog } = setup()
+    await catalog.refresh(async () => definitions)
+    const player = reactive({ displayTitle: '测试歌曲', displayArtist: '歌手', currentTime: 10, duration: 50,
+      hasDuration: true, buffered: [[-1, 5]], transport: true, canPlay: true, effectiveVolume: 0.5,
+      silent: false, muteLabel: '静音' })
+    const html = await renderToString(h({
+      setup() {
+        provideFeatures(player, () => ({}))
+        return () => h(SkinView, { skin: catalog.getSkin(definitions[0].id), player })
+      },
+    }))
+    assert.equal(html.match(/data-desktop-surface/g)?.length, count)
+    for (const value of ['layout-player', '测试歌曲', '歌手', '0:10', 'mp-progress-buffered', 'mp-play', '上一首', '下一首']) {
+      assert.ok(html.includes(value), name + ' 缺少 ' + value)
+    }
+  }
+})
 
 test('无配置的中文目录沿用默认宽度，只接受已知素材和宿主内容地址', async () => {
   const folder = { name: '我的 播放器', ini: '', assets: {
