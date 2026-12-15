@@ -2,7 +2,7 @@
 import { host } from '@/bridge/host'
 import { useSettingsStore } from '@/stores/settings'
 
-defineProps<{ status: string }>()
+defineProps<{ status: string; failed: boolean }>()
 const settings = useSettingsStore()
 </script>
 
@@ -12,7 +12,7 @@ const settings = useSettingsStore()
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M5 3h.1M10 3h.1M5 8h.1M10 8h.1M5 13h.1M10 13h.1" stroke-width="2.6" />
       </svg>
-      <span>{{ status }}</span>
+      <span :class="{ failed }" :title="failed ? status : undefined" :role="failed ? 'alert' : undefined">{{ status }}</span>
     </div>
     <button type="button" class="mp-icon-btn pin" :aria-pressed="settings.pinned"
       aria-label="窗口置顶" :title="settings.pinned ? '取消置顶' : '窗口置顶'" @click="settings.pinned = !settings.pinned">
@@ -45,6 +45,7 @@ const settings = useSettingsStore()
 }
 .grip { display: flex; align-items: center; gap: 6px; width: 142px; min-width: 0; height: 28px; cursor: move; }
 .grip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grip .failed { color: var(--mp-danger); }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 button { width: 28px; height: 28px; flex: none; }
 .pin[aria-pressed=true] { background: var(--mp-accent-soft); color: var(--mp-accent); }

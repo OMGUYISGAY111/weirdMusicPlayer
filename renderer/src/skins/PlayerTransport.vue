@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { SkinPlayer } from './usePlayer'
+import { useArtwork } from './artwork'
+const art = useArtwork()
 defineProps<{ player: SkinPlayer }>()
 </script>
 
@@ -14,7 +16,8 @@ defineProps<{ player: SkinPlayer }>()
       title="上一首"
       @click="player.previous()"
     >
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <img v-if="art.previous" :src="art.previous" alt="" />
+      <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <rect x="4.7" y="5" width="2.8" height="14" rx="1.4" />
         <path d="M19.4 5.8v12.4L9.5 12l9.9-6.2Z" />
       </svg>
@@ -27,7 +30,8 @@ defineProps<{ player: SkinPlayer }>()
       :title="player.canPause ? '暂停' : '播放'"
       @click="player.onPlayButton"
     >
-      <svg v-if="player.canPause" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <img v-if="player.canPause ? art.pause : art.play" :src="player.canPause ? art.pause : art.play" alt="" />
+      <svg v-else-if="player.canPause" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <rect x="6.6" y="5" width="4" height="14" rx="1.6" fill="currentColor" />
         <rect x="13.4" y="5" width="4" height="14" rx="1.6" fill="currentColor" />
       </svg>
@@ -47,7 +51,8 @@ defineProps<{ player: SkinPlayer }>()
       title="下一首"
       @click="player.next()"
     >
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <img v-if="art.next" :src="art.next" alt="" />
+      <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <rect x="16.5" y="5" width="2.8" height="14" rx="1.4" />
         <path d="M4.6 5.8v12.4L14.5 12 4.6 5.8Z" />
       </svg>
@@ -82,7 +87,7 @@ defineProps<{ player: SkinPlayer }>()
   border: none;
   border-radius: 50%;
   background: var(--mp-accent);
-  color: var(--mp-on-accent);
+  color: var(--mp-skin-icon, var(--mp-on-accent));
   cursor: pointer;
   box-shadow: 0 8px 20px var(--mp-accent-glow);
   transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;

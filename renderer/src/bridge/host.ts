@@ -48,6 +48,8 @@ export interface CefHostApi {
   openDevTools(): Promise<void>
   setZoomLevel(level: number): Promise<void>
   openUserDataFolder(): Promise<void>
+  listSkins(assetKeys: string): Promise<string>
+  openSkinFolder(): Promise<void>
   openLogFolder(): Promise<void>
   recordPlaybackLog(json: string): Promise<void>
   /**
@@ -402,6 +404,20 @@ async function invoke<T>(call: (api: CefHostApi) => Promise<T>, fallback: T): Pr
 }
 
 export const host = {
+  get skinsAvailable(): boolean {
+    return hostBridge.ready && typeof window.hostApi?.listSkins === 'function'
+  },
+  async listSkins(assetKeys: readonly string[]): Promise<{
+    folders: { name: string; ini: string; assets: Record<string, string> }[]
+    warnings: string[]
+  }> {
+    const raw = await invoke(api => api.listSkins(assetKeys.join(',')), '')
+    if (!raw) throw new Error('无法读取皮肤目录，请确认目录可用后重试。')
+    return JSON.parse(raw)
+  },
+  openSkinFolder(): Promise<boolean> {
+    return invoke(async api => { await api.openSkinFolder(); return true }, false)
+  },
   get desktopAvailable(): boolean {
     return hostBridge.ready && typeof window.hostApi?.setDesktopLayout === 'function'
       && typeof window.hostApi.dragDesktopWindow === 'function'

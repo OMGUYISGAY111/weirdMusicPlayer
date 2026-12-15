@@ -30,13 +30,14 @@ app端/
 │     ├─ features/                # 播放器功能注册、布局、音量控件和队列面板
 │     ├─ components/FeatureSlot.vue  # 皮肤内的功能位置和默认控件
 │     ├─ components/FeaturePanel.vue # 更多操作与子面板
-│     ├─ skins/                   # 皮肤注册和共用播放器状态
+│     ├─ skins/                   # 内置注册表、运行时目录、视图和共用播放器状态
 │     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
 │     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
 │     ├─ views/SearchView.vue  # 搜索页内容（搜索栏在外壳里，这里只有结果和提示）
 │     └─ views/PlaylistView.vue # ★ 歌单详情页（/playlist/:id）
 ├─ host/                       # 宿主：C# / WinForms / CefSharp
-│  ├─ Program.cs               # CEF 初始化、自定义 app:// / stream:// / cover:// 协议注册
+│  ├─ Program.cs               # CEF 初始化和自定义协议注册
+│  ├─ SkinLibrary.cs           # 本机皮肤目录和 skin:// 图片快照
 │  ├─ MainForm.cs              # 主窗口 + 注册 hostApi
 │  ├─ HostApi.cs               # ★ 暴露给 JS 的 C# 方法
 │  ├─ MediaSourceRegistry.cs   # 媒体站点接口、内置站点与音轨恢复
@@ -239,12 +240,66 @@ const raw = await window.hostApi.getHostInfo()
 
 ![蓝色随身听播放条](docs/player-aqua.png)
 
-皮肤偏好由 [设置 store](renderer/src/stores/settings.ts) 保存到当前站点的 localStorage（`music-player.skin.v1`）。开发版与正式版分别保存。未知键回到默认皮肤，存储不可用时仍可在当前会话切换。
+皮肤偏好由 [设置 store](renderer/src/stores/settings.ts) 保存到当前站点的 localStorage（`music-player.skin.v1`）。开发版与正式版分别保存。旧的内置皮肤键直接可用，存储不可用时仍可在当前会话切换。
+
+### 用一张 PNG 制作皮肤
+
+可以直接试用 [晚霞示例](examples/skins/晚霞/)。将整个 `晚霞` 文件夹复制到 **设置 → 播放器皮肤 → 打开皮肤目录**，刷新后选择「晚霞」。示例使用雪山全景、渐变播放键、切歌键和进度条。要制作自己的版本，复制文件夹，改掉 `skin.ini` 中的 `Id` 和 `Name`，再替换任意一张图片。
+
+![晚霞皮肤播放预览](examples/skins/晚霞/preview.png)
+
+1. 启动 Windows 客户端（开发时可用 `pnpm dev`），进入 **设置 → 播放器皮肤 → 打开皮肤目录**。目录在当前用户数据目录下的 `Skins`。纯浏览器预览只显示内置皮肤。
+2. 新建子文件夹，如 `晚霞`，放一张真正的 PNG，命名为 `background.png`。可以只放按钮图，其他部分自动沿用模板。
+3. 点击 **刷新皮肤**，选择「晚霞」。以后直接覆盖同名图片并刷新即可。启动时也会扫描。移除文件夹后刷新会暂时使用默认皮肤，放回再刷新即可恢复。
+
+| 模板 | 支持的文件名 |
+| --- | --- |
+| 两款内置模板共用 | `background.png`、`play.png`、`pause.png`、`previous.png`、`next.png`、`search.png`、`queue.png`、`more.png`、`cover-mask.png` |
+| 经典简约额外支持 | `volume.png`、`mute.png`、`progress-track.png`、`progress-fill.png`、`progress-thumb.png` |
+
+背景居中铺满。经典简约默认在照片两端叠加较多底色，方便阅读曲目信息和识别按钮。按钮图建议用透明底正方形，封面遮罩按透明度裁切。随身听保留自己的音量表和进度滑杆。可替换素材和调整配色，布局和点击范围由模板决定。
+
+可选的 [skin.ini 示例](examples/skins/晚霞/skin.ini) 放在图片旁，使用 UTF-8。省略时名称和标识取文件夹名，模板为经典简约。指定稳定的 `Id` 后可以重命名文件夹。两个文件夹使用同一 ID 时按文件夹名排序保留第一项，设置页提示冲突。将 `Base` 改成 `aqua` 可使用蓝色随身听。
+
+```ini
+[Skin]
+Id = sunset
+Name = 晚霞
+Base = default
+```
+
+只扫描直接子目录，忽略链接和未支持的素材。单个 INI 上限 16 KiB，PNG 每张最多 8 MiB、每边最多 4096 像素，单次扫描的图片快照预算为 64 MiB。超限或损坏的图片会被跳过。宿主只按图片内容哈希提供 `skin://images/` 地址，页面不传入文件路径。刷新会替换内存中的图片快照。
+
+### 调整文字颜色和背景遮罩
+
+在皮肤文件夹的 `skin.ini` 里加入可选的 `[Colors]` 段，保存后点 **设置 → 播放器皮肤 → 刷新皮肤**。以下示例适合深色照片。
+
+```ini
+[Colors]
+Title = #FFFFFF
+Artist = #DDDDDD
+Icon = #FFFFFF
+Accent = #FF6688
+Overlay = #000000
+OverlayOpacity = 30
+```
+
+- `Title` 和 `Artist` 分别控制歌名和歌手。只想改字色时可只写这两行和段名。
+- `Icon` 控制播放条上的默认图标，PNG 保留原色。`Accent` 控制经典模板的播放键底色和进度填充，以及随身听的进度轨道和音量表。自带图片的控件优先显示图片。
+- `Overlay` 控制背景图片上方的遮罩颜色。单独修改它会保留模板原有的不透明度分布。`OverlayOpacity` 为 0 到 100 的整数，设定后整张图片使用相同的不透明度。填 `0` 显示原图，填 `100` 完全遮住图片。省略 `Overlay` 时使用主题底色。没有背景图时遮罩不生效。
+- 两款模板均支持这些设置，颜色使用 `#RRGGBB`。未设置的项目沿用模板默认值。格式错误的项目会在设置页提示，其他有效配置仍然生效。颜色只作用于当前皮肤，播放器面板和设置页保留原配色。
+
+### 运行时皮肤目录
+
+- [注册表](renderer/src/skins/registry.ts) 声明内置皮肤。[皮肤类型](renderer/src/skins/types.ts) 从表的键派生 `BuiltinSkinId`，运行时皮肤使用 `external:<标识>`，两者合为 `SkinId`。外部标识非空，不能含空白或额外的冒号。
+- [目录](renderer/src/skins/catalog.ts) 的 `skins` 供设置列出选项，`getSkin` 和 `hasSkin` 只查当前目录，`resolveSkin` 在缺失时返回默认皮肤。设置的 `selectedSkinId` 保留用户选择，`activeSkin` 随目录派生。设置高亮、播放视图和桌面宽度跟随生效皮肤。临时回退不写存档，皮肤重新出现后自动恢复。
+- `refresh(load)` 接收异步函数，返回完整的外部定义列表。目录按最后发起的请求整批更新，首次成功后 `ready` 为真。读取失败、重复 ID 或无效定义会拒绝该批并保留原目录。空列表只移除外部条目。
+- [外部定义](renderer/src/skins/external.ts) 解析名称、模板和素材，把原始标识编码后加上 `external:` 前缀。外部皮肤沿用模板的桌面宽度。[SkinView](renderer/src/skins/SkinView.vue) 只为当前视图解码图片，保留原有控件和插槽。外部文件不能指定组件或脚本。[目录回归测试](renderer/tests/skinCatalog.test.mjs) 覆盖解析、延迟加载、移除恢复、刷新顺序和模板渲染。
 
 ### 增加内置皮肤
 
 1. 在 [skins](renderer/src/skins/) 下新建 Vue 组件，接收 `player: SkinPlayer`。通过 [usePlayer](renderer/src/skins/usePlayer.ts) 提供的只读状态和操作绘制界面，可复用 `PlayerTransport.vue` 的切歌和播放按键。用 `FeatureSlot` 选择要直接放在皮肤上的功能，可按需保留 `mode` 和 `actions` 两个兼容插槽。
-2. 在 [registry.ts](renderer/src/skins/registry.ts) 的 `PLAYER_SKINS` 中注册稳定键、显示名、组件和桌面模式首选宽度 `desktopWidth`（CSS 像素）。设置选项和键类型从注册表派生。组件配色沿用 [main.css](renderer/src/styles/main.css) 的 `--mp-*` 变量。
+2. 在 [registry.ts](renderer/src/skins/registry.ts) 的 `PLAYER_SKINS` 中注册稳定键、显示名、组件和桌面模式首选宽度 `desktopWidth`（CSS 像素）。目录自动收录内置条目。组件配色沿用 [main.css](renderer/src/styles/main.css) 的 `--mp-*` 变量。
 3. 换肤只替换 `AudioPlayer` 内部的视图。保持 `QueuePlayer`、`AudioPlayer` 及其控制器常驻，避免用皮肤键重建播放器。内置皮肤随应用构建，当前不加载外部脚本。
 4. 桌面模式默认按皮肤根元素裁切。若皮肤有多个独立区域，给每块可见表面加 `data-desktop-surface`，使用四角一致的像素或百分比圆角。挂载到页面外层的模态对话框在卡片上加 `data-desktop-dialog`。
 
@@ -349,6 +404,8 @@ function onPick(event: Event) {
 | `--mp-scrim` / `--mp-shadow-sm` / `--mp-shadow` / `--mp-shadow-lg` | 底部渐隐遮罩 / 三档阴影 |
 
 经典简约皮肤的进度线**紧贴卡片上沿**（顶部两角是直角，没有白边）。已播放段是实心主题红，未播放段是灰色轨道（`--mp-track`）。
+
+只有可拖动时才显示时间标签和圆点。解析中或时长未知时保留轨道，避免零时长提示遮住封面。
 
 **接触时**（hover / 拖动 / 键盘聚焦）圆点上方会浮出一个**垂直于进度条的红色竖标**，竖标两侧是时间：左边红色数字 = 已播放时长、右边灰色数字 = 总时长（13px 粗体）。时间码统一由 [`renderer/src/lib/format.ts`](renderer/src/lib/format.ts) 的 `formatTimecode` 生成：`m:ss`，**不显示小时**（超过一小时累加分钟，避免标签宽度跳变），无效值给 `0:00`；搜索结果里的视频时长用同文件的 `formatDuration`：`mm:ss`、满一小时 `h:mm:ss`，分钟补零让同一列对齐，未知时长返回空串不渲染。竖标与圆点严格同心（实测中心 x 完全一致），整组跟着圆点移动；贴近两端时按实测宽度整体夹紧，既不会溢出，也不会两个标签互相压住。
 
@@ -567,6 +624,7 @@ dotnet run --project tools/cover-check -c Release
 
 - 桌面模式临时只显示播放器，保留普通窗口的布局偏好。此时 **紧凑模式** 或 **返回完整模式** 会置灰。要切换布局，请先选择 **退出桌面模式**，再从 **⋯** 切换。
 - 按住工具条左侧的六点手柄或状态文字拖动。图钉切换置顶，最小化可收进任务栏。**退出桌面模式** 恢复进入前的布局、窗口大小、位置和最大化状态。**关闭播放器** 会退出应用。退出桌面模式会清除置顶选择。
+- 播放失败时，桌面工具条用红字显示错误，悬停可查看完整提示和重试信息。皮肤内不再另起一行，重试期间工具条和播放键保持原位。
 - 当前窗口切换为无边框，沿用同一个 Chromium 实例、播放控制器、队列和搜索状态。换肤时可见轮廓跟随皮肤尺寸。播放器固定在浏览器底部，上方预留面板空间。展开和收起面板只调整可见区域，浏览器尺寸保持不变。预留的透明部分可以越过屏幕顶边。仅当可见内容放不下时窗口临时下移，收起后回到原位置。
 - [useDesktopWindow.ts](renderer/src/desktop/useDesktopWindow.ts) 把可见区域换算为物理像素，[DesktopWindow.cs](host/DesktopWindow.cs) 将圆角矩形合并成 Windows 窗口区域。轮廓外可透视并点击下层窗口，边缘为硬裁切，不支持逐像素半透明阴影。
 

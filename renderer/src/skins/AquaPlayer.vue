@@ -126,7 +126,7 @@ function seek(event: Event): void {
   padding: 0;
   border: 1px solid var(--mp-aqua-glass);
   border-radius: 50%;
-  color: var(--mp-aqua-deep);
+  color: var(--mp-skin-icon, var(--mp-aqua-deep));
   background: radial-gradient(ellipse at 50% 18%, var(--mp-aqua-glass) 20%, var(--mp-aqua-ice) 62%, var(--mp-aqua-metal));
   box-shadow: 0 0 0 2px var(--mp-aqua-edge), 0 2px 1px 2px var(--mp-aqua-shine), inset 0 -2px 3px var(--mp-aqua-metal);
 }
@@ -174,7 +174,8 @@ function seek(event: Event): void {
 .art img { position: absolute; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .readout { flex: 1; min-width: 0; }
 .readout strong, .details span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.readout strong { font-size: 15px; line-height: 21px; color: var(--mp-aqua-glass); }
+.readout strong { font-size: 15px; line-height: 21px; color: var(--mp-skin-title, var(--mp-aqua-glass)); }
+.details span { color: var(--mp-skin-artist, inherit); }
 .details { display: flex; justify-content: space-between; gap: 6px; align-items: center; font-size: 12px; }
 time { font: 600 12px/18px Consolas, monospace; white-space: nowrap; }
 input {
@@ -193,6 +194,8 @@ input::-webkit-slider-runnable-track {
   height: 3px;
   border-radius: 3px;
 }
+.aqua[data-skin-accent] input::-webkit-slider-runnable-track,
+.aqua[data-skin-accent] .meter i { background: var(--mp-accent); }
 input::-webkit-slider-thumb {
   appearance: none;
   width: 10px;

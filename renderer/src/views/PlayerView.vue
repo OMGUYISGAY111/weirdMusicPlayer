@@ -227,7 +227,7 @@ onMounted(() => {
         :src="src"
         :title="title"
         :artist="artist"
-        :skin="settings.skin"
+        :skin="settings.activeSkin.id"
         autoplay
         @timeupdate="onTimeupdate"
         @ended="status = '播放结束'"

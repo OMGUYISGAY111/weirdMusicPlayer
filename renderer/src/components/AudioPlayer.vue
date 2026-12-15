@@ -2,20 +2,24 @@
 import { computed, onBeforeUnmount, toRefs, watch } from 'vue'
 import { createHostMediaController } from '@/playback/hostMediaController'
 import { usePlayer, type PlayerEvents, type PlayerProps } from '@/skins/usePlayer'
-import { DEFAULT_SKIN, PLAYER_SKINS, type SkinId } from '@/skins/registry'
+import { useSkinCatalog } from '@/skins/catalog'
+import SkinView from '@/skins/SkinView.vue'
+import type { SkinId } from '@/skins/types'
 import { provideFeatures } from '@/features/context'
 import { playerFeatures } from '@/features/registry'
 import type { QueueFeatures } from '@/features/queueFeatures'
 import FeatureSlot from './FeatureSlot.vue'
 import FeaturePanel from './FeaturePanel.vue'
 
-const props = withDefaults(defineProps<PlayerProps & { skin?: SkinId; queueFeatures?: QueueFeatures }>(), { skin: DEFAULT_SKIN })
+const props = defineProps<PlayerProps & { skin?: SkinId; queueFeatures?: QueueFeatures }>()
+const catalog = useSkinCatalog()
+const activeSkin = computed(() => catalog.resolveSkin(props.skin))
 const emit = defineEmits<PlayerEvents>()
 const controller = props.controller ?? createHostMediaController(props.defaultVolume)
 const player = usePlayer(controller, props, emit)
 const entries = computed(() => playerFeatures(props.queueFeatures))
 const { fallback, close } = provideFeatures(player, () => entries.value)
-watch([() => props.skin, entries], () => close())
+watch([activeSkin, entries], () => close())
 
 // 只给独立播放器换源。队列的音源和控制器生命周期由 QueuePlayer 管理。
 if (!props.controller) {
@@ -47,10 +51,10 @@ defineExpose({
 
 <template>
   <div class="player-frame">
-    <component :is="PLAYER_SKINS[skin].component" :player="player">
+    <SkinView :skin="activeSkin" :player="player">
       <template v-if="$slots.mode" #mode><slot name="mode" /></template>
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
-    </component>
+    </SkinView>
     <div v-if="fallback" class="fallback" data-desktop-surface>
       <FeatureSlot name="more" fallback />
     </div>

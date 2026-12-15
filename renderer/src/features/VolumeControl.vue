@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, toRefs } from 'vue'
 import type { SkinPlayer } from '@/skins/usePlayer'
+import { useArtwork } from '@/skins/artwork'
+const art = useArtwork()
 
 const props = defineProps<{ player: SkinPlayer; inMenu: boolean }>()
 const { effectiveVolume, muteLabel, silent } = toRefs(props.player)
@@ -38,7 +40,8 @@ function onVolumeInput(event: Event): void {
       :title="muteLabel"
       @click="toggleMute"
     >
-      <svg v-if="volumeIcon === 'mute'" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <img v-if="silent ? art.mute : art.volume" :src="silent ? art.mute : art.volume" alt="" />
+      <svg v-else-if="volumeIcon === 'mute'" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
         <path fill="currentColor" d="M4 9.4h3.1L11.6 6v12L7.1 14.6H4a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1Z" />
         <path
           d="m15.6 9.4 4.8 5.2M20.4 9.4l-4.8 5.2"

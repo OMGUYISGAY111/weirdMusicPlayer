@@ -1,6 +1,5 @@
 import { watch, type Ref } from 'vue'
 import { host } from '@/bridge/host'
-import { PLAYER_SKINS } from '@/skins/registry'
 import { useSettingsStore } from '@/stores/settings'
 
 /** 读取与皮肤相同的 CSS 椭圆圆角。原生窗口坐标统一用物理像素。 */
@@ -71,7 +70,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       }
       if (!screenScale) return
       const maxWidth = Math.floor(screen.availWidth * screenScale / scale)
-      const width = Math.min(PLAYER_SKINS[settings.skin].desktopWidth, maxWidth)
+      const width = Math.min(settings.activeSkin.desktopWidth, maxWidth)
       const dialog = document.querySelector('[data-desktop-dialog]')
       const maxHeight = Math.floor(screen.availHeight * screenScale / scale)
       root.style.setProperty('--desktop-width', width + 'px')
@@ -106,7 +105,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     const changes = new MutationObserver(schedule)
     changes.observe(root, { childList: true, subtree: true })
     changes.observe(document.body, { childList: true })
-    const off = watch(() => [settings.skin, settings.pinned, settings.open], schedule, { flush: 'post' })
+    const off = watch(() => [settings.activeSkin, settings.pinned, settings.open], schedule, { flush: 'post' })
     window.addEventListener('resize', schedule)
     schedule()
     cleanup(() => {

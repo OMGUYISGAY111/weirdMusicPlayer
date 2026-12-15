@@ -182,6 +182,16 @@ internal static class Program
             IsFetchEnabled = true,
         });
 
+        settings.RegisterScheme(new CefCustomScheme
+        {
+            SchemeName = SkinLibrary.Scheme,
+            DomainName = SkinLibrary.Domain,
+            SchemeHandlerFactory = options.Skins,
+            IsStandard = true,
+            IsSecure = true,
+            IsCorsEnabled = true,
+        });
+
         return settings;
     }
 

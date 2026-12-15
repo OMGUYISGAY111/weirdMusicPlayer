@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { host, type CookieFileStatus, type DataDirectoryInfo, type SettingsSnapshot } from '@/bridge/host'
-import { PLAYER_SKINS } from '@/skins/registry'
+import { useSkinCatalog } from '@/skins/catalog'
 import { useSettingsStore } from '@/stores/settings'
 
 /**
@@ -27,6 +27,11 @@ const MODES = [
 const BROWSERS = ['edge', 'chrome', 'firefox', 'brave', 'vivaldi', 'opera', 'chromium']
 
 const settings = useSettingsStore()
+const catalog = useSkinCatalog()
+const folderError = ref(false)
+async function openSkinFolder() {
+  folderError.value = !await host.openSkinFolder()
+}
 const snapshot = computed(() => settings.snapshot)
 const inHost = computed(() => snapshot.value?.inHost === true)
 
@@ -297,16 +302,30 @@ onBeforeUnmount(() => {
             <h3>播放器皮肤</h3>
             <div class="mode-picker" role="group" aria-label="播放器皮肤">
               <button
-                v-for="(option, id) in PLAYER_SKINS"
-                :key="id"
+                v-for="option in catalog.skins"
+                :key="option.id"
                 type="button"
-                :aria-pressed="settings.skin === id"
-                :class="{ current: settings.skin === id }"
-                @click="settings.selectSkin(id)"
+                :aria-pressed="settings.activeSkin.id === option.id"
+                :class="{ current: settings.activeSkin.id === option.id }"
+                @click="settings.selectSkin(option.id)"
               >{{ option.label }}</button>
             </div>
             <p v-if="settings.skinSaveFailed" class="settings-banner warn" role="status">无法保存皮肤，本次运行仍可使用。</p>
             <p v-else class="settings-hint">切换后立即生效，自动记住你的选择。</p>
+            <template v-if="host.skinsAvailable">
+              <div class="field-row">
+                <button type="button" @click="openSkinFolder">打开皮肤目录</button>
+                <button type="button" class="refresh-skins" :disabled="catalog.scanning" @click="catalog.scan">
+                  {{ catalog.scanning ? '扫描中…' : '刷新皮肤' }}
+                </button>
+              </div>
+              <p class="settings-hint">每款皮肤建一个子文件夹，放入 background.png 或 play.png 后刷新。</p>
+              <p v-if="folderError" class="settings-banner warn" role="alert">无法打开皮肤目录。</p>
+              <p v-if="settings.selectedSkinId !== settings.activeSkin.id && !catalog.scanning" class="settings-banner warn">
+                已选皮肤暂不可用，正在使用默认皮肤。恢复文件后刷新即可。
+              </p>
+              <p v-if="catalog.messages.length" class="settings-banner warn" role="status">{{ catalog.messages.join(' · ') }}</p>
+            </template>
           </section>
 
           <p v-if="!snapshot" class="settings-state" role="status">{{ settings.loading ? '正在读取设置…' : '读取设置失败' }}</p>
@@ -613,6 +632,7 @@ onBeforeUnmount(() => {
 
 .mode-picker {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -620,6 +640,7 @@ onBeforeUnmount(() => {
 }
 
 .mode-picker button {
+  overflow-wrap: anywhere;
   flex: 1;
   padding: 6px 10px;
   font-size: 12.5px;

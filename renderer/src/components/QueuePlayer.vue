@@ -35,7 +35,7 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
       <span role="status">{{ status.label }}</span>
     </div>
     <AudioPlayer
-      :skin="settings.skin"
+      :skin="settings.activeSkin.id"
       :queue-features="features"
       :controller="controller"
       :file="playlist.state.source?.file"
@@ -50,7 +50,7 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
       @next="playlist.next()"
     >
       <template v-if="settings.desktop" #window>
-        <DesktopBar :status="status.label" />
+        <DesktopBar :status="status.label" :failed="!!playlist.state.error" />
       </template>
     </AudioPlayer>
   </div>
@@ -103,12 +103,6 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 .desktop :deep(.library-panel) { height: 456px; }
 .desktop :deep(.fallback) { position: static; align-self: end; }
 .desktop :deep(.mode-hint) { top: auto; bottom: 100%; z-index: 3; }
-.desktop :deep(.mp-error), .desktop :deep(.aqua p) {
-  max-height: 44px;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  padding: 4px 12px;
-  background: var(--mp-bg);
-  border-radius: 10px;
-}
+/* 工具条已显示错误，重试时保持皮肤和原生裁切区域等高。 */
+.desktop :deep(.mp-error), .desktop :deep(.aqua > [role="alert"]) { display: none; }
 </style>

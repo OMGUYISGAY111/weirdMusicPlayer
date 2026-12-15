@@ -962,9 +962,14 @@ internal sealed class HostApi
         OnUiThread(() => _form.Browser.SetZoomLevel(level));
     }
 
-    public void OpenUserDataFolder()
+    public string ListSkins(string assetKeys) => JsonSerializer.Serialize(_form.Options.Skins.Scan(assetKeys), JsonOptions);
+
+    public void OpenSkinFolder() => OpenFolder(_form.Options.Skins.EnsureFolder());
+
+    public void OpenUserDataFolder() => OpenFolder(_form.Options.UserDataDir);
+
+    private void OpenFolder(string dir)
     {
-        var dir = _form.Options.UserDataDir;
         OnUiThread(() => Process.Start(new ProcessStartInfo
         {
             FileName = "explorer.exe",

@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { host, type SettingsSnapshot } from '@/bridge/host'
-import { DEFAULT_SKIN, isSkinId, type SkinId } from '@/skins/registry'
+import { isSkinId, useSkinCatalog } from '@/skins/catalog'
+import { DEFAULT_SKIN } from '@/skins/registry'
+import type { SkinId } from '@/skins/types'
 
 const SKIN_KEY = 'music-player.skin.v1'
 const COMPACT_KEY = 'music-player.compact.v1'
@@ -30,7 +32,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const loading = ref(false)
   const error = ref('')
 
-  const skin = ref(savedSkin())
+  const catalog = useSkinCatalog()
+  const selectedSkinId = ref(savedSkin())
+  // 目录迟到或皮肤暂时移除时只回退视图，不改写用户偏好。
+  const activeSkin = computed(() => catalog.resolveSkin(selectedSkinId.value))
   const skinSaveFailed = ref(false)
   const compact = ref(savedCompact())
   // 桌面外壳只在已连接的宿主会话内生效，不覆盖原来的完整 / 紧凑偏好。
@@ -52,8 +57,8 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function selectSkin(id: SkinId): void {
-    if (!isSkinId(id)) return
-    skin.value = id
+    if (!catalog.hasSkin(id)) return
+    selectedSkinId.value = id
     try {
       window.localStorage.setItem(SKIN_KEY, id)
       skinSaveFailed.value = false
@@ -83,7 +88,7 @@ export const useSettingsStore = defineStore('settings', () => {
     open.value = false
   }
 
-  return { skin, selectSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
+  return { selectedSkinId, activeSkin, selectSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
     desktop, pinned, setDesktop,
     open, snapshot, loading, error, show, hide, refresh }
 })

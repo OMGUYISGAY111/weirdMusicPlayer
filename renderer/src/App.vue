@@ -7,9 +7,11 @@ import QueuePlayer from '@/components/QueuePlayer.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
 import { useSearchStore } from '@/stores/search'
 import { useSettingsStore } from '@/stores/settings'
+import { useSkinCatalog } from '@/skins/catalog'
 
 // 设置按钮在任意页面都能打开同一个对话框，对话框只挂一次
 const settings = useSettingsStore()
+void useSkinCatalog().scan()
 const search = useSearchStore()
 const route = useRoute()
 const router = useRouter()

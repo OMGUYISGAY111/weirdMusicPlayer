@@ -39,10 +39,10 @@
 | 11 | 宿主方法名单 | `host/HostApi.cs`（源）→ `renderer/src/bridge/host.ts`（镜像） | 待 codegen | ⚠️ 待 codegen |
 | 12 | 代理来源（显式 → 环境变量 → WinINET） | `host/ProxyResolver.cs` → `Resolve` | 1 处实现 | ✅ 已收编 |
 | 13 | C# 站点分发 | `host/MediaSourceRegistry.cs` → `IMediaSource` + `CreateDefault` | 0 处内联分派 | ✅ 已收编 |
-| 14 | 内置皮肤清单、默认皮肤及键校验 | `renderer/src/skins/registry.ts` → `PLAYER_SKINS` + `DEFAULT_SKIN` + `isSkinId` | 1 处声明 | ✅ 已收编 |
+| 14 | 内置皮肤清单、默认皮肤及内置键校验 | `renderer/src/skins/registry.ts` → `PLAYER_SKINS` + `DEFAULT_SKIN` + `isBuiltinSkinId` | 1 处声明 | ✅ 已收编 |
 | 15 | 播放器界面的状态订阅与公共操作 | `renderer/src/skins/usePlayer.ts` → `usePlayer` + `SkinPlayer` | 1 处实现 | ✅ 已收编 |
 | 16 | 默认音量、进度与音量的比例限制 | `renderer/src/playback/levels.ts` → `DEFAULT_VOLUME` + `clamp01` | 1 处实现 | ✅ 已收编 |
-| 17 | 当前皮肤选择与本机存档 | `renderer/src/stores/settings.ts` → `skin` + `selectSkin` | 1 处实现 | ✅ 已收编 |
+| 17 | 皮肤偏好、本机存档与当前生效皮肤 | `renderer/src/stores/settings.ts` → `selectedSkinId` + `selectSkin`，`activeSkin` 由目录派生 | 1 处存档 | ✅ 已收编 |
 | 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入 | 每项 1 处注册 | ✅ 已收编 |
 | 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
 | 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 管理状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
@@ -52,9 +52,14 @@
 | 24 | 队列播放键语义、失败处理和重试计时 | `renderer/src/playlist/playlist.ts` → `isPreparing`、`canPausePlayback`、`toggle`、`fail`、`scheduleAutoRetry` | 1 处实现 | ✅ 已收编 |
 | 25 | 紧凑模式偏好、切换与仅播放器布局 | `renderer/src/stores/settings.ts` → `compact` + `canToggleCompact` + `toggleCompact`，`playerOnly` 供 `App.vue` 和 `QueuePlayer.vue` 共用 | 1 处实现 | ✅ 已收编 |
 | 26 | 歌单管理界面 | `renderer/src/components/PlaylistSidebar.vue` 管理列表和导入导出，`PlaylistDetail.vue` 管理当前歌单和歌曲操作 | 页面与浮层各复用同一份组件 | ✅ 已收编 |
-| 27 | 桌面皮肤尺寸与可见区域 | `renderer/src/skins/registry.ts` 声明首选宽度，`renderer/src/desktop/useDesktopWindow.ts` 测量并转换为物理像素 | 1 处测量 | ✅ 已收编 |
+| 27 | 桌面皮肤尺寸与可见区域 | `renderer/src/desktop/useDesktopWindow.ts` 读取 `activeSkin.desktopWidth`，测量并转换为物理像素 | 1 处测量 | ✅ 已收编 |
 | 28 | 桌面模式切换与窗口管理 | `renderer/src/stores/settings.ts` 管理模式和置顶选择，`host/DesktopWindow.cs` 管理原生裁切、定位、拖动和恢复 | 1 处管理原生窗口 | ✅ 已收编 |
 | 29 | 默认启动页面 | `renderer/src/router/index.ts` 的根路由指定默认页面，未知地址回到根路由 | 1 处声明 | ✅ 已收编 |
+| 30 | 皮肤类型与运行时目录 | `renderer/src/skins/types.ts` 定义 `SkinId` 和 `Skin`，`renderer/src/skins/catalog.ts` 的 `isSkinId` 校验存档键，`useSkinCatalog` 统一查找、刷新和回退 | 1 处目录 | ✅ 已收编 |
+| 31 | 皮肤视图分派和插槽透传 | `renderer/src/skins/SkinView.vue` 根据皮肤来源选择视图，`AudioPlayer.vue` 保持控制器和功能面板常驻 | 1 处分派 | ✅ 已收编 |
+| 32 | 外部皮肤文件与图片协议 | `host/SkinLibrary.cs` → `Scan` 和 `Create` 共用当前数据目录的图片快照 | 1 处扫描 | ✅ 已收编 |
+| 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 和 `parseSkinFolders` 定义可用素材并解析配置，`SkinView.vue` 解码后通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
+| 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -94,7 +99,7 @@ Get-ChildItem host,tools -Recurse -File -Include *.cs | Select-String -Pattern '
 # 13 C# 站点分发（应为空）
 Get-Content host/HostApi.cs | Select-String -Pattern 'IsKnownSource','(Bilibili|Youtube)(Source|Resolver|Search)','(source|SourceKind)\s*(==|is|switch)','"bilibili"','"youtube"'
 # 14、15 皮肤清单和共用界面操作
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const PLAYER_SKINS','const DEFAULT_SKIN','function isSkinId','function usePlayer\(','function toggleMute\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const PLAYER_SKINS','const DEFAULT_SKIN','function isBuiltinSkinId','function usePlayer\(','function toggleMute\('
 # 16、17 默认值、比例与皮肤存档
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function clamp01','DEFAULT_VOLUME =','initialVolume = 0.8','defaultVolume: 0.8','music-player\.skin\.','function selectSkin'
 # 18、19、20 播放功能注册、回退与公共面板
@@ -110,6 +115,13 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class DesktopWindow','FormBorderStyle\.None','\.Region = ','\.TopMost = '
 # 29 默认启动页面与路由回退
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "path: '/'",'redirect:', 'HomeView'
+# 30、31 皮肤目录与视图分派。PLAYER_SKINS 仅供 registry、types 和 catalog 使用。
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'PLAYER_SKINS','type SkinId =','function isSkinId','const useSkinCatalog','const selectedSkinId','skin\.kind','<SkinView'
+# 32、33 外部皮肤扫描、图片和配置
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class SkinLibrary','"Skins"','"skin\.ini"','ListSkins\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const ASSET_KEYS','function parseSkinFolders','function useArtwork','host\.listSkins\(','image\.decode\('
+# 34 外部皮肤配色
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COLOR_KEYS','type SkinColors','const skinStyle','OverlayOpacity'
 ```
 
 ### 重构的完成定义

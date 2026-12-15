@@ -112,6 +112,136 @@ internal static class DesktopChecks
         await Wait("!!document.querySelector('.app-header .search-capsule input')");
         Check(form.Text == "音乐播放器" && await Js("location.hash === '#/search' && !!document.querySelector('.side')"),
             "默认窗口启动进入音乐搜索，显示歌单侧栏和播放条");
+        // 独立临时 profile。先验证只有一张图的皮肤，再更新素材、移除和恢复。
+        var folder = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "小 测试")).FullName;
+        var background = Path.Combine(folder, "background.png");
+        var play = Path.Combine(folder, "play.png");
+        using (var pixel = new Bitmap(1, 1))
+        {
+            pixel.SetPixel(0, 0, Color.RoyalBlue);
+            pixel.Save(background, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        await Menu("settings");
+        await Click(".refresh-skins");
+        const string skinPicker = ".settings-card .mode-picker[aria-label=播放器皮肤]";
+        await Click(skinPicker + " button:nth-child(3)");
+        await Wait("getComputedStyle(document.querySelector('.mp-player')).backgroundImage.includes('skin://images/')");
+        Check(await Js("!!document.querySelector('.mp-play svg')"), "单张背景生效，未提供按钮时保留默认图标");
+        File.Copy(background, play);
+        var mask = Path.Combine(folder, "cover-mask.png");
+        File.Copy(background, mask);
+        await Click(".refresh-skins");
+        await Wait("document.querySelector('.mp-play img')?.naturalWidth === 1");
+        Check(await Js("getComputedStyle(document.querySelector('.mp-cover')).maskImage.includes('skin://images/')"),
+            "封面遮罩按跨源图片加载");
+        File.Move(mask, mask + ".bak");
+        using (var replacement = new Bitmap(2, 2))
+            replacement.Save(play, System.Drawing.Imaging.ImageFormat.Png);
+        await Click(".refresh-skins");
+        await Wait("document.querySelector('.mp-play img')?.naturalWidth === 2");
+        Check(true, "覆盖同名图片后刷新使用新内容");
+        Check(await Js("document.querySelector('.mp-play').disabled"), "替换播放图标后空队列仍不可播放");
+        var saved = "localStorage.getItem('music-player.skin.v1')";
+        await Js($"window.savedSkin = {saved}; true");
+        File.WriteAllText(play, "broken");
+        await Click(".refresh-skins");
+        await Wait("!!document.querySelector('.mp-play svg')");
+        Check(await Js("!!document.querySelector('.mp-player[data-skin-assets]')"), "损坏按钮单独回退");
+        File.Move(background, background + ".bak");
+        await Click(".refresh-skins");
+        await Wait("!document.querySelector('.mp-player[data-skin-assets]')");
+        Check(await Js($"window.savedSkin.startsWith('external:') && {saved} === window.savedSkin"), "移除皮肤不改写存档");
+        File.Move(background + ".bak", background);
+        await Js("""
+            localStorage.setItem('music-player.queue.v1', JSON.stringify({
+              version: 1, currentId: 'test', history: ['test'],
+              items: [{ id: 'test', title: '重试测试', artist: '测试歌手', source: { kind: 'bilibili', url: 'https://example.invalid/' } }]
+            }))
+            """);
+        browser.Reload();
+        await Wait("!!document.querySelector('.mp-player[data-skin-assets]')");
+        Check(true, "重启页面后按原偏好自动恢复外部皮肤");
+        await Menu("settings");
+        var ini = Path.Combine(folder, "skin.ini");
+        const string palette = """
+            [Colors]
+            Title=#ffffff
+            Artist=#ddeeff
+            Icon=#ffeecc
+            Accent=#ff6688
+            Overlay=#000000
+            OverlayOpacity=30
+            """;
+        File.WriteAllText(ini, palette);
+        await Click(".refresh-skins");
+        await Wait("!!document.querySelector('.mp-player[data-skin-accent][data-skin-assets]')");
+        Check(await Js("""
+            getComputedStyle(document.querySelector('.mp-title')).color === 'rgb(255, 255, 255)' &&
+            getComputedStyle(document.querySelector('.mp-artist')).color === 'rgb(221, 238, 255)' &&
+            getComputedStyle(document.querySelector('.mp-player .more-btn')).color === 'rgb(255, 238, 204)' &&
+            getComputedStyle(document.querySelector('.mp-progress-fill')).backgroundColor === 'rgb(255, 102, 136)' &&
+            getComputedStyle(document.querySelector('.mp-player')).backgroundImage.includes('0.3') &&
+            !getComputedStyle(document.querySelector('.settings-card')).getPropertyValue('--mp-skin-title')
+            """), "经典模板配置文字、图标、强调色和遮罩，设置窗口不受影响");
+        File.WriteAllText(ini, "[Skin]\nBase=aqua\n" + palette.Replace("Opacity=30", "Opacity=0"));
+        await Click(".refresh-skins");
+        await Wait("!!document.querySelector('.aqua[data-skin-accent][data-skin-assets]')");
+        Check(await Js("""
+            getComputedStyle(document.querySelector('.readout strong')).color === 'rgb(255, 255, 255)' &&
+            getComputedStyle(document.querySelector('.details span')).color === 'rgb(221, 238, 255)' &&
+            getComputedStyle(document.querySelector('.meter i')).backgroundColor === 'rgb(255, 102, 136)' &&
+            getComputedStyle(document.querySelector('.aqua .shell')).getPropertyValue('--mp-skin-opacity') === '0%'
+            """), "随身听模板支持配色和透明遮罩");
+        File.Move(ini, ini + ".bak");
+        await Click(".refresh-skins");
+        await Wait("!!document.querySelector('.mp-player[data-skin-assets]:not([data-skin-accent])')");
+        Check(await Js("""
+            getComputedStyle(document.querySelector('.mp-title')).color === getComputedStyle(document.body).color &&
+            !getComputedStyle(document.querySelector('.mp-player')).getPropertyValue('--mp-skin-opacity')
+            """), "移除颜色配置后恢复原有照片皮肤");
+        await Click(".settings-close");
+        // 模拟首次解析失败，重试停在解析中。使用真实队列、外部皮肤和窗口裁切。
+        await Js("""
+            window.hostApi.resolveMedia = async () => {
+              window.hostApi.resolveMedia = () => new Promise(() => {})
+              return JSON.stringify({ ok: false, error: '测试解析失败' })
+            }
+            """);
+        await Menu("desktop");
+        await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+        var idleBounds = form.Bounds;
+        const string geometry = """
+            ['.desktop-bar', '.mp-player'].map(s => {
+              const r = document.querySelector(s).getBoundingClientRect()
+              return [r.top, r.bottom]
+            }).join(',')
+            """;
+        var idleGeometry = (await browser.EvaluateScriptAsync(geometry)).Result;
+        await Click(".mp-play");
+        await Wait("document.querySelector('.grip [role=alert]')?.title.includes('测试解析失败')");
+        var failedGeometry = (await browser.EvaluateScriptAsync(geometry)).Result;
+        var failedBounds = form.Bounds;
+        await Visible(".desktop-bar .pin");
+        // 等待队列自己的倒计时触发重试。
+        await Wait("document.querySelector('.grip').textContent.includes('正在解析')");
+        var retryGeometry = (await browser.EvaluateScriptAsync(geometry)).Result;
+        Console.WriteLine($"工具条及播放器上下沿 {idleGeometry} → {failedGeometry} → {retryGeometry}，窗口高度 {idleBounds.Height} → {failedBounds.Height} → {form.Height}");
+        Check(idleBounds == failedBounds && idleBounds == form.Bounds && Equals(idleGeometry, failedGeometry)
+            && Equals(idleGeometry, retryGeometry), "外部皮肤解析失败和重试时工具条与播放器保持原位");
+        await Visible(".desktop-bar .pin");
+        Check(await Js("""
+            document.querySelector('.mp-progress').ariaDisabled === 'true' &&
+            ['.mp-time-group', '.mp-progress-thumb'].every(s => getComputedStyle(document.querySelector(s)).visibility === 'hidden')
+            """), "解析中不显示零时长标签和拖动圆点");
+        await Click(".mp-play");
+        await Click(".desktop-bar [aria-label=退出桌面模式]");
+        await Wait("!!document.querySelector('.queue-controls')", () => !form.Desktop.Active);
+        await Menu("settings");
+        await Click(skinPicker + " button:first-child");
+        File.Move(background, background + ".bak");
+        await Click(".refresh-skins");
+        await Wait($"document.querySelector('{skinPicker}').childElementCount === 2");
+        await Click(".settings-close");
         var original = form.Bounds;
         var minimum = form.MinimumSize;
         await Js("window.testFrame = document.querySelector('.player-frame'); true");
@@ -202,7 +332,7 @@ internal static class DesktopChecks
         await Menu("settings");
         await Wait("!!document.querySelector('.settings-card')", () => VisibleBounds().Height > moved.Height);
         await Visible(".settings-close");
-        await Click(".settings-card .mode-picker button:last-child");
+        await Click(skinPicker + " button:last-child");
         await Visible(".settings-close");
         await Click(".settings-close");
         await Wait("!!document.querySelector('.aqua')", () => form.Width < moved.Width && VisibleBounds().Height < moved.Height * 2);

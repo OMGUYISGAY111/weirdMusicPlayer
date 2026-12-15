@@ -27,9 +27,6 @@
 
   /* 由上面推导的语义色：组件里不要再写死 rgba() */
   --mp-hover: color-mix(in srgb, var(--mp-text) 6%, transparent); /* 悬浮底色 */
-  --mp-accent-soft: color-mix(in srgb, var(--mp-accent) 12%, transparent);
-  --mp-accent-ring: color-mix(in srgb, var(--mp-accent) 22%, transparent);
-  --mp-accent-glow: color-mix(in srgb, var(--mp-accent) 35%, transparent);
   --mp-scrim: color-mix(in srgb, var(--mp-page) 96%, transparent); /* 底部渐隐遮罩 */
   --mp-shadow-sm: 0 1px 4px color-mix(in srgb, var(--mp-text) 20%, transparent);
   --mp-shadow: 0 10px 30px color-mix(in srgb, var(--mp-text) 10%, transparent);
@@ -57,6 +54,13 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+}
+
+/* 派生色在覆盖主题色的皮肤根节点重新计算。 */
+:root, [data-skin-accent] {
+  --mp-accent-soft: color-mix(in srgb, var(--mp-accent) 12%, transparent);
+  --mp-accent-ring: color-mix(in srgb, var(--mp-accent) 22%, transparent);
+  --mp-accent-glow: color-mix(in srgb, var(--mp-accent) 35%, transparent);
 }
 
 * {
@@ -165,7 +169,7 @@ code {
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--mp-text);
+  color: var(--mp-skin-icon, var(--mp-text));
   cursor: pointer;
   transition: background 0.12s ease;
 }

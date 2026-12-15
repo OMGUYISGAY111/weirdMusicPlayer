@@ -35,6 +35,8 @@ internal sealed class StartupOptions
     public string? WebRoot { get; private init; }
 
     public required string UserDataDir { get; init; }
+    private SkinLibrary? _skins;
+    internal SkinLibrary Skins => _skins ??= new SkinLibrary(UserDataDir);
 
     /// <summary>数据目录来自哪里，便于排查（显示在宿主信息里）</summary>
     public string UserDataSource { get; private init; } = "default";

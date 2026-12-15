@@ -398,6 +398,10 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
+.mp-progress[aria-disabled='true'] :is(.mp-time-group, .mp-progress-thumb) {
+  visibility: hidden;
+}
+
 .mp-progress-track {
   position: absolute;
   top: 0;
@@ -538,6 +542,7 @@ onBeforeUnmount(() => {
 }
 
 .mp-title {
+  color: var(--mp-skin-title, inherit);
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -551,7 +556,7 @@ onBeforeUnmount(() => {
   margin: 3px 0 0;
   font-size: 13px;
   line-height: 1.3;
-  color: var(--mp-dim);
+  color: var(--mp-skin-artist, var(--mp-photo-artist, var(--mp-dim)));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
