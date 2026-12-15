@@ -14,6 +14,7 @@ import ExportPlaylistsDialog from './ExportPlaylistsDialog.vue'
  *
  * 只读 store + 调 store 的公开方法，配色只用 --mp-* 令牌。
  */
+const props = defineProps<{ embedded?: boolean }>()
 const playlist = usePlaylistStore()
 const route = useRoute()
 const router = useRouter()
@@ -27,8 +28,14 @@ const transferBusy = ref(false)
 /** 「导出」先弹选择框：勾哪些列表才导哪些 */
 const exportOpen = ref(false)
 
-/** 当前地址栏里的歌单（只有详情页才有） */
-const currentId = computed(() => (route.name === 'playlist' ? String(route.params.id ?? '') : ''))
+const currentId = computed(() => props.embedded ? playlist.activeId
+  : route.name === 'playlist' ? String(route.params.id ?? '') : '')
+
+function selectList(id: string, event: MouseEvent): void {
+  if (!props.embedded) return
+  event.preventDefault()
+  playlist.activate(id)
+}
 /** 队列状态的展示来自 presentation.ts；只有「正在解析」时把 ♪ 换成 · */
 const queueView = computed(() => statusView(playlist.state))
 const busy = computed(() => queueView.value.resolving)
@@ -92,12 +99,15 @@ function onDocumentPointerDown(event: PointerEvent): void {
   if (!menuId.value) return
   const target = event.target
   if (target instanceof Node && menuEl.value?.contains(target)) return
-  if (target instanceof Element && target.closest('.side-menu-btn')) return
+  if (target instanceof Element && sideEl.value?.contains(target) && target.closest('.side-menu-btn')) return
   menuId.value = ''
 }
 
 function onDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && menuId.value) menuId.value = ''
+  if (event.key !== 'Escape' || !menuId.value || event.isComposing) return
+  event.preventDefault()
+  sideEl.value?.querySelector<HTMLButtonElement>('.side-menu-btn[aria-expanded="true"]')?.focus()
+  menuId.value = ''
 }
 
 /** 窗口尺寸变了，锚点会跑偏，直接收起 */
@@ -113,12 +123,12 @@ watch(() => route.fullPath, () => {
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onDocumentKeydown)
+  document.addEventListener('keydown', onDocumentKeydown, true)
   window.addEventListener('resize', onResize)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onDocumentKeydown)
+  document.removeEventListener('keydown', onDocumentKeydown, true)
   window.removeEventListener('resize', onResize)
 })
 
@@ -126,9 +136,9 @@ onBeforeUnmount(() => {
 
 function onCreate(): void {
   const id = playlist.create()
-  note.value = `已新建「${track(id).name}」，点一下就能打开`
+  note.value = `已新建「${track(id).name}」`
   // 已经在看某个歌单时，新建后直接进新歌单；在搜索页则留在搜索页，免得丢结果
-  if (route.name === 'playlist') void router.push({ name: 'playlist', params: { id } })
+  if (!props.embedded && route.name === 'playlist') void router.push({ name: 'playlist', params: { id } })
 }
 
 async function onImport(): Promise<void> {
@@ -157,18 +167,20 @@ function onExported(message: string): void {
 </script>
 
 <template>
-  <aside ref="sideEl" class="side" aria-label="我的歌单">
-    <nav class="side-nav">
-      <RouterLink to="/">← 首页</RouterLink>
+  <aside ref="sideEl" class="side" :class="{ embedded }" aria-label="我的歌单">
+    <nav v-if="!embedded" class="side-nav">
+      <RouterLink :to="{ name: 'search' }" exact-active-class="is-current">搜索音乐</RouterLink>
     </nav>
 
-    <p class="side-title">我的歌单 <span>{{ playlist.playlists.length }}</span></p>
+    <p v-if="!embedded" class="side-title">我的歌单 <span>{{ playlist.playlists.length }}</span></p>
 
     <ul class="side-list">
       <li v-for="record in playlist.playlists" :key="record.id" class="side-row" :class="{ current: record.id === currentId }">
-        <RouterLink
+        <component
+          :is="embedded ? 'button' : 'RouterLink'"
           class="side-link"
-          :to="{ name: 'playlist', params: { id: record.id } }"
+          v-bind="embedded ? { type: 'button' } : { to: { name: 'playlist', params: { id: record.id } } }"
+          @click="selectList(record.id, $event)"
           :title="record.name"
           :aria-current="record.id === currentId ? 'page' : undefined"
         >
@@ -181,7 +193,7 @@ function onExported(message: string): void {
           >{{ busy ? '·' : '♪' }}</span>
           <span class="side-name">{{ record.name }}</span>
           <span class="side-count">{{ record.items.length }}</span>
-        </RouterLink>
+        </component>
         <button
           type="button"
           class="side-menu-btn"
@@ -206,8 +218,8 @@ function onExported(message: string): void {
   </aside>
 
   <!-- 播放队列操作菜单：跟按钮定位，超出窗口时自动收进来 -->
-  <Teleport to="body">
-    <div v-if="menuId" ref="menuEl" class="side-menu" :style="menuStyle" role="menu" aria-label="列表操作">
+  <Teleport to="body" :disabled="embedded">
+    <div v-if="menuId" ref="menuEl" class="side-menu" data-desktop-surface :style="menuStyle" role="menu" aria-label="列表操作">
       <p class="side-menu-note">
         {{ track(menuId).count }} 首
         <span v-if="menuId === playlist.playerListId" class="side-menu-tag">队列来源</span>
@@ -229,7 +241,7 @@ function onExported(message: string): void {
   </Teleport>
   <!-- 导出：先勾要导哪几份列表，再走宿主保存框 -->
   <ExportPlaylistsDialog
-    v-if="exportOpen"
+    v-if="exportOpen" :embedded="embedded"
     @close="exportOpen = false"
     @exported="onExported"
   />
@@ -342,6 +354,13 @@ function onExported(message: string): void {
 .side-row.current .side-link {
   font-weight: 600;
 }
+
+.side.embedded { padding: 4px 12px 2px 0; gap: 8px; min-width: 0; overflow-y: auto; }
+.embedded .side-link { text-align: left; padding: 9px 0 9px 8px; border: 0; background: transparent; transform: none; }
+.embedded .side-list { min-height: 58px; gap: 6px; }
+.embedded .side-foot { padding: 0 2px; }
+.embedded .side-note { max-height: 60px; overflow: auto; }
+.embedded .side-transfer button { white-space: nowrap; }
 
 .side-queue {
   flex: 0 0 auto;

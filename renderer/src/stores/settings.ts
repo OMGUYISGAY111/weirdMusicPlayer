@@ -1,9 +1,15 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { host, type SettingsSnapshot } from '@/bridge/host'
 import { DEFAULT_SKIN, isSkinId, type SkinId } from '@/skins/registry'
 
 const SKIN_KEY = 'music-player.skin.v1'
+const COMPACT_KEY = 'music-player.compact.v1'
+
+function savedCompact(): boolean {
+  try { return window.localStorage.getItem(COMPACT_KEY) === '1' }
+  catch { return false }
+}
 
 function savedSkin(): SkinId {
   try {
@@ -26,6 +32,24 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const skin = ref(savedSkin())
   const skinSaveFailed = ref(false)
+  const compact = ref(savedCompact())
+  // 桌面外壳只在已连接的宿主会话内生效，不覆盖原来的完整 / 紧凑偏好。
+  const desktop = ref(false)
+  const pinned = ref(false)
+  const playerOnly = computed(() => compact.value || desktop.value)
+  const canToggleCompact = computed(() => !desktop.value)
+
+  function setDesktop(enabled: boolean): void {
+    desktop.value = enabled && host.desktopAvailable
+    if (!desktop.value) pinned.value = false
+  }
+
+  function toggleCompact(): void {
+    if (!canToggleCompact.value) return
+    compact.value = !compact.value
+    try { window.localStorage.setItem(COMPACT_KEY, compact.value ? '1' : '0') }
+    catch { /* 存储不可用时，仍可在当前窗口切换。 */ }
+  }
 
   function selectSkin(id: SkinId): void {
     if (!isSkinId(id)) return
@@ -59,5 +83,7 @@ export const useSettingsStore = defineStore('settings', () => {
     open.value = false
   }
 
-  return { skin, selectSkin, skinSaveFailed, open, snapshot, loading, error, show, hide, refresh }
+  return { skin, selectSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
+    desktop, pinned, setDesktop,
+    open, snapshot, loading, error, show, hide, refresh }
 })

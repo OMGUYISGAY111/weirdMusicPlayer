@@ -42,6 +42,15 @@ export interface PlaylistState {
   autoRetryIn: number
 }
 
+/** 播放键在准备和播放期间均可暂停，解析阶段的暂停会撤销本次请求。 */
+export function isPreparing(status: PlaylistState['status']): boolean {
+  return status === 'resolving' || status === 'loading' || status === 'buffering'
+}
+
+export function canPausePlayback(status: PlaylistState['status']): boolean {
+  return status === 'playing' || isPreparing(status)
+}
+
 /** 自动重试的等待秒数：5s、10s、20s，用完就需要用户手动重试。 */
 const AUTO_RETRY_DELAYS = [5, 10, 20] as const
 
@@ -63,19 +72,19 @@ export function createPlaylist(
   const random = options.random ?? Math.random
   let player: PlaylistPlayer | null = null
   let generation = 0
+  // 只有队列的暂停命令会挂起音源。媒体自身也可能在报告错误前先发 pause。
+  let pausedSource: 'ready' | 'failed' | null = null
   /** 出错时的播放进度；重试同一首时从这里继续（切歌/正常播放/播完后清空）。 */
   let retryAt = 0
   let autoRetryTimer: ReturnType<typeof setInterval> | undefined
   let autoRetryAttempt = 0
-  /** 正在由自动重试触发 play()，此时不能把手动重试的计数清零。 */
-  let autoRetrying = false
   const listeners = new Set<(state: PlaylistState) => void>()
   const patch = (changes: Partial<PlaylistState>) => {
+    if (changes.source === null) pausedSource = null
     state = { ...state, ...changes }
     for (const listener of listeners) listener(state)
   }
   const index = () => state.items.findIndex((item) => item.id === state.currentId)
-  const hasError = () => state.status === 'error'
 
   /** 取消排队中的自动重试；reset 为真时同时清零重试次数（用户手动操作或播放成功）。 */
   function stopAutoRetry(reset = true): void {
@@ -89,10 +98,7 @@ export function createPlaylist(
 
   /** 出错后按 5/10/20 秒自动重试同一首（play() 会 seek 回 retryAt）；用完后保留错误等用户手动重试。 */
   function scheduleAutoRetry(message: string): void {
-    if (autoRetryTimer !== undefined) {
-      clearInterval(autoRetryTimer)
-      autoRetryTimer = undefined
-    }
+    stopAutoRetry(false)
     const delay = AUTO_RETRY_DELAYS[autoRetryAttempt]
     if (delay === undefined) {
       patch({ status: 'error', error: message, autoRetryIn: 0 })
@@ -100,21 +106,16 @@ export function createPlaylist(
     }
     autoRetryAttempt += 1
     let left = delay
-    patch({ status: 'error', error: message, autoRetryIn: left })
     autoRetryTimer = setInterval(() => {
       left -= 1
       if (left > 0) {
         patch({ autoRetryIn: left })
         return
       }
-      if (autoRetryTimer !== undefined) {
-        clearInterval(autoRetryTimer)
-        autoRetryTimer = undefined
-      }
-      patch({ autoRetryIn: 0 })
-      autoRetrying = true
-      void play().finally(() => { autoRetrying = false })
+      void startTrack(state.currentId, true)
     }, 1000)
+    // 先登记定时器，订阅者在收到错误的同一帧就能取消它。
+    patch({ status: 'error', error: message, autoRetryIn: left })
   }
 
   function add(track: PlaylistTrack): string {
@@ -138,66 +139,100 @@ export function createPlaylist(
     patch({ items: state.items.map((item) => item.id === id ? updated : item) })
   }
 
-  async function play(id = state.currentId ?? state.items[0]?.id): Promise<void> {
+  function play(id = state.currentId ?? state.items[0]?.id): Promise<void> {
+    return startTrack(id, false)
+  }
+
+  async function startTrack(id: string | null | undefined, automatic: boolean): Promise<void> {
     const track = state.items.find((item) => item.id === id)
     if (!track) return
-    // 用户主动播放：取消自动重试并重新计数；自动重试触发的 play 保留计数。
-    if (!autoRetrying) stopAutoRetry(true)
+    // 只有这次定时触发的请求保留退避次数。解析期间手动切歌仍然重新计数。
+    stopAutoRetry(!automatic)
     // 同一首在出错后重试：回到失败时的进度，而不是从 0 开始。
     // 进度存在 retryAt 里，这样即使重试时解析也失败（比如 60s 超时），下一次重试仍能接上。
-    const retry = track.id === state.currentId && state.status === 'error'
+    const retry = track.id === state.currentId
+      && (state.status === 'error' || !state.source || pausedSource === 'failed')
     if (!retry) retryAt = 0
     const resumeAt = retry ? retryAt : 0
     const token = ++generation
     const target = player
-    target?.pause()
+    const hadSource = !!state.source
     const history = pushHistory(state.history, track.id)
     patch({ currentId: track.id, status: 'resolving', error: '', source: null, history })
     try {
+      if (token !== generation) return
       if (!target) throw new Error('播放器尚未连接')
+      // 在等待新音源前卸掉旧音源，清空时间、缓冲和恢复任务。重试位置已独立保存。
+      if (hadSource) target.load({})
       const source = await resolve(track)
       if (token !== generation) return
       if (!source.file && !source.url) throw new Error('没有可播放的音频地址')
       patch({ source, status: 'loading' })
+      if (token !== generation) return
       target.load(source)
+      if (token !== generation) return
       if (resumeAt > 0) target.seek?.(resumeAt)
-      await target.play()
-      if (token === generation && resumeAt > 0) {
-        // 有的流会丢掉加载前设置的起播位置，播起来后校正一次。
-        if (Math.abs((target.position?.() ?? 0) - resumeAt) > 1) target.seek?.(resumeAt)
-      }
-      if (token === generation && !hasError() && !['buffering', 'paused'].includes(state.status)) {
-        patch({ status: 'playing' })
-        retryAt = 0
-        stopAutoRetry(true)
-      }
+      await playLoaded(target, token, resumeAt)
     } catch (error) {
       if (token !== generation) return
       const message = error instanceof Error ? error.message : String(error)
-      // 播放器都没连上时自动重试没有意义，直接把错误留给界面。
-      if (target) scheduleAutoRetry(message)
-      else patch({ status: 'error', error: message, autoRetryIn: 0 })
+      if (!target) patch({ status: 'error', error: message, autoRetryIn: 0 })
+      else if (state.source) fail(message)
+      else scheduleAutoRetry(message)
     }
   }
 
   function pause(): void {
     stopAutoRetry(true)
     ++generation
+    const failed = state.status === 'error'
+    if (state.source && !failed && !pausedSource) {
+      pausedSource = 'ready'
+      // 媒体失效后 currentTime 可能归零，先记下用户暂停的位置。
+      retryAt = player?.position?.() ?? 0
+    }
     player?.pause()
-    patch({ status: state.currentId ? 'paused' : 'idle' })
+    if (failed && state.source) player?.load({})
+    patch({ status: state.currentId ? 'paused' : 'idle', error: '', source: failed ? null : state.source })
+  }
+
+  /** 初播和继续共用同一条完成路径。媒体错误事件会使这次请求失效。 */
+  async function playLoaded(target: PlaylistPlayer, token: number, resumeAt = 0): Promise<void> {
+    if (token !== generation) return
+    try {
+      await target.play()
+      if (token !== generation || state.status === 'paused' || state.status === 'ended') return
+      // 有的流会丢掉加载前设置的起播位置，播起来后校正一次。
+      if (resumeAt > 0 && Math.abs((target.position?.() ?? 0) - resumeAt) > 1) target.seek?.(resumeAt)
+      if (token !== generation || state.status === 'buffering') return
+      patch({ status: 'playing' })
+      retryAt = 0
+      stopAutoRetry()
+    } catch (error) {
+      if (token === generation) fail(error instanceof Error ? error.message : String(error))
+    }
   }
 
   async function resume(): Promise<void> {
-    if (!state.currentId) return play()
-    if (!state.source || !player || state.status === 'error' || state.status === 'ended') return play()
+    if (canPausePlayback(state.status)) return
+    if (!player || !state.source || !state.currentId || state.status === 'error' || state.status === 'ended'
+      || pausedSource === 'failed') return play()
+    pausedSource = null
     const token = ++generation
+    const target = player
     patch({ status: 'loading' })
-    try {
-      await player.play()
-      if (token === generation && !hasError() && !['buffering', 'paused'].includes(state.status)) patch({ status: 'playing' })
-    } catch (error) {
-      if (token === generation) fail(String(error))
-    }
+    await playLoaded(target, token)
+  }
+
+  async function toggle(): Promise<void> {
+    if (canPausePlayback(state.status)) pause()
+    else await resume()
+  }
+
+  function seek(seconds: number): void {
+    if (!state.source || state.status === 'error' || !Number.isFinite(seconds)) return
+    if (pausedSource) retryAt = seconds
+    player?.seek?.(seconds)
   }
 
   function setMode(mode: PlaybackMode): void {
@@ -252,7 +287,7 @@ export function createPlaylist(
   function remove(id: string): void {
     const oldIndex = index()
     const isCurrent = id === state.currentId
-    const shouldContinue = ['playing', 'loading', 'buffering', 'resolving'].includes(state.status)
+    const shouldContinue = canPausePlayback(state.status)
     const items = state.items.filter((item) => item.id !== id)
     const history = state.history.filter((entry) => entry !== id)
     if (!isCurrent) { patch({ items, history }); return }
@@ -323,7 +358,14 @@ export function createPlaylist(
   }
 
   function fail(error: string): void {
-    if (!state.source) return
+    if (!state.source || state.status === 'error' || state.status === 'ended') return
+    if (pausedSource) {
+      // 保留暂停时的时间轴，直到用户主动继续才重新解析。
+      pausedSource = 'failed'
+      return
+    }
+    // 一次请求可能同时收到 error 事件和 Promise 拒绝，第一条失败通知终结该请求。
+    ++generation
     // 断流时记下进度；即使之后重试的解析也失败，再次重试仍回到这里。
     retryAt = Math.max(retryAt, player?.position?.() ?? 0)
     // 先自动重试（5/10/20 秒），成功后从 retryAt 续播；用完后保留错误等用户手动重试。
@@ -331,6 +373,7 @@ export function createPlaylist(
   }
 
   function syncPlaying(playing: boolean): void {
+    if (!state.source || (playing && pausedSource)) return
     if (['loading', 'buffering', 'playing', 'paused'].includes(state.status) || (playing && state.status === 'ended')) {
       patch({ status: playing ? 'playing' : 'paused' })
     }
@@ -348,7 +391,7 @@ export function createPlaylist(
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    add, updateMetadata, play, pause, resume, next, previous, ended, remove, clear, replace, setItems, dispose, connect, fail, syncPlaying,
+    add, updateMetadata, play, pause, resume, toggle, seek, next, previous, ended, remove, clear, replace, setItems, dispose, connect, fail, syncPlaying,
     setMode, canNext, canPrevious, syncBuffering,
   }
 }

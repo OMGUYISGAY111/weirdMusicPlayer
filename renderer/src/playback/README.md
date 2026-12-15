@@ -6,7 +6,7 @@
 ## 文件负责功能
 
 ### 契约与能力上报
-types.ts - 契约
+types.ts - 界面操作契约 `PlayerPlayback` 和媒体控制器契约 `PlaybackController`
 levels.ts - 默认音量与 0～1 比例限制，由控制器和界面共同使用
 supportedAudioTypes.ts   把运行时解码能力报给宿主
 
@@ -26,12 +26,14 @@ hostMediaController.ts   把 host 的部分功能注入控制器
 ### 一条链路的全貌
 
 ```
-内置皮肤 → skins/usePlayer.ts              读取快照，转发操作与事件
-        │
-AudioPlayer.vue / QueuePlayer.vue          持有或注入 PlaybackController
-        │  load / play / pause / seek / setVolume
-        ▼
-createHostMediaController()                 组合根（11 行，唯一碰 host 的地方）
+皮肤 → skins/usePlayer.ts → PlayerPlayback
+                          ├─ 队列 → playlist.ts → playbackAdapter.ts ┐
+                          └─ 独立播放器 ─────────────────────────────┤
+音量和静音 ──────────────────────────────────────────────────────────┘
+                                     ↓
+                          PlaybackController
+                                     ↓
+createHostMediaController()                 注入宿主能力
         │  注入 sourceError / recoverSource / log
         ▼
 createMediaElementController()              内核：new Audio() + 状态机
@@ -79,6 +81,8 @@ const off = controller.on('timeupdate', () => {
 ```
 
 监听器异常会被 `try/catch` 兜住并 `console.error`，一个坏监听器不会中断播放；`on()` 返回取消订阅函数。
+
+队列通过 `playbackAdapter.ts` 接收媒体事件。控制器已发出的 `error` 由订阅者转交队列一次。队列也支持直接拒绝播放请求的控制器。切歌时空源加载会重置媒体快照并停止诊断计时，下一首的解析由队列负责。
 
 ### 四个命令的关键实现
 

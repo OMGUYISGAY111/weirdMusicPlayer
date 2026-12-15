@@ -6,6 +6,10 @@ static void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 
+var sources = MediaSourceRegistry.CreateDefault();
+await SourceChecks.Run(sources);
+var playback = new AudioRequest(new HashSet<string> { YoutubeResolver.OpusMime });
+
 // 搜索和解析共用此工厂，防止系统代理再次混入 B站 API / CDN 请求。
 foreach (var useCookies in new[] { true, false })
 {
@@ -57,8 +61,7 @@ if (args.Length > 1 && args[0] == "--info-youtube")
     using var infoTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
     try
     {
-        var info = await YoutubeResolver.GetVideoInfoAsync(args[1],
-            Environment.GetEnvironmentVariable("MUSICPLAYER_PROXY") ?? SystemProxy.Detect(), infoTimeout.Token);
+        var info = await sources.Get(YoutubeSource.Id).GetVideoInfoAsync(args[1], infoTimeout.Token);
         Console.WriteLine(JsonSerializer.Serialize(info));
         Check(!string.IsNullOrWhiteSpace(info.Title) && !string.IsNullOrWhiteSpace(info.Thumbnail), "YouTube 真实视频标题或封面缺失");
     }
@@ -90,7 +93,7 @@ if (args.Length > 1 && args[0] == "--info-bili")
     using var infoTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     try
     {
-        var info = await BilibiliResolver.GetVideoInfoAsync(args[1], infoTimeout.Token);
+        var info = await sources.Get(BilibiliSource.Id).GetVideoInfoAsync(args[1], infoTimeout.Token);
         Console.WriteLine(JsonSerializer.Serialize(info));
         Check(!string.IsNullOrWhiteSpace(info.Title) && !string.IsNullOrWhiteSpace(info.Thumbnail), "真实视频标题或封面缺失");
     }
@@ -250,8 +253,7 @@ if (args.Length > 1 && args[0] == "--resolve-youtube")
     using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
     try
     {
-        var track = await YoutubeResolver.ResolveAsync(args[1],
-            Environment.GetEnvironmentVariable("MUSICPLAYER_PROXY") ?? SystemProxy.Detect(), timeout.Token);
+        var track = await sources.ResolveAsync(YoutubeSource.Id, args[1], playback, timeout.Token);
         Console.WriteLine(JsonSerializer.Serialize(new { track.Id, track.Title, track.Duration, track.MimeType }));
         Check(Uri.TryCreate(track.Url, UriKind.Absolute, out _), "YouTube 音频地址缺失");
     }
@@ -263,7 +265,7 @@ if (args.Length > 1 && args[0] == "--resolve-bili")
     using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
     try
     {
-        var track = await BilibiliResolver.ResolveAsync(args[1], timeout.Token);
+        var track = await sources.ResolveAsync(BilibiliSource.Id, args[1], playback, timeout.Token);
         Console.WriteLine(JsonSerializer.Serialize(new { track.Id, track.Title, track.Duration, track.MimeType }));
         Check(Uri.TryCreate(track.Url, UriKind.Absolute, out _), "音频地址缺失");
     }
@@ -278,11 +280,12 @@ if (args.Contains("--live"))
 {
     var keyword = args.Length > 1 ? args[1] : "晴天 周杰伦 叶惠美";
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(65));
-    async Task Probe(string source, Func<Task<IReadOnlyList<MediaSearchItem>>> search)
+    async Task Probe(IMediaSource site)
     {
+        var source = site.Key;
         try
         {
-            var items = await search();
+            var items = await site.SearchAsync(keyword, 3, timeout.Token);
             Console.WriteLine(JsonSerializer.Serialize(new { source, keyword, items }));
             if (items.Count == 0) Environment.ExitCode = 1;
         }
@@ -292,7 +295,5 @@ if (args.Contains("--live"))
             Environment.ExitCode = 1;
         }
     }
-    await Task.WhenAll(
-        Probe("bilibili", () => BilibiliSearch.SearchAsync(keyword, 3, timeout.Token)),
-        Probe("youtube", () => YoutubeSearch.SearchAsync(keyword, 3, SystemProxy.Detect(), timeout.Token)));
+    await Task.WhenAll(sources.All.Select(Probe));
 }

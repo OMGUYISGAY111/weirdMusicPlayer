@@ -17,6 +17,19 @@ test('旧皮肤无需更新，新注册功能按优先级自动出现在更多�
   assert.equal(layout.fallback.value, true)
 })
 
+test('搜索随皮肤入口在播放条和更多之间切换，不影响独立播放器', () => {
+  const queue = createLayout(() => ({ search: { size: 'large' }, queue: {} }))
+  const standalone = createLayout(() => ({ volume: {} }))
+  queue.claim('queue')
+  queue.claim('more')
+  assert.deepEqual(queue.overflow.value, ['search'])
+  const search = queue.claim('search')
+  assert.deepEqual(queue.overflow.value, [])
+  search.release()
+  assert.deepEqual(queue.overflow.value, ['search'])
+  assert.deepEqual(standalone.overflow.value, ['volume'])
+})
+
 test('同功能只展示一次，条件插槽卸载后恢复备用位置或公共入口', () => {
   const layout = createLayout(() => ({ volume: {} }))
   const first = layout.claim('volume')

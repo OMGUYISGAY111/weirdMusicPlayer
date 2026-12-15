@@ -4,7 +4,9 @@ import { usePlaylistStore } from '@/stores/playlist'
 import { useSettingsStore } from '@/stores/settings'
 import { PLAYBACK_MODES, type PlaybackMode } from '@/playlist/modes'
 import type { Feature } from './types'
+import SearchPanel from './SearchPanel.vue'
 import QueuePanel from './QueuePanel.vue'
+import LibraryPanel from './LibraryPanel.vue'
 
 /** 每个模式的文案和图标（`<path d>` 列表，24×24 视角，描边用 currentColor 跟随主题色） */
 const MODE_VIEWS = {
@@ -107,6 +109,12 @@ export function useQueueFeatures() {
         return MODE_VIEWS[next].label
       },
     },
+    search: {
+      label: '搜索音乐',
+      paths: ['M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0', 'm16 16 5 5'],
+      panel: SearchPanel,
+      size: 'large',
+    },
     queue: {
       get label() { return playlist.queueName },
       get hint() { return playlist.state.items.length + ' 首' },
@@ -116,6 +124,42 @@ export function useQueueFeatures() {
       },
       paths: ['M4 6.6h11.2M4 12h11.2M4 17.4h6.6', 'M15.6 14v6l5-3Z'],
       panel: QueuePanel,
+    },
+    library: {
+      label: '歌单管理',
+      get hint() { return playlist.playlists.length + ' 份歌单' },
+      paths: ['M4 5v14M8 5v14M12 5v14M16 6l4 12'],
+      panel: LibraryPanel,
+      size: 'large',
+    },
+    settings: {
+      label: '设置',
+      paths: ['M3 7h3m5 0h10M3 17h10m5 0h3', 'M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0'],
+      closeOnRun: true,
+      run: () => settings.show(),
+    },
+    desktop: {
+      get label() { return settings.desktop ? '退出桌面模式' : '桌面模式' },
+      get disabled() { return !host.desktopAvailable },
+      get hint() { return this.disabled ? '需要桌面客户端' : settings.desktop ? '恢复原窗口' : '无边框 · 可拖动和置顶' },
+      paths: ['M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z', 'M9 20h6m-3-4v4M7 9h10m-10 3h5'],
+      closeOnRun: true,
+      run: () => settings.setDesktop(!settings.desktop),
+    },
+    compact: {
+      get label() { return settings.compact ? '返回完整模式' : '紧凑模式' },
+      get disabled() { return !settings.canToggleCompact },
+      get hint() {
+        if (this.disabled) return '请先退出桌面模式'
+        return settings.compact ? '显示原页面' : '只显示播放器'
+      },
+      get paths() {
+        return settings.compact
+          ? ['M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5']
+          : ['M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5']
+      },
+      closeOnRun: true,
+      run: () => settings.toggleCompact(),
     },
     download: {
       onShow: readDirectory,
@@ -133,6 +177,12 @@ export function useQueueFeatures() {
       get disabled() { return !inHost.value },
       paths: ['M4 7.5a2 2 0 0 1 2-2h3l1.6 2H18a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9Z'],
       run: () => host.openDownloadFolder(),
+    },
+    logs: {
+      label: '打开日志',
+      get disabled() { return !inHost.value },
+      paths: ['M6 3h8l4 4v14H6z', 'M14 3v5h4M9 12h6m-6 4h4'],
+      run: () => host.openLogFolder(),
     },
   } satisfies Record<string, Feature>
 }

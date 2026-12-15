@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { host } from '@/bridge/host'
+import { useSettingsStore } from '@/stores/settings'
+
+defineProps<{ status: string }>()
+const settings = useSettingsStore()
+</script>
+
+<template>
+  <div class="desktop-bar" data-desktop-surface role="group" aria-label="桌面播放器窗口">
+    <div class="grip" title="按住拖动窗口" @mousedown.left.prevent="host.dragDesktopWindow()">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5 3h.1M10 3h.1M5 8h.1M10 8h.1M5 13h.1M10 13h.1" stroke-width="2.6" />
+      </svg>
+      <span>{{ status }}</span>
+    </div>
+    <button type="button" class="mp-icon-btn pin" :aria-pressed="settings.pinned"
+      aria-label="窗口置顶" :title="settings.pinned ? '取消置顶' : '窗口置顶'" @click="settings.pinned = !settings.pinned">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8m-7 0v6l-4 4v1h14v-1l-4-4V4m-3 11v6" /></svg>
+    </button>
+    <button type="button" class="mp-icon-btn" title="最小化" aria-label="最小化" @click="host.minimize()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16h14" /></svg>
+    </button>
+    <button type="button" class="mp-icon-btn" title="退出桌面模式" aria-label="退出桌面模式" @click="settings.setDesktop(false)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 9h16M9 9v10" /></svg>
+    </button>
+    <button type="button" class="mp-icon-btn quit" title="关闭播放器" aria-label="关闭播放器" @click="host.closeWindow()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.desktop-bar {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 5px 2px 10px;
+  border: 1px solid var(--mp-border);
+  border-radius: 18px;
+  background: var(--mp-panel);
+  color: var(--mp-dim);
+  font-size: 12px;
+}
+.grip { display: flex; align-items: center; gap: 6px; width: 142px; min-width: 0; height: 28px; cursor: move; }
+.grip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button { width: 28px; height: 28px; flex: none; }
+.pin[aria-pressed=true] { background: var(--mp-accent-soft); color: var(--mp-accent); }
+.quit:hover { color: var(--mp-danger); }
+</style>

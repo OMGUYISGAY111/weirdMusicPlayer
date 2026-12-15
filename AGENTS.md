@@ -6,6 +6,20 @@
 - 已修复的坑不删除，编号只增不减 —— 它的价值是防复发，不是待办。同一个坑复发时在原条目下补一行，不新开条目。
 - 坑的「现象 / 根因 / 解法」以 `rules/pitfalls.md` 为准；README 和 `docs/` 只写设计理由，不重复排查过程。
 
+## 产品与复杂度约束
+
+- 每次开发必须对应明确、可观察的用户需求。
+- 不为尚未确定的未来需求提前建立扩展机制。
+- 引入新抽象时，说明现有实现遇到了什么具体困难。
+- 优先复用现有机制，允许简单直接的局部实现。
+- 禁止在完成需求时顺带开展无关的大规模重构。
+- 功能修改应尽量能够独立验收、独立回滚。
+- 修复问题前优先复现，修复后验证原始操作路径。
+- 不得仅凭编译通过、单元测试通过宣称功能可用。
+- 必须明确区分模拟验证、真实环境验证和未验证内容。
+- 用户可感知的体验问题优先于内部架构完善。
+- 没有明确收益时，维持现状也是合法的技术决策。
+
 ## 单一所有者
 
 一个概念**只能有一处声明**，其余位置一律 import。本节是唯一权威：`rules/pitfalls.md` 记坑，`pre-implementation-inventory` skill 记流程，都不重复这张表。
@@ -23,8 +37,8 @@
 | 9 | 时长格式化 / 时间码 | `renderer/src/lib/format.ts` → `formatTimecode` + `formatDuration` | 1 处实现 | ✅ 已收编 |
 | 10 | 搜索每站条数默认值 | `renderer/src/search/songVideoSearch.ts` → `DEFAULT_LIMIT` | 1 处声明 | ✅ 已收编 |
 | 11 | 宿主方法名单 | `host/HostApi.cs`（源）→ `renderer/src/bridge/host.ts`（镜像） | 待 codegen | ⚠️ 待 codegen |
-| 12 | 代理来源（显式 → 环境变量 → WinINET） | `host/ProxyResolver.cs` | 1 处实现 | ⚠️ 待抽出 |
-| 13 | C# 站点分发 | `host` 侧站点注册表（`IMediaSource`） | 0 处内联分派 | ⚠️ 待抽出 |
+| 12 | 代理来源（显式 → 环境变量 → WinINET） | `host/ProxyResolver.cs` → `Resolve` | 1 处实现 | ✅ 已收编 |
+| 13 | C# 站点分发 | `host/MediaSourceRegistry.cs` → `IMediaSource` + `CreateDefault` | 0 处内联分派 | ✅ 已收编 |
 | 14 | 内置皮肤清单、默认皮肤及键校验 | `renderer/src/skins/registry.ts` → `PLAYER_SKINS` + `DEFAULT_SKIN` + `isSkinId` | 1 处声明 | ✅ 已收编 |
 | 15 | 播放器界面的状态订阅与公共操作 | `renderer/src/skins/usePlayer.ts` → `usePlayer` + `SkinPlayer` | 1 处实现 | ✅ 已收编 |
 | 16 | 默认音量、进度与音量的比例限制 | `renderer/src/playback/levels.ts` → `DEFAULT_VOLUME` + `clamp01` | 1 处实现 | ✅ 已收编 |
@@ -32,6 +46,15 @@
 | 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入 | 每项 1 处注册 | ✅ 已收编 |
 | 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
 | 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 管理状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
+| 21 | 搜索条件、请求和结果 | `renderer/src/stores/search.ts` → `useSearchStore`，输入绑定由 `components/SearchBar.vue` 负责 | 1 处实现 | ✅ 已收编 |
+| 22 | 搜索结果的播放和加入歌单 | `renderer/src/components/SearchResults.vue` → `onPlay` + `onAdd` | 1 处实现 | ✅ 已收编 |
+| 23 | 皮肤播放操作契约与队列接线 | `renderer/src/playback/types.ts` → `PlayerPlayback`，`playlist/playbackAdapter.ts` → `createQueuePlayback`，独立实例由 `skins/usePlayer.ts` 提供默认实现 | 每种场景 1 处 | ✅ 已收编 |
+| 24 | 队列播放键语义、失败处理和重试计时 | `renderer/src/playlist/playlist.ts` → `isPreparing`、`canPausePlayback`、`toggle`、`fail`、`scheduleAutoRetry` | 1 处实现 | ✅ 已收编 |
+| 25 | 紧凑模式偏好、切换与仅播放器布局 | `renderer/src/stores/settings.ts` → `compact` + `canToggleCompact` + `toggleCompact`，`playerOnly` 供 `App.vue` 和 `QueuePlayer.vue` 共用 | 1 处实现 | ✅ 已收编 |
+| 26 | 歌单管理界面 | `renderer/src/components/PlaylistSidebar.vue` 管理列表和导入导出，`PlaylistDetail.vue` 管理当前歌单和歌曲操作 | 页面与浮层各复用同一份组件 | ✅ 已收编 |
+| 27 | 桌面皮肤尺寸与可见区域 | `renderer/src/skins/registry.ts` 声明首选宽度，`renderer/src/desktop/useDesktopWindow.ts` 测量并转换为物理像素 | 1 处测量 | ✅ 已收编 |
+| 28 | 桌面模式切换与窗口管理 | `renderer/src/stores/settings.ts` 管理模式和置顶选择，`host/DesktopWindow.cs` 管理原生裁切、定位、拖动和恢复 | 1 处管理原生窗口 | ✅ 已收编 |
+| 29 | 默认启动页面 | `renderer/src/router/index.ts` 的根路由指定默认页面，未知地址回到根路由 | 1 处声明 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -63,19 +86,30 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 9 时长格式化
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'padStart'
 # 10 搜索每站条数默认值（写死 6 的地方只该有声明这一处）
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'ref\(6\)','DEFAULT_LIMIT = 6'
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'ref\(6\)','DEFAULT_LIMIT = 6','limit = 6','limit: 6'
 # 11 宿主方法名单（对照 bridge/host.ts 的 CefHostApi 接口）
 Get-ChildItem host -Recurse -File -Include *.cs | Select-String -Pattern 'public .*\('
-# 12 代理来源
-Get-ChildItem host -Recurse -File -Include *.cs | Select-String -Pattern 'Options\.Proxy'
+# 12 媒体代理选择（读取点只在 ProxyResolver.cs）
+Get-ChildItem host,tools -Recurse -File -Include *.cs | Select-String -Pattern 'class ProxyResolver','GetEnvironmentVariable\("MUSICPLAYER_PROXY"\)','GetValue\("Proxy(Server|Enable)"\)','SystemProxy\.Detect'
 # 13 C# 站点分发（应为空）
-Get-ChildItem host -Recurse -File -Include *.cs | Select-String -Pattern 'source == "bilibili"'
+Get-Content host/HostApi.cs | Select-String -Pattern 'IsKnownSource','(Bilibili|Youtube)(Source|Resolver|Search)','(source|SourceKind)\s*(==|is|switch)','"bilibili"','"youtube"'
 # 14、15 皮肤清单和共用界面操作
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const PLAYER_SKINS','const DEFAULT_SKIN','function isSkinId','function usePlayer\(','function toggleMute\('
 # 16、17 默认值、比例与皮肤存档
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function clamp01','DEFAULT_VOLUME =','initialVolume = 0.8','defaultVolume: 0.8','music-player\.skin\.','function selectSkin'
 # 18、19、20 播放功能注册、回退与公共面板
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function playerFeatures','function useQueueFeatures','type FeatureId =','function createLayout','const MODE_VIEWS','host\.downloadTrack\(','<FeaturePanel','function provideFeatures'
+# 21、22 搜索入口与结果操作
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "defineStore\('search'",'storeToRefs\(useSearchStore','trackFromSearch\(item\)','playlist\.playNow\(','playlist\.addTo\('
+# 23、24 队列操作 / 失败处理。直接操作控制器只在独立播放器和队列适配器中出现。
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'interface PlayerPlayback','function createQueuePlayback','function isPreparing','function canPausePlayback','function toggle\(','function scheduleAutoRetry','queue\.fail\(','controller\.(play|pause|seek)\('
+# 25、26 紧凑模式和歌单管理
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'music-player\.compact\.','function toggleCompact','const canToggleCompact','compact(\.value)? \|\| (settings\.)?desktop','<QueuePlayer','<SettingsDialog','function confirmDelete','function commitRename','function pickMenu','playlist\.importFromFile\('
+# 27、28 桌面模式尺寸、位置与窗口裁切
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'desktopWidth:', 'function useDesktopWindow', 'function setDesktop\(', 'host\.setDesktopLayout\('
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class DesktopWindow','FormBorderStyle\.None','\.Region = ','\.TopMost = '
+# 29 默认启动页面与路由回退
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "path: '/'",'redirect:', 'HomeView'
 ```
 
 ### 重构的完成定义

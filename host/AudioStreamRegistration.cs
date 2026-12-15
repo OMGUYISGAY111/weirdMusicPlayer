@@ -10,9 +10,9 @@ internal static class AudioStreamRegistration
         catch { return new HashSet<string>(StringComparer.OrdinalIgnoreCase); }
     }
 
-    public static (string Url, string Mode) Register(RemoteAudioTrack track, string? supportedTypes)
+    public static (string Url, string Mode) Register(RemoteAudioTrack track, IReadOnlySet<string> supportedTypes)
     {
-        if (!string.IsNullOrEmpty(track.MimeType) && SupportedTypes(supportedTypes).Contains(track.MimeType))
+        if (!string.IsNullOrEmpty(track.MimeType) && supportedTypes.Contains(track.MimeType))
             return (StreamRegistry.RegisterRemote(track), "direct");
         if (!double.IsFinite(track.Duration) || track.Duration <= 0)
             throw new InvalidOperationException("当前编码需要实时转码，但没有有效时长；暂不支持该直播或未知时长来源。");

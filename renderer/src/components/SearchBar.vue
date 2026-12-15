@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { SEARCH_MODES } from '@/search/modes'
+import { storeToRefs } from 'pinia'
+import { useSearchStore } from '@/stores/search'
+import { SEARCH_MODES, type SearchModeKey } from '@/search/modes'
 import { traceUi } from '@/debug/uiTrace'
 
-withDefaults(defineProps<{ busy?: boolean; canSubmit?: boolean }>(), { busy: false, canSubmit: true })
-const song = defineModel<string>('song', { default: '' })
-const artist = defineModel<string>('artist', { default: '' })
-const album = defineModel<string>('album', { default: '' })
-const url = defineModel<string>('url', { default: '' })
-const mode = defineModel<'song' | 'link'>('mode', { default: 'song' })
+defineProps<{ embedded?: boolean }>()
+const { song, artist, album, videoUrl: url, mode, searching: busy, canSearch: canSubmit } = storeToRefs(useSearchStore())
 defineEmits<{ submit: [] }>()
-// 模式标题只在这里维护；每个模式查哪些站点见 search/modes.ts
-const modes = SEARCH_MODES.map((entry) => ({ key: entry.key, label: entry.label }))
+// 模式标题和来源由 search/modes.ts 统一维护。
+const modes = SEARCH_MODES
 const activeIndex = computed(() => modes.findIndex((item) => item.key === mode.value))
 const hoveredIndex = ref<number | null>(null)
 const captionMode = computed(() => modes[hoveredIndex.value ?? activeIndex.value]!)
@@ -90,9 +88,9 @@ function onOutsidePointerDown(event: PointerEvent): void {
   // 这个标记只服务「这一次点击引发的 focusout」，每次按下都先清掉。
   blankInsideModeRow = false
   // 点卡片、红点、胶囊、圆点、箭头或输入框：交给它们自己的点击处理。
-  if (isInteractiveTarget(target)) return
+  if (form.contains(target) && isInteractiveTarget(target)) return
   const el = target instanceof Element ? target : target.parentElement
-  if (el?.closest(MODE_ROW)) {
+  if (form.contains(target) && el?.closest(MODE_ROW)) {
     // 点圆点那一行的空白：保持展开，别把「点歪几像素」变成「整个搜索区缩回」。
     blankInsideModeRow = true
     hoveredIndex.value = null
@@ -191,12 +189,9 @@ function offsetInForm(el: HTMLElement | null): Point | null {
   return node === form ? { x: x + el.offsetWidth / 2, y: y + el.offsetHeight / 2 } : null
 }
 
-/** 收起状态：红点停在搜索栏中间（模式行高 44、上边距 12，中心在胶囊下方 34px）。 */
+/** 当前模式总在圆点行中间，顶部栏和播放条各自按实际位置计算动画落点。 */
 function barMarkerPoint(): Point | null {
-  const form = searchForm.value
-  const capsule = form?.querySelector<HTMLElement>('.search-capsule')
-  if (!form || !capsule) return null
-  return { x: form.clientWidth / 2, y: capsule.getBoundingClientRect().height + 34 }
+  return offsetInForm(searchForm.value?.querySelector<HTMLElement>('.mode-switch') ?? null)
 }
 
 function slotMarkerPoint(index: number): Point | null {
@@ -243,7 +238,7 @@ async function openPicker(): Promise<void> {
   hoveredIndex.value = null
   openControls('mode-dot')
   traceUi('search.picker.open', { mode: mode.value })
-  // 先在隐藏状态下把红点摆到搜索栏中心（此时没有过渡），再显示并飞向卡片。
+  // 先在隐藏状态下把红点摆到当前模式（此时没有过渡），再显示并飞向卡片。
   const barPoint = barMarkerPoint()
   markerPoint.value = barPoint ?? markerPoint.value
   await nextTick()
@@ -284,7 +279,7 @@ function onMarkerClick(): void {
  * 当前模式的红点：点一下展开 / 收起选模式卡片；
  * 未选中的小圆点保持原来的「直接切换」快捷方式。
  */
-function onModeClick(key: 'song' | 'link'): void {
+function onModeClick(key: SearchModeKey): void {
   if (key !== mode.value) {
     traceUi('search.mode.change', { from: mode.value, to: key, by: 'dot-click' })
     mode.value = key
@@ -298,7 +293,7 @@ function onModeClick(key: 'song' | 'link'): void {
   else openPicker()
 }
 
-function chooseMode(key: 'song' | 'link'): void {
+function chooseMode(key: SearchModeKey): void {
   traceUi('search.mode.change', { from: mode.value, to: key, by: 'picker' })
   mode.value = key
   closePicker(true, 'mode-chosen')
@@ -363,9 +358,9 @@ function moveMode(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <form ref="searchForm" class="search-control" :class="{ 'show-controls': showControls, 'picker-open': pickerOpen, 'marker-visible': markerVisible && !markerLanded }" role="search"
+  <form ref="searchForm" class="search-control" :class="{ embedded, 'show-controls': embedded || showControls, 'picker-open': pickerOpen, 'marker-visible': markerVisible && !markerLanded }" role="search"
     @focusin="onFocusIn" @focusout="onFocusOut" @submit.prevent="$emit('submit')"
-    @keydown.esc="pickerOpen && closePicker(true, 'escape')">
+    @keydown.esc="pickerOpen && onPickerKey($event)">
     <div class="search-capsule" :aria-busy="busy" @click="selectSearch">
       <button class="search-submit" type="submit" :disabled="!canSubmit || busy" :aria-label="busy ? '搜索中' : mode === 'song' ? '搜索歌曲' : '识别视频链接'" :title="mode === 'song' ? '搜索歌曲' : '识别视频链接'">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -373,8 +368,8 @@ function moveMode(event: KeyboardEvent): void {
           <path d="m16 16 4.5 4.5" />
         </svg>
       </button>
-      <input v-if="mode === 'song'" ref="mainInput" v-model="song" class="song-field" aria-label="歌曲名（必填）" placeholder="输入歌曲名" autocomplete="off" required />
-      <input v-else ref="mainInput" v-model="url" class="link-field" aria-label="B站或 YouTube 视频链接" placeholder="粘贴 B站 / YouTube 视频链接" autocomplete="off" type="url" required />
+      <input v-if="mode === 'song'" ref="mainInput" :data-initial-focus="embedded || undefined" v-model="song" class="song-field" aria-label="歌曲名（必填）" placeholder="输入歌曲名" autocomplete="off" required />
+      <input v-else ref="mainInput" :data-initial-focus="embedded || undefined" v-model="url" class="link-field" aria-label="B站或 YouTube 视频链接" placeholder="粘贴 B站 / YouTube 视频链接" autocomplete="off" type="url" required />
       <span v-if="busy" class="search-spinner" aria-hidden="true" />
     </div>
     <div class="mode-switch" role="radiogroup" aria-label="搜索模式" @keydown="moveMode">
@@ -631,4 +626,17 @@ function moveMode(event: KeyboardEvent): void {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* 面板里的控件始终占同一行。点击下方结果时，按钮不会随输入失焦而移位。 */
+.search-control.embedded {
+  display: grid;
+  grid-template-columns: calc(3 * var(--mode-gap)) 1fr auto;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+}
+.embedded .search-capsule, .embedded .optional-fields { grid-column: 1 / -1; }
+.embedded .mode-switch, .embedded .details-toggle { margin: 0; }
+.embedded .mode-caption { height: auto; text-align: left; }
+.embedded .mode-picker { top: var(--search-height); right: auto; left: 0; }
 </style>

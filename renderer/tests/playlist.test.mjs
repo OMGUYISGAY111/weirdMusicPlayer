@@ -71,7 +71,9 @@ test('播放、上一首下一首、结束自动续播，到队尾停止；同�
   queue.ended()
   assert.equal(queue.snapshot().status, 'ended')
   await queue.play('b')
-  assert.deepEqual(loads.map((source) => source.url), ['a.mp3', 'b.mp3', 'a.mp3', 'b.mp3', 'b.mp3'])
+  assert.deepEqual(loads, [
+    { url: 'a.mp3' }, {}, { url: 'b.mp3' }, {}, { url: 'a.mp3' }, {}, { url: 'b.mp3' }, {}, { url: 'b.mp3' },
+  ])
 })
 
 test('快速切歌时忽略旧解析结果和旧解析错误', async () => {
@@ -182,7 +184,7 @@ test('单曲循环自然结束重播当前曲目，手动下一首仍切歌', as
   queue.setMode('repeat-one')
   await queue.play('a')
   await queue.ended()
-  assert.deepEqual(loads.map((source) => source.url), ['a.mp3', 'a.mp3'])
+  assert.deepEqual(loads, [{ url: 'a.mp3' }, {}, { url: 'a.mp3' }])
   await queue.next()
   assert.equal(queue.snapshot().currentId, 'b')
   await queue.ended()
@@ -495,4 +497,3 @@ test('setItems（追加到队列）只重排条目：不打断播放、不动当
   assert.deepEqual([...queue.snapshot().history], ['b'])
   assert.equal(queue.snapshot().currentId, 'b')
 })
-

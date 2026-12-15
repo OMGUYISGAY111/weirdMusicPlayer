@@ -7,7 +7,6 @@ const playlist = usePlaylistStore()
 const rootEl = ref<HTMLElement | null>(null)
 const items = computed(() => playlist.state.items)
 const currentId = computed(() => playlist.state.currentId)
-const status = computed(() => playlist.state.status)
 /** 解析 / 加载 / 缓冲都算「忙」，面板里的当前曲目会标出来（定义在 presentation.ts） */
 const busy = computed(() => statusView(playlist.state).busy)
 
@@ -18,11 +17,7 @@ onMounted(() => {
 /** 点当前曲目 = 暂停 / 继续，点别的曲目 = 在队列里切过去（队列顺序不变） */
 function onPick(id: string): void {
   if (id === currentId.value) {
-    if (status.value === 'playing' || busy.value) {
-      playlist.pause()
-      return
-    }
-    void playlist.resume()
+    void playlist.playback.toggle()
     return
   }
   void playlist.play(id)

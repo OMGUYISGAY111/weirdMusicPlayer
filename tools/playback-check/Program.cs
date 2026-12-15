@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Diagnostics;
 using System.Text.Json;
+using MusicPlayer.Host;
 using CefSharp;
 using CefSharp.WinForms;
 
@@ -9,10 +10,15 @@ internal static class PlaybackCheck
     [STAThread]
     private static int Main(string[] args)
     {
-        var remote = args.Length == 2 && args[0] is "bili" or "youtube";
-        if (args.Length != 2 || !new[] { "dev", "prod", "url", "ranges", "transcode", "direct", "failure", "recovery", "bili", "youtube" }.Contains(args[0]) || (!remote && !File.Exists(args[1])))
+        if (args is ["desktop"]) return DesktopChecks.Run();
+        var sources = MediaSourceRegistry.CreateDefault();
+        var key = args.FirstOrDefault() == "bili" ? BilibiliSource.Id : args.FirstOrDefault();
+        var remote = sources.All.Any(site => site.Key == key);
+        string[] localModes = ["dev", "prod", "url", "ranges", "transcode", "direct", "failure", "recovery"];
+        if (args.Length != 2 || (!remote && (!localModes.Contains(args[0]) || !File.Exists(args[1]))))
         {
-            Console.Error.WriteLine("用法：Playback.Check <dev|prod|url|ranges|transcode> <音频文件绝对路径>，或 <bili|youtube> <视频地址>");
+            var sites = string.Join("|", sources.All.Select(site => site.Key));
+            Console.Error.WriteLine($"用法：Playback.Check <{string.Join("|", localModes)}> <音频文件绝对路径>，或 <bili|{sites}> <视频地址>");
             return 2;
         }
 
@@ -26,7 +32,7 @@ internal static class PlaybackCheck
         var optionsArgs = new List<string> { "--user-data", profile, "--debug-port", "0" };
         if (args[0] == "dev") optionsArgs.Add("--dev");
         if (args[0] == "url") optionsArgs.AddRange(new[] { "--url", "http://127.0.0.1:5173/" });
-        var options = HostType("StartupOptions").GetMethod("Parse")!.Invoke(null, new object[] { optionsArgs.ToArray() });
+        var options = StartupOptions.Parse(optionsArgs.ToArray());
         var target = HostType("WebTarget").GetMethod("Resolve")!.Invoke(null, new[] { options });
         var url = (string)HostType("WebTarget").GetProperty("Url")!.GetValue(target)!;
         if (args[0] == "dev" && !url.StartsWith("http://"))
@@ -38,14 +44,11 @@ internal static class PlaybackCheck
         if (remote)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(95));
-            var task = (Task)(args[0] == "bili"
-                ? HostType("BilibiliResolver").GetMethod("ResolveAsync")!.Invoke(null, new object[] { args[1], timeout.Token })!
-                : HostType("YoutubeResolver").GetMethod("ResolveAsync")!.Invoke(null, new object?[] { args[1], HostType("SystemProxy").GetMethod("Detect")!.Invoke(null, null), timeout.Token, true })!);
-            task.GetAwaiter().GetResult();
-            var track = task.GetType().GetProperty("Result")!.GetValue(task)!;
-            if (args[0] == "bili") RealtimeStreamChecks.ProbeAudio(assembly, track);
-            var registration = ((string Url, string Mode))HostType("AudioStreamRegistration").GetMethod("Register")!
-                .Invoke(null, new object[] { track, "[\"audio/webm; codecs=\\\"opus\\\"\"]" })!;
+            var supported = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { YoutubeResolver.OpusMime };
+            var track = sources.ResolveAsync(key!, args[1], new AudioRequest(supported), timeout.Token)
+                .GetAwaiter().GetResult();
+            var registration = AudioStreamRegistration.Register(track, supported);
+            if (registration.Mode == "transcode") RealtimeStreamChecks.ProbeAudio(assembly, track);
             streamUrl = registration.Url;
             Console.WriteLine($"Resolved {args[0]}: mode={registration.Mode}");
         }
@@ -69,7 +72,7 @@ internal static class PlaybackCheck
             { "broken", "Incomplete fixture", "", 48d, Path.GetFullPath(args[1]), "audio/wav", new Dictionary<string, string>(), null })!;
             streamUrl = (string)HostType("StreamRegistry").GetMethod("RegisterTranscoded")!.Invoke(null, new[] { incomplete })!;
         }
-        using var direct = args[0] == "direct" ? new DirectStreamChecks(assembly, args[1]) : null;
+        using var direct = args[0] == "direct" ? new DirectStreamChecks(args[1]) : null;
         if (direct != null) streamUrl = direct.Url;
         var exitCode = 1;
         using (var form = new Form { Opacity = 0, ShowInTaskbar = false })

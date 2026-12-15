@@ -9,17 +9,7 @@ import SettingsButton from './SettingsButton.vue'
  *
  * `elevated`：内容区已经滚到栏下面，需要一条阴影把「浮在上面」表达出来（样式在 App.vue 的外壳里）。
  */
-withDefaults(defineProps<{ busy?: boolean; canSubmit?: boolean; elevated?: boolean }>(), {
-  busy: false,
-  canSubmit: true,
-  elevated: false,
-})
-
-const song = defineModel<string>('song', { default: '' })
-const artist = defineModel<string>('artist', { default: '' })
-const album = defineModel<string>('album', { default: '' })
-const url = defineModel<string>('url', { default: '' })
-const mode = defineModel<'song' | 'link'>('mode', { default: 'song' })
+defineProps<{ elevated?: boolean }>()
 const emit = defineEmits<{ submit: [] }>()
 </script>
 
@@ -28,16 +18,7 @@ const emit = defineEmits<{ submit: [] }>()
     <div class="header-row">
       <!-- 左右两块等宽占位：搜索栏保持居中，设置按钮贴在右边缘 -->
       <span class="header-slot" aria-hidden="true" />
-      <SearchBar
-        v-model:song="song"
-        v-model:artist="artist"
-        v-model:album="album"
-        v-model:url="url"
-        v-model:mode="mode"
-        :busy="busy"
-        :can-submit="canSubmit"
-        @submit="emit('submit')"
-      />
+      <SearchBar @submit="emit('submit')" />
       <div class="header-slot header-actions">
         <SettingsButton />
       </div>

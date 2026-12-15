@@ -17,7 +17,7 @@ function seek(event: Event): void {
 
 <template>
   <div class="aqua">
-    <div class="shell">
+    <div class="shell" data-desktop-surface>
       <div class="left">
         <span class="mark" aria-hidden="true"><i :class="{ lit: player.playing }" /> AQUA</span>
         <PlayerTransport :player="player" />
@@ -58,13 +58,14 @@ function seek(event: Event): void {
         <div class="extras">
           <slot name="mode"><FeatureSlot name="mode" /></slot>
           <slot name="actions">
+            <FeatureSlot name="search" />
             <FeatureSlot name="queue" />
             <FeatureSlot name="more" />
           </slot>
         </div>
       </div>
     </div>
-    <p v-if="player.errorMessage" role="alert">{{ player.errorMessage }}</p>
+    <p v-if="player.errorMessage" role="alert" data-desktop-surface>{{ player.errorMessage }}</p>
   </div>
 </template>
 
@@ -96,6 +97,7 @@ function seek(event: Event): void {
     0 8px 13px -7px var(--mp-aqua-edge);
 }
 
+.desktop .shell { border-radius: 14% / 50%; }
 .left, .right { display: grid; justify-items: center; align-content: center; gap: 6px; }
 .mark {
   display: flex;
@@ -240,7 +242,7 @@ input:focus-visible, .volume button:focus-visible { outline: 2px solid var(--mp-
   .lcd { padding-inline: 16px; }
   .volume { gap: 3px; }
   .level { width: 44px; font-size: 10px; padding: 4px 1px; }
-  .extras :deep(.feature-btn) { width: 32px; height: 32px; }
+  .extras :deep(.feature-btn) { width: 27px; height: 32px; }
 }
 @container (max-width: 390px) {
   .shell { grid-template-columns: 1fr 1fr; height: auto; border-radius: 40px; row-gap: 6px; }

@@ -7,11 +7,13 @@ namespace MusicPlayer.Host;
 /// <summary>yt-dlp 仅解析元数据及音轨 URL，不下载媒体或执行音频后处理。</summary>
 internal static class YoutubeResolver
 {
+    internal const string OpusMime = "audio/webm; codecs=\"opus\"";
+
     public static async Task<RemoteAudioTrack> ResolveAsync(string input, string? proxy,
         CancellationToken cancellationToken = default, bool preferOpus = true)
     {
         var data = await ReadVideoDataAsync(input, proxy, preferOpus, cancellationToken);
-        return Parse(data, proxy) with { SourceKind = "youtube", OriginalUrl = input };
+        return Parse(data, proxy);
     }
 
     /// <summary>只读取视频信息，不要求存在可播放音轨，也不下载媒体。</summary>
@@ -51,9 +53,8 @@ internal static class YoutubeResolver
         foreach (var argument in command.PrefixArguments) start.ArgumentList.Add(argument);
         foreach (var argument in VideoArguments(preferOpus))
             start.ArgumentList.Add(argument);
-        start.ArgumentList.Add("--proxy"); start.ArgumentList.Add(proxy ?? "");
         YtDlpAuthentication.Apply(start);
-        YtDlpRuntime.Apply(start);
+        YtDlpRuntime.Apply(start, proxy);
         start.ArgumentList.Add(input.Trim());
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
@@ -64,9 +65,20 @@ internal static class YoutubeResolver
         await process.WaitForExitAsync(timeout.Token);
         var json = await output;
         var stderr = await errors;
-        if (process.ExitCode != 0) throw new InvalidOperationException(YtDlpAuthentication.DescribeFailure(stderr, process.ExitCode));
+        if (process.ExitCode != 0) throw ResolutionFailure(stderr, process.ExitCode);
         using var doc = JsonDocument.Parse(json);
         return doc.RootElement.Clone();
+    }
+
+    internal static AudioStreamException ResolutionFailure(string stderr, int exitCode)
+    {
+        var message = YtDlpAuthentication.DescribeFailure(stderr, exitCode);
+        var recoverable = message.Contains("超时")
+            || message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Unable to download", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Connection", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("HTTP Error 412", StringComparison.OrdinalIgnoreCase);
+        return new AudioStreamException(message, recoverable);
     }
 
     internal static RemoteAudioTrack Parse(JsonElement data, string? proxy)
@@ -82,7 +94,7 @@ internal static class YoutubeResolver
                     headers[header.Name] = header.Value.GetString()!;
         var mime = (Text("ext"), Text("acodec"), Text("vcodec")) switch
         {
-            ("webm", "opus", "none") => "audio/webm; codecs=\"opus\"",
+            ("webm", "opus", "none") => OpusMime,
             ("webm", "vorbis", "none") => "audio/webm; codecs=\"vorbis\"",
             ("m4a", "mp4a.40.2", _) => "audio/mp4; codecs=\"mp4a.40.2\"",
             ("mp3", _, _) => "audio/mpeg",

@@ -11,6 +11,7 @@
 import { reactive } from 'vue'
 import { supportedAudioTypes } from '../playback/supportedAudioTypes'
 import type { StreamRecoveryResult } from '../playback/streamRecovery'
+import { DEFAULT_LIMIT } from '../search/songVideoSearch'
 import type { RemoteSourceKey } from '../search/sourceKeys'
 
 /** C# 侧 GetHostInfo() 返回的 JSON 结构 */
@@ -42,6 +43,8 @@ export interface CefHostApi {
   minimize(): Promise<void>
   toggleMaximize(): Promise<void>
   closeWindow(): Promise<void>
+  setDesktopLayout(json: string): Promise<boolean>
+  dragDesktopWindow(): Promise<void>
   openDevTools(): Promise<void>
   setZoomLevel(level: number): Promise<void>
   openUserDataFolder(): Promise<void>
@@ -399,6 +402,16 @@ async function invoke<T>(call: (api: CefHostApi) => Promise<T>, fallback: T): Pr
 }
 
 export const host = {
+  get desktopAvailable(): boolean {
+    return hostBridge.ready && typeof window.hostApi?.setDesktopLayout === 'function'
+      && typeof window.hostApi.dragDesktopWindow === 'function'
+  },
+  setDesktopLayout(json: string): Promise<boolean> {
+    return invoke(api => api.setDesktopLayout(json), false)
+  },
+  dragDesktopWindow(): Promise<void> {
+    return invoke(api => api.dragDesktopWindow(), undefined)
+  },
   /** 读取宿主/内核版本等运行环境信息 */
   async info(): Promise<HostInfo> {
     const raw = await invoke<string | null>((api) => api.getHostInfo(), null)
@@ -499,7 +512,7 @@ export const host = {
    * 搜索某个站点：关键词由调用方拼好，站点由调用方决定。
    * 浏览器预览模式没有宿主，返回失败结果（UI 会退化成给站内搜索页链接）。
    */
-  async searchMedia(source: MediaSearchSource, keyword: string, limit = 6): Promise<MediaSearchResult> {
+  async searchMedia(source: MediaSearchSource, keyword: string, limit = DEFAULT_LIMIT): Promise<MediaSearchResult> {
     const empty: MediaSearchResult = { ok: false, source, keyword, items: [], error: '浏览器预览模式没有宿主，无法搜索' }
     const raw = await invoke<string | null>((api) => api.searchMedia(source, keyword, limit), null)
     if (!raw) return empty

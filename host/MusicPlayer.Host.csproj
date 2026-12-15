@@ -27,6 +27,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Playback.Check" />
+    <InternalsVisibleTo Include="MediaSearch.Check" />
     <PackageReference Include="CefSharp.WinForms.NETCore" Version="154.0.340" />
   </ItemGroup>
 

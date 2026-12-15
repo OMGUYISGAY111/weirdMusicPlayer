@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -18,8 +17,11 @@ internal static class YtDlpRuntime
     // 优先独立音轨；只有音视频合并格式时提取其中的音频。
     internal const string AudioFormat = "bestaudio/best[acodec!=none]";
 
-    internal static void Apply(ProcessStartInfo startInfo)
+    internal static void Apply(ProcessStartInfo startInfo, string? proxy)
     {
+        // 未配置时显式直连，避免 yt-dlp 搜索和取流分别继承不同的默认代理。
+        startInfo.ArgumentList.Add("--proxy");
+        startInfo.ArgumentList.Add(proxy ?? "");
         var configured = Environment.GetEnvironmentVariable("MUSICPLAYER_NODE");
         var node = string.IsNullOrWhiteSpace(configured)
             ? YtDlpLocator.FindOnPath("node.exe")
@@ -157,42 +159,4 @@ internal static class YtDlpLocator
 
     /// <summary>PATH 查找（node / python 也走这里，保持旧的调用点不变）</summary>
     internal static string? FindOnPath(string exe) => BundledTools.FindOnPath(exe);
-}
-
-/// <summary>没有显式 --proxy 时，从注册表读 WinINET 代理（Clash 之类常见配置）</summary>
-internal static class SystemProxy
-{
-    public static string? Detect()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                @"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
-            if (key == null)
-            {
-                return null;
-            }
-
-            var enabled = key.GetValue("ProxyEnable") is int value && value == 1;
-            var server = key.GetValue("ProxyServer") as string;
-            if (!enabled || string.IsNullOrWhiteSpace(server))
-            {
-                return null;
-            }
-
-            // 可能是 "http=127.0.0.1:7897;https=..." 或 "127.0.0.1:7897"
-            var httpPart = server.Split(';')
-                .FirstOrDefault(part => part.StartsWith("http=", StringComparison.OrdinalIgnoreCase));
-            if (httpPart != null)
-            {
-                return "http://" + httpPart["http=".Length..];
-            }
-
-            return server.Contains('=') ? null : "http://" + server;
-        }
-        catch
-        {
-            return null;
-        }
-    }
 }

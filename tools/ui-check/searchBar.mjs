@@ -12,6 +12,7 @@
  *                                                  # 自己拉起无头 Chrome，跑完关掉
  *
  * 参数：--url <页面地址>  --cdp <http://127.0.0.1:9333>  --chrome <浏览器 exe>
+ * --compact 使用临时浏览器配置额外检查紧凑模式、歌单与播放连续性。
  * 只用 Node 内置能力（fetch / WebSocket / child_process），不需要装依赖。
  */
 import { spawn } from 'node:child_process';
@@ -25,7 +26,7 @@ const argOf = (name, fallback) => {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
 
-const PAGE = argOf('--url', 'http://127.0.0.1:5173/#/search');
+const PAGE = argOf('--url', 'http://127.0.0.1:5173/');
 const CDP = argOf('--cdp', 'http://127.0.0.1:9333');
 const CHROME = argOf('--chrome', '');
 
@@ -68,6 +69,10 @@ async function openPage() {
   let id = 0;
   ws.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
+    if (message.method === 'Runtime.exceptionThrown') {
+      const details = message.params.exceptionDetails;
+      console.error(details.exception?.description ?? details.text);
+    }
     const waiter = message.id && pending.get(message.id);
     if (!waiter) return;
     pending.delete(message.id);
@@ -103,6 +108,7 @@ async function openPage() {
 
   const state = () => evaluate(`(() => {
     const form = document.querySelector('.search-control');
+    if (!form) return {};
     const input = document.querySelector('.search-capsule input');
     return {
       expanded: form.classList.contains('show-controls'),
@@ -131,10 +137,11 @@ async function openPage() {
     return state();
   };
 
-  return { state, box, dotBoxes, clickAt, evaluate, close: () => ws.close() };
+  return { state, box, dotBoxes, clickAt, evaluate, send, close: () => ws.close() };
 }
 
 async function run() {
+  if (args.includes('--compact') && !CHROME) throw new Error('紧凑模式测试需要 --chrome 创建临时配置');
   if (CHROME) {
     if (!existsSync(CHROME)) throw new Error(`找不到浏览器：${CHROME}`);
     profile = mkdtempSync(join(tmpdir(), 'musicplayer-ui-check-'));
@@ -154,7 +161,15 @@ async function run() {
   await waitForCdp();
   const page = await openPage();
 
+  if (!new URL(PAGE).hash) {
+    check('默认启动直接显示搜索栏、歌单侧栏和播放条', await page.evaluate(`
+      location.hash.split('?')[0] === '#/search' &&
+      ['.app-header .search-control', '.side', '.queue-dock'].every(selector =>
+        document.querySelector(selector)?.getClientRects().length > 0)
+    `));
+  }
   const capsule = await page.box('.search-capsule');
+  if (!capsule) throw new Error('未加载搜索栏 ' + await page.evaluate('document.body.innerText.slice(0, 300)'));
   const inputPoint = { x: capsule.cx - 120, y: capsule.cy };
   const outside = { x: 240, y: 520 };
 
@@ -198,6 +213,10 @@ async function run() {
   })()`);
   check('诊断模式可以用 __uiTrace 打开', trace !== null && trace.enabled === true, trace);
 
+  if (args.includes('--compact')) {
+    const { checkCompact } = await import('./compact.mjs');
+    await checkCompact(page, check);
+  }
   page.close();
 }
 

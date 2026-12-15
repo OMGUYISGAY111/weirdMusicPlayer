@@ -25,9 +25,13 @@ internal static class BilibiliHttp
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
     };
 
-    internal static InvalidOperationException Blocked(string stage) => new(
+    internal static AudioStreamException Blocked(string stage) => new(
         $"{stage}：B站暂时拦截了请求（-412/412）。当前 B站请求已使用直连；" +
-        "若开启了 VPN/TUN 全局代理，请将 bilibili.com 和 bilivideo.com 设置为直连，稍后重试。");
+        "若开启了 VPN/TUN 全局代理，请将 bilibili.com 和 bilivideo.com 设置为直连，稍后重试。", recoverable: true);
+
+    internal static AudioStreamException ApiError(string stage, int code, string message) =>
+        code is -412 or 412 ? Blocked(stage)
+            : new($"{stage}：code={code} {message}", recoverable: code == -500 || message.Contains("超时"));
 }
 
 internal static class BilibiliResolver
@@ -77,8 +81,7 @@ internal static class BilibiliResolver
         var viewCode = viewJson.GetProperty("code").GetInt32();
         if (viewCode != 0)
         {
-            if (viewCode == -412) throw BilibiliHttp.Blocked("取视频信息失败");
-            throw new InvalidOperationException($"取视频信息失败：code={viewCode} {viewJson.GetProperty("message").GetString()}");
+            throw BilibiliHttp.ApiError("取视频信息失败", viewCode, SearchJson.ReadString(viewJson, "message"));
         }
 
         return viewJson.GetProperty("data");
@@ -104,7 +107,7 @@ internal static class BilibiliResolver
         if (cover.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) cover = "https://" + cover[7..];
         var playCount = data.TryGetProperty("stat", out var stat) && stat.ValueKind == JsonValueKind.Object
             ? SearchJson.ReadLong(stat, "view") : 0;
-        return new MediaSearchItem("bilibili", bvid, title, artist, input, cover,
+        return new MediaSearchItem(BilibiliSource.Id, bvid, title, artist, input, cover,
             SearchJson.ReadDouble(data, "duration"), playCount);
     }
 
@@ -135,8 +138,7 @@ internal static class BilibiliResolver
         var playCode = playJson.GetProperty("code").GetInt32();
         if (playCode != 0)
         {
-            if (playCode == -412) throw BilibiliHttp.Blocked("取播放地址失败");
-            throw new InvalidOperationException($"取播放地址失败：code={playCode} {playJson.GetProperty("message").GetString()}");
+            throw BilibiliHttp.ApiError("取播放地址失败", playCode, SearchJson.ReadString(playJson, "message"));
         }
 
         var audios = playJson.GetProperty("data").GetProperty("dash").GetProperty("audio").EnumerateArray().ToList();
@@ -164,7 +166,7 @@ internal static class BilibiliResolver
             {
                 ["User-Agent"] = UserAgent,
                 ["Referer"] = "https://www.bilibili.com/",
-            }, null) { SourceKind = "bilibili", OriginalUrl = input };
+            }, null);
     }
 
     private sealed record CachedMeta(string Title, string Artist, double Duration);

@@ -15,7 +15,7 @@ internal sealed class MainForm : Form
     {
         Options = options;
 
-        Text = options.Dev ? "音乐播放器 · Hello CEF [dev]" : "音乐播放器 · Hello CEF";
+        Text = options.Dev ? "音乐播放器 [dev]" : "音乐播放器";
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(14, 15, 19);
         Font = new Font("Microsoft YaHei UI", 9F);
@@ -26,6 +26,7 @@ internal sealed class MainForm : Form
             Math.Min(1180, Math.Max(760, workArea.Width - 80)),
             Math.Min(780, Math.Max(520, workArea.Height - 80)));
         MinimumSize = new Size(720, 480);
+        Desktop = new DesktopWindow(this);
 
         _browser = new ChromiumWebBrowser(target.Url, requestContext: null)
         {
@@ -36,6 +37,12 @@ internal sealed class MainForm : Form
         // 前端需先 await CefSharp.BindObjectAsync('hostApi') 才会出现 window.hostApi。
         // 方法名从 PascalCase 自动转 camelCase（GetHostInfo -> getHostInfo）。
         _browser.JavascriptObjectRepository.Register("hostApi", new HostApi(this), BindingOptions.DefaultBinder);
+        // 刷新、导航或开发热重载不能把新页面困在无边框小窗里。
+        _browser.FrameLoadStart += (_, e) =>
+        {
+            if (e.Frame.IsMain && IsHandleCreated && !IsDisposed)
+                BeginInvoke(Desktop.Restore);
+        };
 
         // 把页面 console 输出转到调试输出，dev 下排错用
         _browser.ConsoleMessage += (_, e) =>
@@ -50,6 +57,7 @@ internal sealed class MainForm : Form
     }
 
     public StartupOptions Options { get; }
+    internal DesktopWindow Desktop { get; }
 
     public ChromiumWebBrowser Browser => _browser;
 

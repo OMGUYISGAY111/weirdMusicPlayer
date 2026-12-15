@@ -51,9 +51,10 @@ defineExpose({
       <template v-if="$slots.mode" #mode><slot name="mode" /></template>
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
     </component>
-    <div v-if="fallback" class="fallback">
+    <div v-if="fallback" class="fallback" data-desktop-surface>
       <FeatureSlot name="more" fallback />
     </div>
+    <slot name="window" />
     <FeaturePanel />
   </div>
 </template>
@@ -68,5 +69,5 @@ defineExpose({
   border-radius: 50%;
   box-shadow: var(--mp-shadow-sm);
 }
-.player-frame:has(.fallback) :deep(.feature-panel) { bottom: calc(100% + 42px); }
+.player-frame:has(.fallback) { --panel-gap: 42px; }
 </style>

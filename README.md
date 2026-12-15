@@ -2,7 +2,7 @@
 
 一句话：**CEF 内核（CefSharp 154 / Chromium 154）当容器，Vue 3 + TypeScript + Vite 写界面，C# WinForms 做宿主窗口和本地能力。**
 
-![Hello CEF](docs/screenshot.png)
+启动后直接进入音乐搜索页。左侧管理歌单，顶部搜索歌曲，底部控制播放。已开启紧凑模式时，启动后仍只显示播放器。
 
 ## 目录结构
 
@@ -15,7 +15,6 @@ app端/
 │     ├─ main.ts               # 挂载前先完成宿主对象绑定
 │     ├─ App.vue               # ★ 应用外壳：侧边栏 + 顶部搜索栏 + 内容区（RouterView）+ 底部播放条
 │     ├─ router/index.ts       # hash 路由（app:// 与 file:// 下都可靠），meta.sidebar 决定要不要外壳
-│     ├─ stores/app.ts         # Pinia 示例 store
 │     ├─ stores/search.ts      # ★ 搜索状态（关键词 / 模式 / 各站点结果），跨页面保留
 │     ├─ stores/playlist.ts    # 多播放列表仓库（播放队列 + 歌单库 + 导入导出）
 │     ├─ stores/settings.ts    # 设置面板状态
@@ -40,6 +39,8 @@ app端/
 │  ├─ Program.cs               # CEF 初始化、自定义 app:// / stream:// / cover:// 协议注册
 │  ├─ MainForm.cs              # 主窗口 + 注册 hostApi
 │  ├─ HostApi.cs               # ★ 暴露给 JS 的 C# 方法
+│  ├─ MediaSourceRegistry.cs   # 媒体站点接口、内置站点与音轨恢复
+│  ├─ ProxyResolver.cs         # 媒体代理选择
 │  ├─ CoverCache.cs            # ★ 封面本地缓存 + cover:// 协议（去 YouTube 签名、按哈希落盘）
 │  ├─ TrackDownloader.cs       # ★ 下载音频到本地（原始音轨 + 「歌手 - 标题」命名、重名加 (2)）
 │  ├─ Settings.cs              # ★ settings.json 读写、Cookie 文件体检
@@ -140,7 +141,7 @@ pwsh -File tools/make-package.ps1 -FfmpegPath D:\ffmpeg-essentials\ffmpeg.exe  #
 - 别放在 `C:\Program Files` 之类无写权限的目录：程序目录没写权限时连 `userdata.txt` 都存不下。
 - **第一次启动会让使用者选数据目录**（默认 `D:\MusicPlayerData`），选择记在 exe 同目录的 `userdata.txt`；整个文件夹拷走时这个选择跟着走，到了新机器如果那个盘没有，会自动重新弹框。没有 D 盘又不选的话回退 `%LOCALAPPDATA%\MusicPlayer\ver2`。
 - 想要「整个文件夹拷进 U 盘就走」的纯便携模式：在 exe 同目录放一个空文件 `portable.txt`，数据会落在该目录的 `data\`（详见「数据目录」一节）。
-- 打包后建议在**没装 SDK 的机器**上双击验一次：首页能出、能播本地文件、B站能播（有 ffmpeg 时）。
+- 打包后建议在**没装 SDK 的机器**上双击验一次：首次启动可见搜索栏、歌单侧栏和播放条，能播本地文件、B站能播（有 ffmpeg 时）。
 - 还想要 `setup.exe` 安装包（开始菜单 / 卸载项）？本仓库暂未做，`dist\` 可直接喂给 Inno Setup 或 WiX 生成。
 
 > 2026-11-01 实测：`pnpm package` 跑通，`dist\MusicPlayer.Host.exe --user-data <可写目录>` 能正常出窗口、CEF profile 与 `logs\` 都自动建好。注意**数据目录必须可写**，不可写时启动会直接弹「无法创建数据目录 / 数据目录不可写」并退出，此时用 `--user-data` 指到可写位置。
@@ -164,7 +165,7 @@ pwsh -File tools/make-package.ps1 -FfmpegPath D:\ffmpeg-essentials\ffmpeg.exe  #
 宿主有两种加载方式，由 `host/WebTarget.cs` 决定：
 
 1. **dev**：`--dev` 且 `http://127.0.0.1:5173` 可访问 → 直接打开 Vite dev server，热更新可用；同时在 dev 模式开放 `9222` 远程调试端口（Chrome 打开 `chrome://inspect` 可连）。9222 常被本机 Chrome 占用，被占用时宿主会自动关闭该端口，可用 `--debug-port <端口>` 换一个（如 `--debug-port 9333`）。
-   - 走代理时加 `--proxy http://127.0.0.1:7897`：CEF 会用这个代理，并自动 bypass `127.0.0.1`/`localhost`（不影响 `app://`、dev server 和 `stream://` 本地文件）。不传时 CEF 用系统代理，yt-dlp 会自动从注册表读同一个代理。
+   - 走代理时加 `--proxy http://127.0.0.1:7897`：CEF 会用这个代理，并自动 bypass `127.0.0.1`/`localhost`（不影响 `app://`、dev server 和 `stream://` 本地文件）。不传时 CEF 使用系统代理。YouTube 媒体请求依次读取 `--proxy`、`MUSICPLAYER_PROXY` 和 WinINET，均未配置时直连。
 2. **prod**：通过自定义标准协议 **`app://web/index.html`** 读取 `renderer/dist`（`FolderSchemeHandlerFactory`）。
 
 > 为什么不用 `file://`？`file://` 下 ES module 会被 CORS 拦截，页面会白屏。自定义协议既解决这个问题，又能拿到 secure context，后续加本地媒体协议也照这个套路。
@@ -193,7 +194,7 @@ const raw = await window.hostApi.getHostInfo()
 - 浏览器里（`pnpm dev:web`）没有宿主，桥接层自动降级成模拟值，页面照常开发。
 - UI 相关调用必须切到 WinForms 线程（`HostApi.OnUiThread`）。
 
-已有方法：`getHostInfo` / `echo` / `minimize` / `toggleMaximize` / `closeWindow` / `openDevTools` / `setZoomLevel` / `openUserDataFolder` / `openLogFolder` / `recordPlaybackLog` / `registerStream` / `searchMedia` / `getVideoInfo` / `resolveMedia` / `openExternalUrl` / `getSettings` / `pickYouTubeCookiesFile` / `checkCookiesFile` / `saveSettings` / `getDataDirectory` / `chooseDataDirectory` / `exportPlaylists` / `importPlaylists` / `downloadTrack` / `pickDownloadFolder` / `setDownloadFolder` / `openDownloadFolder`。
+可用方法以 [HostApi.cs](host/HostApi.cs) 的公开接口为准。[bridge/host.ts](renderer/src/bridge/host.ts) 维护对应的前端类型和调用封装。
 
 ### 新增一个宿主能力
 
@@ -211,7 +212,7 @@ const raw = await window.hostApi.getHostInfo()
 { path: '/playlist/:id', name: 'playlist', component: () => import('@/views/PlaylistView.vue'), meta: { title: '播放列表', sidebar: true } }
 ```
 
-加了之后页面只渲染**内容区**（`.shell-content`，自己滚动），外壳（侧边栏 / 搜索栏 / 播放条）由 `App.vue` 常驻，换页面时不会重建、也不会滚走。没加 `sidebar` 的页面（首页、播放器调试页）照旧占满整个窗口。
+加了之后页面只渲染**内容区**（`.shell-content`，自己滚动），外壳（侧边栏 / 搜索栏 / 播放条）由 `App.vue` 常驻，换页面时不会重建、也不会滚走。没加 `sidebar` 的页面（如播放器调试页）照旧占满整个窗口。
 
 ### 应用外壳（`App.vue`）
 
@@ -229,12 +230,12 @@ const raw = await window.hostApi.getHostInfo()
 - **只在它真的压住内容时才加阴影**：内容滚到栏下面（`.app-header.is-elevated`，`App.vue` 监听 `.shell-content` 的滚动）或搜索栏展开（`:has(.search-control.show-controls)`）时，栏底浮出一条**只有下边**的渐隐阴影带（`.app-header::after`，14px 高、从 10% 文字色渐变到透明、0.16s 过渡）；空页面上不画这条边，左右两侧也没有阴影。
 
   ![搜索栏展开时盖住内容、内容不动](docs/shell-search-overlay.png)
-- 搜索栏属于外壳，关键词 / 模式 / 结果都在 `stores/search.ts` 里，换页面不丢；在外壳搜索栏回车时如果不在搜索页，会先回搜索页再搜。
+- 顶部栏和播放条共用 `stores/search.ts` 的输入、模式和结果。顶部栏提交后进入搜索页，播放条提交后留在当前页面。
 - 底部播放条也是全局 `position: fixed`，有侧边栏时让开左边一列。
 
 ## 播放器皮肤
 
-在 **设置 → 播放器皮肤** 选择「经典简约」或「蓝色随身听」。底部队列播放条和播放器调试页立即切换，关闭设置即可。队列为空时可在调试页用测试音频预览。蓝色随身听的液晶屏显示歌曲和时间，拖动屏内滑杆跳转，按 − / + 调音量，点击中间的音量表切换静音。
+在 **设置 → 播放器皮肤** 选择「经典简约」或「蓝色随身听」。底部队列播放条和播放器调试页立即切换，关闭设置即可。队列为空时也能从播放条的放大镜开始搜索。蓝色随身听的液晶屏显示歌曲和时间，拖动屏内滑杆跳转，按 − / + 调音量，点击中间的音量表切换静音。
 
 ![蓝色随身听播放条](docs/player-aqua.png)
 
@@ -243,14 +244,15 @@ const raw = await window.hostApi.getHostInfo()
 ### 增加内置皮肤
 
 1. 在 [skins](renderer/src/skins/) 下新建 Vue 组件，接收 `player: SkinPlayer`。通过 [usePlayer](renderer/src/skins/usePlayer.ts) 提供的只读状态和操作绘制界面，可复用 `PlayerTransport.vue` 的切歌和播放按键。用 `FeatureSlot` 选择要直接放在皮肤上的功能，可按需保留 `mode` 和 `actions` 两个兼容插槽。
-2. 在 [registry.ts](renderer/src/skins/registry.ts) 的 `PLAYER_SKINS` 中注册稳定键、显示名和组件。设置选项和键类型从注册表派生。组件配色沿用 [main.css](renderer/src/styles/main.css) 的 `--mp-*` 变量。
-3. 换肤只替换 `AudioPlayer` 内部的视图。保持 `QueuePlayer`、`AudioPlayer` 及其控制器常驻，避免用皮肤键重建播放器。内置皮肤随应用构建，当前不加载外部脚本，也不改变宿主窗口形状。
+2. 在 [registry.ts](renderer/src/skins/registry.ts) 的 `PLAYER_SKINS` 中注册稳定键、显示名、组件和桌面模式首选宽度 `desktopWidth`（CSS 像素）。设置选项和键类型从注册表派生。组件配色沿用 [main.css](renderer/src/styles/main.css) 的 `--mp-*` 变量。
+3. 换肤只替换 `AudioPlayer` 内部的视图。保持 `QueuePlayer`、`AudioPlayer` 及其控制器常驻，避免用皮肤键重建播放器。内置皮肤随应用构建，当前不加载外部脚本。
+4. 桌面模式默认按皮肤根元素裁切。若皮肤有多个独立区域，给每块可见表面加 `data-desktop-surface`，使用四角一致的像素或百分比圆角。挂载到页面外层的模态对话框在卡片上加 `data-desktop-dialog`。
 
 ### 增加播放器功能
 
-每个播放器拥有独立的功能表和面板。通用功能在 [features/registry.ts](renderer/src/features/registry.ts) 的 `common` 中声明，需要队列的功能在 [useQueueFeatures](renderer/src/features/queueFeatures.ts) 中声明。功能键由两张表派生，`more` 留给公共菜单。只有队列播放器注入模式、队列、下载和打开目录，调试页的本地播放器不会控制后台队列。
+每个播放器拥有独立的功能表和面板。通用功能在 [features/registry.ts](renderer/src/features/registry.ts) 的 `common` 中声明，需要队列的功能在 [useQueueFeatures](renderer/src/features/queueFeatures.ts) 中声明。功能键由两张表派生，`more` 留给公共菜单。队列播放器注入播放模式、搜索、队列、歌单管理、设置、界面模式、下载、打开目录和日志。调试页的本地播放器不会控制后台队列。
 
-按 [Feature 类型](renderer/src/features/types.ts) 选择形态。即时操作提供 `paths` 与 `run(player)`，独立面板提供 `paths` 与 `panel`，内嵌控件提供接收 `player` 和 `inMenu` 的 `control`。面板可发出 `close` 事件。长期状态应存在功能层或 store 中，避免跟着皮肤控件销毁。
+按 [Feature 类型](renderer/src/features/types.ts) 选择形态。即时操作提供 `paths` 与 `run(player)`，可用 `closeOnRun: true` 在切换布局或打开对话框前收起菜单并恢复焦点。独立面板提供 `paths` 与 `panel`，内嵌控件提供接收 `player` 和 `inMenu` 的 `control`。面板可发出 `close` 事件。需要更多空间的面板可声明 `size: 'large'`，宽度上限为 820px，高度按播放器上方的可用空间限制。`data-initial-focus` 标记打开时接收焦点的元素。长期状态应存在功能层或 store 中，避免跟着皮肤控件销毁。
 
 例如给通用功能表新增一个回到开头的动作，只需在 `common` 中增加以下条目。
 
@@ -301,10 +303,11 @@ function onPick(event: Event) {
 | `title` / `artist` | `string` | 不传时标题取文件名、副标题显示「本地文件」 |
 | `cover` | `string` | 封面图；不传显示音符占位。http(s) 地址会先走宿主封面缓存（见上文「封面缓存」），缓存和原始地址都失败才退回占位 |
 | `defaultVolume` | `number` | 初始音量 0~1，默认 0.8 |
-| `autoplay` | `boolean` | 元数据就绪后自动播放 |
+| `autoplay` | `boolean` | 独立播放器的元数据就绪后自动播放 |
 | `transport` | `boolean` | 播放按钮两侧显示「上一首 / 下一首」图标按钮（底部播放条打开；演示页不传就还是单个播放键） |
 | `canPrevious` / `canNext` | `boolean` | 上一首 / 下一首是否可用；不可用时按钮半透明 |
-| `canResume` | `boolean` | 没有音源时播放键是否还能点：点了不播放，而是 `emit('resume')`，由调用方解析音源再播（播放条恢复队列后就是这条路） |
+| `playback` | `PlayerPlayback` | 播放条注入队列操作和状态。独立实例默认使用自己的控制器 |
+| `canResume` | `boolean` | 独立实例兼容选项，允许无音源时通过播放键发出 `resume` |
 
 | 事件 | 参数 | 说明 |
 | --- | --- | --- |
@@ -313,14 +316,14 @@ function onPick(event: Event) {
 | `timeupdate` | `currentTime, duration` | 进度变化（约 4 次/秒） |
 | `error` | `message` | 解码/加载失败 |
 | `previous` / `next` | — | 点「上一首 / 下一首」；切歌逻辑由调用方决定（播放队列调 `playlist.previous()/next()`） |
-| `resume` | — | 没有音源时点了播放键；播放条接成 `playlist.resume()`（解析 → 播放） |
+| `resume` | — | 独立实例启用 `canResume` 后，无音源时通知调用方准备音源 |
 
 对外方法（通过 `ref` 调用）：`play()`、`pause()`、`toggle()`、`seekTo(seconds)`、`setVolume(0~1)`、`toggleMute()`。
 
 | 插槽 | 说明 |
 | --- | --- |
 | `mode` | 兼容插槽，内置皮肤默认放播放模式 |
-| `actions` | 兼容插槽，内置队列播放条默认放队列和更多操作。覆盖后未安排的功能会回到公共菜单 |
+| `actions` | 兼容插槽，内置队列播放条默认放搜索、队列和更多操作。覆盖后未安排的功能会回到公共菜单 |
 
 全站配色只走 [`renderer/src/styles/main.css`](renderer/src/styles/main.css) 里的 `--mp-*` 令牌：**组件里不允许再写死色值**，也不再保留 `--bg` / `--panel` / `--accent` 这类旧变量。默认是浅色（白底 + 主题红），换主题只在 `:root` 覆盖变量：
 
@@ -401,7 +404,7 @@ renderer/src/playback/
 | `on(event, handler)` | `loaded / timeupdate / play / pause / ended / statechange / error`，返回取消订阅函数 |
 | `capabilities` | `seek / duration / buffered / volume / audioData`，UI 按它降级（例如 iframe 实现 `buffered=false` 就不画缓冲条、live 流 `duration=false` 显示 LIVE） |
 
-组件侧接线：`watch([file, src])` → `controller.load(...)`；controller 事件 → 同步到视图 refs 并转发 `emit`；卸载时退订 + `controller.dispose()`。
+[usePlayer](renderer/src/skins/usePlayer.ts) 通过 [PlayerPlayback](renderer/src/playback/types.ts) 执行播放、暂停、切换和跳转。独立播放器监听 `file` 和 `src`，自行加载和释放控制器。播放条由 [QueuePlayer](renderer/src/components/QueuePlayer.vue) 持有控制器，注入 [队列操作](renderer/src/playlist/playbackAdapter.ts)。音量和静音直接由控制器处理。
 
 > 新增一种播放形态（以 HLS 为例）：实现同一个 `PlaybackController` 接口 → 用一个工厂按源的 `type` 选择实现即可，`AudioPlayer.vue` 的模板与样式完全不用改。
 
@@ -484,7 +487,7 @@ dotnet run --project tools/playback-check -c Release -- url D:/MusicPlayerData/b
 
 ### B站 / YouTube 在线音频（已实现）
 
-卡顿、缓冲恢复和报错会自动记录到当前数据目录的 `logs` 文件夹；可从首页「打开诊断日志」或播放栏「打开日志」查看，详情见 [诊断日志说明](docs/playback-logs.md)。
+卡顿、缓冲恢复和报错会自动记录到当前数据目录的 `logs` 文件夹；可从播放条的「打开日志」查看，详情见 [诊断日志说明](docs/playback-logs.md)。
 
 现已使用流式播放，不再下载整首歌并转成 MP3 文件：
 
@@ -494,7 +497,7 @@ dotnet run --project tools/playback-check -c Release -- url D:/MusicPlayerData/b
   不支持的编码 → FFmpeg 内存管道实时转码 → 可按需 seek 的虚拟 WAV → 播放器
 ```
 
-B站优先 AAC-LC 192K，当前 CEF 不支持时按需转码；YouTube 优先 WebM/Opus 直接流播放。视频解析器不写入音频文件，旧缓存保留但不再用于这条播放链路。播放列表仅保存原始页面地址，切歌和重试时重新解析临时流；**出错后会自动按 5s / 10s / 20s 重试并回到失败时的进度，三次都失败才需要手动点「重试」**；正常切歌仍从 0 开始（`PlaylistPlayer.position/seek`，自动恢复 `stream://` 时则由 `streamRecovery` 负责 seek 回原位置）。
+B站优先 AAC-LC 192K，当前 CEF 不支持时按需转码；YouTube 优先 WebM/Opus 直接流播放。视频解析器不写入音频文件，旧缓存保留但不再用于这条播放链路。播放列表仅保存原始页面地址，切歌和重试时重新解析临时流；**播放请求失败时按 5s / 10s / 20s 重试，主动暂停后停止自动重试**；正常切歌仍从 0 开始（`PlaylistPlayer.position/seek`，自动恢复 `stream://` 时则由 `streamRecovery` 负责 seek 回原位置）。
 
 完整说明、限制和真实 CEF 验证命令见 [流式播放说明](docs/streaming-playback.md)。
 
@@ -549,6 +552,26 @@ dotnet run --project tools/cover-check -c Release
 
 > 为什么不在渲染进程里自己缓存（IndexedDB / localStorage）：封面是二进制，写 localStorage 会撑爆配额；交给宿主还能顺带绕开防盗链、`http://` 混合内容和签名过期，和 `stream://` 是同一套思路。
 
+### 完整模式和紧凑模式
+
+从播放条的 **⋯ → 紧凑模式** 进入，再用 **⋯ → 返回完整模式** 退出。两款皮肤都能从空队列开始搜索、管理歌单和打开设置。紧凑模式只保留居中的播放器，播放键在解析期间可取消，出错后可重试。窗口大小与系统边框保持原样。
+
+- 搜索和队列仍在播放器上直接打开。**⋯ → 歌单管理** 提供歌单切换、新建、重命名、清空、删除、导入和导出。每份歌单右侧的 ⋯ 可覆盖或追加播放队列。
+- **⋯ → 设置** 打开与页面共用的设置对话框。切换皮肤保持当前播放。下载和日志等宿主操作在浏览器预览中禁用。
+- [App.vue](renderer/src/App.vue) 保持同一个队列播放器和路由内容实例。切换模式不重新创建音频控制器，搜索输入、队列和播放进度继续由原有状态管理。若删除原页面对应的歌单，详情页会切换到剩余歌单。
+- [设置仓库](renderer/src/stores/settings.ts) 在本机记住布局偏好。首次使用默认完整模式，独立调试页不受影响。
+
+### 桌面模式
+
+用 `pnpm dev` 启动 Windows 客户端，从完整或紧凑模式选择 **⋯ → 桌面模式**。更改 C# 后需要重新启动宿主。单独在浏览器中预览时此入口禁用。
+
+- 桌面模式临时只显示播放器，保留普通窗口的布局偏好。此时 **紧凑模式** 或 **返回完整模式** 会置灰。要切换布局，请先选择 **退出桌面模式**，再从 **⋯** 切换。
+- 按住工具条左侧的六点手柄或状态文字拖动。图钉切换置顶，最小化可收进任务栏。**退出桌面模式** 恢复进入前的布局、窗口大小、位置和最大化状态。**关闭播放器** 会退出应用。退出桌面模式会清除置顶选择。
+- 当前窗口切换为无边框，沿用同一个 Chromium 实例、播放控制器、队列和搜索状态。换肤时可见轮廓跟随皮肤尺寸。播放器固定在浏览器底部，上方预留面板空间。展开和收起面板只调整可见区域，浏览器尺寸保持不变。预留的透明部分可以越过屏幕顶边。仅当可见内容放不下时窗口临时下移，收起后回到原位置。
+- [useDesktopWindow.ts](renderer/src/desktop/useDesktopWindow.ts) 把可见区域换算为物理像素，[DesktopWindow.cs](host/DesktopWindow.cs) 将圆角矩形合并成 Windows 窗口区域。轮廓外可透视并点击下层窗口，边缘为硬裁切，不支持逐像素半透明阴影。
+
+在项目根运行 `pnpm build:web`，再运行 `dotnet run --project tools/playback-check -c Release -- desktop`。回归检查使用独立临时配置和隐藏的 CefSharp 窗口。
+
 ### 下载音频（播放条「更多 → 下载这首曲子」）
 
 播放条最右边的 `⋯`（[公共面板](renderer/src/components/FeaturePanel.vue)）展开一个小面板，放低频操作：
@@ -589,7 +612,7 @@ dotnet run --project tools/media-search-check -- --resolve-youtube 'https://www.
 
 方式一（推荐）：播放器内「设置」→ YouTube 登录。
 
-- 点「设置」按钮（首页 / 播放器调试页在右上角，搜索页在搜索栏所在 header 的右侧），选「Cookie 文件」，点「选择文件…」挑导出的 cookies.txt，然后「保存」。也可以选「浏览器」（`edge` / `chrome` / `firefox`，支持 `edge:Default` 这种 profile 写法）直接读已登录浏览器的 Cookie。
+- 点「设置」按钮（搜索页和歌单页在搜索栏右侧，播放器调试页在右上角），选「Cookie 文件」，点「选择文件…」挑导出的 cookies.txt，然后「保存」。也可以选「浏览器」（`edge` / `chrome` / `firefox`，支持 `edge:Default` 这种 profile 写法）直接读已登录浏览器的 Cookie。
 - **保存后立即生效，不用重启**：每次解析 / 搜索 YouTube 时宿主都会把当前配置作为 `--cookies` / `--cookies-from-browser` 传给 yt-dlp。
 - 面板会体检所选文件（是否存在、大小、修改时间、Netscape 格式、youtube.com / google.com 的 Cookie 条数、过期数量），路径不存在时拒绝保存。
 
@@ -607,7 +630,7 @@ Cookie 是登录凭据，不要上传或提交到仓库；过期后需重新导�
 
 #### 设置面板（右上角齿轮）
 
-- 入口：首页、搜索页、播放器调试页的「设置」按钮（搜索页的在搜索栏所在 header 右侧，与搜索胶囊垂直居中）；`Esc` 或点遮罩关闭。
+- 点击搜索栏右侧、播放条更多菜单或播放器调试页中的「设置」按钮打开；`Esc` 或点遮罩关闭。
 - **播放器皮肤**在本机自动保存，浏览器预览也可切换。**数据目录**需重启后生效，**下载目录**改完立即生效，**YouTube 登录**可选择不配置、Cookie 文件或浏览器。
 - 下载与登录设置保存在数据目录下的 `settings.json`（默认 `D:\MusicPlayerData\settings.json`）。
 - 宿主接口：`host.getSettings()` / `host.pickYouTubeCookiesFile()` / `host.checkCookiesFile(path)` / `host.saveSettings({ youtubeCookiesFile, youtubeCookiesBrowser, persistToUserEnvironment })` / `host.getDataDirectory()` / `host.chooseDataDirectory()`，都返回 JSON 字符串，前端只渲染，不自己判断优先级。
@@ -623,9 +646,11 @@ Cookie 是登录凭据，不要上传或提交到仓库；过期后需重新导�
 
 ## 按歌曲信息搜索视频
 
-启动 `pnpm dev` 或构建后 `pnpm start`，在首页点「打开搜索页」（`/#/search`）。**搜索栏在应用外壳里**（侧边栏上方那一行，歌单详情页也有），歌曲名必填，作者和专辑可选；两个平台各自显示结果，默认各 6 条，支持打开、复制视频链接。搜索只获取视频信息，点击「立即播放」会把它插到播放队列里正在播放的下一首并开始解析、在线接收音频（**不往任何歌单里加东西**），点击「加入列表」会让你选择加到哪个歌单（也可以现场新建一个）。
+启动 `pnpm dev` 或构建后 `pnpm start`，根路由 `/` 会直接进入搜索页（`/#/search`）。在歌单详情页可点击侧栏的「搜索音乐」返回。**搜索栏在应用外壳里**（侧边栏上方那一行，歌单详情页也有），歌曲名必填，作者和专辑可选；两个平台各自显示结果，默认各 6 条，支持打开、复制视频链接。搜索只获取视频信息，点击「立即播放」会把它插到播放队列里正在播放的下一首并开始解析、在线接收音频（**不往任何歌单里加东西**），点击「加入列表」会让你选择加到哪个歌单（也可以现场新建一个）。
 
-搜索状态在 `renderer/src/stores/search.ts`（关键词 / 模式 / 每个站点的结果面板 / 链接模式解析结果）。**换页面不会清空搜索结果**：去歌单页转一圈回来，结果和输入都还在；在歌单页按回车会自动回到搜索页再搜。
+**从播放条搜索**。在搜索页或歌单详情页点击放大镜，输入歌名后按 Enter，可展开箭头补充歌手和专辑。点击小圆点切换到链接模式，粘贴 B 站或 YouTube 视频链接。结果中的「立即播放」和「加入列表」都在原地完成。点击外部、关闭按钮或按 Esc 收起面板，模式卡片和歌单菜单会优先处理 Esc。搜索面板不会挤动页面，窄窗口下结果按单列排列。
+
+[搜索面板](renderer/src/features/SearchPanel.vue) 和搜索页复用 [SearchBar](renderer/src/components/SearchBar.vue) 与 [SearchResults](renderer/src/components/SearchResults.vue)。输入、模式、请求和结果保存在 [搜索 store](renderer/src/stores/search.ts) 中，关闭面板后再打开仍能接着看。两套内置皮肤都有直接入口，未放置 `search` 的皮肤可从「更多」进入。
 
 `renderer/src/components/VideoSearch.vue` 只负责画结果面板、选「加入哪个歌单」：
 
@@ -652,7 +677,8 @@ function add(item: MediaSearchItem, playlistId: string | null) {
 
 | Props | 说明 |
 | --- | --- |
-| `limit` | 每个站点最多几条（1~30，默认 6；实际写进 search store） |
+| `limit` | 每个站点最多几条（1~30）。仅显式传值时覆盖 store 的设置，初始值来自 `DEFAULT_LIMIT` |
+| `compact` | 播放条的紧凑布局，隐藏重复标题，歌单选择菜单保留在面板内 |
 | `playlists` | 「加入列表」浮层里可选的目标歌单 |
 
 | 事件 | 说明 |
@@ -670,7 +696,7 @@ await searchSongVideos({ song: '晴天', artist: '周杰伦' }, sourcesForMode('
 ```
 
 - B站搜索由 C# 宿主请求 Web 搜索接口，复用 WBI 签名。接口可能触发风控，失败时提供网页版搜索入口。
-- YouTube 通过 [yt-dlp](https://github.com/yt-dlp/yt-dlp#usage-and-options) 的 `ytsearchN:` 与 `--flat-playlist` 获取结果，需要安装 yt-dlp；搜索无需 ffmpeg 或 YouTube API Key。宿主会沿用系统代理或启动参数 `--proxy`。
+- YouTube 通过 [yt-dlp](https://github.com/yt-dlp/yt-dlp#usage-and-options) 的 `ytsearchN:` 与 `--flat-playlist` 获取结果，需要安装 yt-dlp；搜索无需 ffmpeg 或 YouTube API Key。搜索、视频信息和音轨解析共用 [ProxyResolver](host/ProxyResolver.cs) 选择代理。
 - `pnpm dev:web` 只有浏览器页面，没有 C# 宿主，不能直接获取两站结果，会显示搜索页入口。
 
 ### 搜索模式圆点与焦点处理
@@ -703,13 +729,13 @@ await searchSongVideos({ song: '晴天', artist: '周杰伦' }, sourcesForMode('
 - 组件主动上报的状态变更：`search.controls.open|close`（带 reason）、`search.picker.open|close`、`search.mode.change`、`search.focusout.keep`（谁把收起拦住了）、`search.mode-row-blank`；
 - 开启时先写一条环境快照：`devicePixelRatio`、视口/屏幕尺寸、`prefers-reduced-motion`（他的机器是不是把动画关了）、宿主 DPI 与客户区尺寸 —— 页面缩放 ≈ `dpr ÷ (deviceDpi / 96)`，「他那边字怎么变小了」一眼就能看出来。
 
-日志落在**数据目录的 `logs\playback.jsonl`**（按 2 MB 滚动），事件名为 `ui_trace` / `ui_trace_on` / `ui_trace_off`。让对端点设置里的「打开诊断日志」把该目录发回来即可；`jq "select(.event==\"ui_trace\")"` 或直接搜 `ui_trace` 就能看到时间线。
+日志落在**数据目录的 `logs\playback.jsonl`**（按 2 MB 滚动），事件名为 `ui_trace` / `ui_trace_on` / `ui_trace_off`。让对端点播放条的「打开日志」把该目录发回来即可；`jq "select(.event==\"ui_trace\")"` 或直接搜 `ui_trace` 就能看到时间线。
 
 > 诊断只写日志，不改任何交互行为；宿主没连上（浏览器预览）时 `recordPlaybackLog` 走降级空实现，`__uiTrace.dump()` 仍然可用。
 
-### 搜索的站点注册表（加一个站点只改几处）
+### 前端与宿主的站点注册表
 
-入口、执行、结果面板都不写死站点；所有站点差异集中在一张描述表里：
+前端按站点描述渲染搜索入口和结果面板。
 
 | 位置 | 作用 |
 | --- | --- |
@@ -719,18 +745,19 @@ await searchSongVideos({ song: '晴天', artist: '周杰伦' }, sourcesForMode('
 | [`renderer/src/search/hostSources.ts`](renderer/src/search/hostSources.ts) | 描述表 × 宿主调用，得到 `SEARCH_SOURCES`；组件只依赖它 |
 | [`renderer/src/components/VideoSearch.vue`](renderer/src/components/VideoSearch.vue) | 通用结果列表：按模式渲染站点面板，不出现 `=== 'bilibili'` 这类分支 |
 
-宿主侧对应三个薄路由（`host.ts` 里同名包装）：`searchMedia(source, keyword, limit)`、`getVideoInfo(source, url)`、`resolveMedia(source, url, supportedTypes)`。未知 `source` 会明确返回「暂不支持的站点：xxx」，不会被当成 YouTube 解析；播放列表存档里不认识的 `kind` 也会直接丢弃（见 `playlist/persistence.ts`、`playlist/hostAdapter.ts`）。
+宿主在 [MediaSourceRegistry.cs](host/MediaSourceRegistry.cs) 按键查找 `IMediaSource`。搜索和视频信息直接调用站点方法。播放、下载和断流恢复共用 `ResolveAsync`，由 `AudioRequest` 区分用途。注册表为音轨记录站点键和原始页面地址，恢复时可据此刷新临时音频链接。空键和重复键在注册时被拒绝，查询未知站点会明确报错。
 
-**加一个站点**：① `sourceKeys.ts` 加键 → ② `sources.ts` 补一条描述 → ③ `modes.ts` 决定哪些模式带上它 → ④ 宿主 `HostApi.IsKnownSource` + 搜索/解析实现 → ⑤ 需要时在描述里给 `formatMeta` / `linkHint`。组件、结果面板和播放链路不用改。
+新增站点时，前端在 `sourceKeys.ts` 增加键，在 `sources.ts` 填写描述，再在 `modes.ts` 选择使用它的模式。宿主用同一个区分大小写的键实现 `IMediaSource` 的搜索、视频信息、音轨解析，在 `MediaSourceRegistry.CreateDefault` 注册一次即可。若站点需要代理，可注入 `ProxyResolver`。平台特有的恢复错误由站点用 `AudioStreamException.Recoverable` 标记。沿用现有能力时无需改动 `HostApi` 和前端桥接方法。
 
 验证命令：
 
 ```powershell
 pnpm --filter renderer test # 测试使用 Node 22.18+ 的 TypeScript 类型擦除
-node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" # 搜索栏真实点击回归（先 pnpm dev:web）
-dotnet run --project tools/media-search-check # 本地响应解析检查，无网络请求（含 settings.json 读写与 Cookie 文件体检）
-dotnet run --project tools/media-search-check -- --live # 实际请求两站，各取 3 条链接
-dotnet run --project tools/media-search-check -- --resolve-bili https://www.bilibili.com/video/BV183DFBkEBV # 下载转码验证，缓存到系统临时目录 MusicPlayerBiliProbe
+node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" # 从默认入口检查首屏和搜索栏点击（先 pnpm dev:web）
+node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" --compact # 临时配置和本地 WAV，检查两款皮肤、模式切换及歌单管理
+dotnet run --project tools/media-search-check # 离线检查第三站点的五条路径、代理选择、错误分类、响应解析与设置
+dotnet run --project tools/media-search-check -- --live # 实际请求所有注册站点，各取 3 条链接
+dotnet run --project tools/media-search-check -- --resolve-bili https://www.bilibili.com/video/BV183DFBkEBV # 解析音轨地址及元数据，不保存媒体文件
 ```
 
 2026-10-28 用「晴天 周杰伦 叶惠美」实测，两站均返回 3 条视频链接，YouTube 包含官方 MV。搜索结果受关键词和平台排序影响，不保证是原曲或官方版本。
@@ -756,7 +783,7 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - 播放条上**不再写队列名 / 数量**：队列和来源都在右侧播放列表按钮的面板里（标题是 `播放队列（N 首）`，副标题「从「XX」载入 · 独立于歌单」），上面那一行只留操作和状态。
 - 播放条里的「上一首 / 下一首」是**播放按钮两侧的 SVG 图标**（竖条 + 三角，跟设计稿一致），不在上面那行控件里：`AudioPlayer` 的 `transport` 打开时渲染，文字只在 `title` / `aria-label` 里保留（悬停显示「上一首 / 下一首」），不可用时半透明。
 - 「播放模式」也是播放条里的图标按钮（[模式定义和切换操作](renderer/src/features/queueFeatures.ts)）：图标表示当前模式（顺序 = 列表+下箭头、列表循环 = 循环箭头、单曲循环 = 循环箭头+1、随机 = 交叉箭头），**点一下切到下一个**，切完在按钮下方浮出 1.2 秒的模式名，免得只看图标猜不出来；`title` / `aria-label` 也写着「播放模式：XX（点击切换）」。上面那行控件只剩「打开日志」（解析中时的「取消播放」、出错时的「重试」）和状态文案。
-- **恢复队列后大播放键直接可用**：重启后队列还在、但音源没解析时，中间那个圆形播放键不再灰掉 —— 点一下就是「恢复并播放」（`AudioPlayer` 的 `canResume` → `emit('resume')` → `playlist.resume()`，解析音源再播）。上面那行原来那个多余的「播放」按钮已经删掉；解析中会换成「取消播放」。
+- **播放条和队列当前行共用播放键逻辑**。队列恢复后可直接播放，正在解析时可取消，暂停后继续会复用有效音源。暂停期间音源失效时保持暂停，等用户点击继续才重新解析并回到暂停位置。播放中出错后点击播放会取消倒计时并重新解析。切歌等待期间进度归零，拿到新时长后才能拖动。
 - 老版本升级：第一次启动还没有队列存档时，按**当前选中的歌单**复制一份当队列，看起来和原来一致。
 
 | 数据 | 存储键 | 谁在改 |
@@ -806,9 +833,9 @@ dotnet run --project tools/media-search-check -- --resolve-bili https://www.bili
 - 点任意一首 = 在队列里切到那首（`play`，队列顺序不变）；点当前曲目 = 暂停 / 继续。
 - 每行右边的 `×` = **从播放队列移除这一首**（[`removeFromQueue`](renderer/src/stores/playlist.ts:326) → 播放核心的 `remove`）：只动队列，歌单和「来源」标记都不变；移除的是正在播的那首时，先停掉它，如果当时在播就接着播下一首（队列空了就停）。移除会立刻写进队列存档。
 - 打开时会把当前曲目滚进可视区；队列长了自己滚动。点面板外面或按 `Esc` 收起（`Esc` 收起后焦点回到按钮）。
-- 队列为空时整个播放条都不显示，按钮也跟着藏起来。
+- 搜索页和歌单详情页始终显示播放条。队列为空时播放与切歌按钮禁用，搜索和队列入口仍可用。
 
-手动回归：`pnpm dev` 后播一首歌，点音量右边的按钮 → 面板里应是「播放队列」+ 来源 + 条目；点别的歌能切歌（面板保持展开）、点当前曲目能暂停 / 继续；点某行右边的 `×` → 这一行消失、上方条目数 -1，重开面板仍然是少了一首（存档已更新）；移除正在播的那首 → 接着播下一首；点面板外面或按 `Esc` 收起；把窗口拖窄，浮层不应越出视口。
+手动回归：`pnpm dev` 后播一首歌，点放大镜右边的队列按钮 → 面板里应是「播放队列」+ 来源 + 条目；点别的歌能切歌（面板保持展开）、点当前曲目能暂停 / 继续；点某行右边的 `×` → 这一行消失、上方条目数 -1，重开面板仍然是少了一首（存档已更新）；移除正在播的那首 → 接着播下一首；点面板外面或按 `Esc` 收起；把窗口拖窄，浮层不应越出视口。
 
 实现上是一个播放核心（[`playlist.ts`](renderer/src/playlist/playlist.ts)）+ 一份歌单库（[`library.ts`](renderer/src/playlist/library.ts)）+ 两份存档（[`persistence.ts`](renderer/src/playlist/persistence.ts) 的 `createPlaylistLibraryPersistence` / `createQueuePersistence`）：`playFrom(listId, trackId?)` 把某份歌单复制进队列并播放，`replaceQueueAndPlay` / `appendToQueue` / `insertNext` / `playNow` 都只碰队列。
 

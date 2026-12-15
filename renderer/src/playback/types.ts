@@ -52,6 +52,20 @@ export interface PlaybackSource {
   url?: string
 }
 
+/** 皮肤和组件公开方法共用的操作。队列负责播放意图，控制器负责实际媒体。 */
+export interface PlayerPlayback {
+  readonly canPlay: boolean
+  readonly canPause: boolean
+  readonly playing: boolean
+  readonly loading: boolean
+  readonly hasSource: boolean
+  readonly error: string
+  play(): Promise<void>
+  pause(): void
+  toggle(): Promise<void>
+  seek(seconds: number): void
+}
+
 export interface PlaybackController {
   readonly capabilities: PlaybackCapabilities
   /** 底层 <audio> 元素；非媒体元素实现（iframe 等）返回 null */

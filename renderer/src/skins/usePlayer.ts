@@ -1,10 +1,12 @@
 import { computed, onScopeDispose, reactive, readonly, ref, shallowRef } from 'vue'
-import type { PlaybackController } from '../playback/types'
+import type { PlaybackController, PlayerPlayback } from '../playback/types'
 import { clamp01 } from '../playback/levels.ts'
 
 export interface PlayerProps {
   /** 可注入共享控制器；生命周期由注入方管理。 */
   controller?: PlaybackController
+  /** 队列注入操作和状态。独立播放器默认由控制器直接驱动。 */
+  playback?: PlayerPlayback
   /** 音频地址：http(s) / app:// / blob: 都可以 */
   src?: string
   /** 用户本地选中的音频文件，优先级高于 src（内部会 createObjectURL，卸载时释放） */
@@ -53,43 +55,55 @@ type Emit = <K extends keyof PlayerEvents>(event: K, ...args: PlayerEvents[K]) =
 export function usePlayer(controller: PlaybackController, props: PlayerProps, emit: Emit) {
   const state = shallowRef(controller.snapshot())
   const sync = () => { state.value = controller.snapshot() }
-  const hasSource = computed(() => Boolean(props.file || props.src))
+  const hasSource = computed(() => playback.value.hasSource)
   const displayTitle = computed(() => {
     const fileName = props.file?.name ?? props.src?.split('/').pop() ?? ''
     return props.title || fileName.replace(/\.[a-z0-9]+$/i, '') || '未命名音频'
   })
-  const duration = computed(() => state.value.duration)
-  const hasDuration = computed(() => controller.capabilities.seek && Number.isFinite(duration.value) && duration.value > 0)
+  const currentTime = computed(() => hasSource.value ? state.value.currentTime : 0)
+  const duration = computed(() => hasSource.value ? state.value.duration : 0)
+  const hasDuration = computed(() => controller.capabilities.seek && !props.playback?.error && Number.isFinite(duration.value) && duration.value > 0)
   const effectiveVolume = computed(() => state.value.muted ? 0 : state.value.volume)
   const volumeOff = computed(() => state.value.volume <= 0.001)
   const silent = computed(() => state.value.muted || volumeOff.value)
-  const errorMessage = ref('')
+  const mediaError = ref('')
   const refresh = () => {
     sync()
-    errorMessage.value = state.value.error ?? ''
+    mediaError.value = state.value.error ?? ''
   }
 
-  async function play(): Promise<void> {
-    if (!hasSource.value) return
-    errorMessage.value = ''
-    await controller.play()
-    refresh()
+  const standalone: PlayerPlayback = {
+    get hasSource() { return Boolean(props.file || props.src) },
+    get canPlay() { return standalone.hasSource || !!props.canResume },
+    get canPause() { return standalone.hasSource && state.value.playing },
+    get playing() { return state.value.playing },
+    get loading() { return state.value.loading },
+    get error() { return mediaError.value },
+    async play() {
+      if (!standalone.hasSource) {
+        if (props.canResume) emit('resume')
+        return
+      }
+      mediaError.value = ''
+      await controller.play()
+      refresh()
+    },
+    pause: () => controller.pause(),
+    async toggle() {
+      if (standalone.canPause) standalone.pause()
+      else await standalone.play()
+    },
+    seek: seconds => controller.seek(seconds),
   }
 
-  function pause(): void { controller.pause() }
-  function toggle(): void {
-    if (state.value.playing) pause()
-    else void play()
-  }
-
-  function onPlayButton(): void {
-    if (!hasSource.value && props.canResume) emit('resume')
-    else toggle()
-  }
+  const playback = computed(() => props.playback ?? standalone)
+  const play = () => playback.value.play()
+  const pause = () => playback.value.pause()
+  const toggle = () => playback.value.toggle()
 
   function seekTo(seconds: number): void {
     if (!hasDuration.value || !Number.isFinite(seconds)) return
-    controller.seek(Math.min(Math.max(seconds, 0), duration.value))
+    playback.value.seek(Math.min(Math.max(seconds, 0), duration.value))
     sync()
   }
 
@@ -110,20 +124,20 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
     controller.on('statechange', refresh),
     controller.on('timeupdate', () => {
       sync()
-      emit('timeupdate', state.value.currentTime, duration.value)
+      emit('timeupdate', currentTime.value, duration.value)
     }),
     controller.on('loaded', () => {
       refresh()
       emit('loaded', duration.value)
-      if (props.autoplay) void play()
+      if (props.autoplay && !props.playback) void play()
     }),
     controller.on('play', () => emit('play')),
     controller.on('pause', () => emit('pause')),
     controller.on('ended', () => { refresh(); emit('ended') }),
     controller.on('error', () => {
       refresh()
-      errorMessage.value ||= '音频加载失败'
-      emit('error', errorMessage.value)
+      mediaError.value ||= '音频加载失败'
+      emit('error', mediaError.value)
     }),
   ]
   refresh()
@@ -136,17 +150,18 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
     transport: computed(() => props.transport),
     canPrevious: computed(() => props.canPrevious),
     canNext: computed(() => props.canNext),
-    canPlay: computed(() => hasSource.value || !!props.canResume),
-    playing: computed(() => state.value.playing),
-    loading: computed(() => state.value.loading),
-    currentTime: computed(() => state.value.currentTime),
-    duration, hasDuration, errorMessage,
-    buffered: computed(() => controller.capabilities.buffered ? state.value.buffered : []),
+    canPlay: computed(() => playback.value.canPlay),
+    canPause: computed(() => playback.value.canPause),
+    playing: computed(() => playback.value.playing),
+    loading: computed(() => playback.value.loading),
+    currentTime, duration, hasDuration,
+    errorMessage: computed(() => playback.value.error),
+    buffered: computed(() => hasSource.value && controller.capabilities.buffered ? state.value.buffered : []),
     volume: computed(() => state.value.volume),
     muted: computed(() => state.value.muted),
     effectiveVolume, silent,
     muteLabel: computed(() => silent.value ? '取消静音' : '静音'),
-    play, pause, toggle, onPlayButton, seekTo, setVolume, toggleMute,
+    play, pause, toggle, onPlayButton: toggle, seekTo, setVolume, toggleMute,
     previous: () => emit('previous'),
     next: () => emit('next'),
   }))

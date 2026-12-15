@@ -79,8 +79,8 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
         }
         await withCancellation(el.play(), signal)
       } catch (error) {
-        el.pause()
         if (!signal.aborted) {
+          el.pause()
           let failure
           try { failure = await options.sourceError?.(url) } catch { /* 诊断不可用时依靠媒体错误码 */ }
           if (!signal.aborted && typeof failure === 'object' && failure.message && !failure.recoverable) fail(failure.message)
@@ -260,7 +260,10 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
   })
 
   el.addEventListener('play', () => { if (!recovery.active()) { wantsPlay = true; patch({ playing: true, loading: false }, 'play'); record('media_play') } })
-  el.addEventListener('pause', () => { if (!recovery.active()) patch({ playing: false }, 'pause') })
+  el.addEventListener('pause', () => {
+    // 切歌或快速恢复后，上一条 pause 事件可能才到达。
+    if (sourceUrl && el.paused !== false && !recovery.active()) patch({ playing: false }, 'pause')
+  })
 
   el.addEventListener('ended', () => {
     if (state.error || recovery.active() || needsRecovery) return
@@ -317,10 +320,10 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
     if (source.file) objectUrl = URL.createObjectURL(source.file)
     const next = objectUrl || source.url || ''
     sourceUrl = next
-    record('source_load', { localFile: Boolean(source.file) })
-    startDiagnostics()
-
+    stopDiagnostics()
     if (next) {
+      record('source_load', { localFile: Boolean(source.file) })
+      startDiagnostics()
       el.src = next
       el.load()
       startErrorCheck()

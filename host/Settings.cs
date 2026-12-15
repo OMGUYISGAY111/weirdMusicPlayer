@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 namespace MusicPlayer.Host;
 
 /// <summary>
-/// 用户设置：持久化在数据目录的 settings.json，由界面（首页 / 搜索页的齿轮按钮）修改。
+/// 用户设置：持久化在数据目录的 settings.json，由设置面板修改。
 ///
 /// 为什么不用环境变量当唯一入口：
 ///   - 界面上改的设置要**立即生效**，环境变量只影响之后启动的进程；

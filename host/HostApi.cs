@@ -24,10 +24,12 @@ internal sealed class HostApi
     };
 
     private readonly MainForm _form;
+    private readonly MediaSourceRegistry _sources;
 
     public HostApi(MainForm form)
     {
         _form = form;
+        _sources = MediaSourceRegistry.CreateDefault(form.Options.Proxy);
     }
 
     /// <summary>返回 JSON 字符串，前端负责解析（避免跨进程类型映射问题）</summary>
@@ -711,21 +713,16 @@ internal sealed class HostApi
                 throw new InvalidOperationException("播放来源已失效，请重新选择歌曲。");
             var track = descriptor.Track;
             if (descriptor.LocalPath != null) throw new InvalidOperationException("本地文件无法加载，请检查文件是否存在。");
-            if (track?.SourceKind == "bilibili") track = BilibiliResolver.ResolveAsync(track.OriginalUrl).GetAwaiter().GetResult();
-            else if (track?.SourceKind == "youtube") track = YoutubeResolver.ResolveAsync(track.OriginalUrl, track.Proxy).GetAwaiter().GetResult();
+            var supported = AudioStreamRegistration.SupportedTypes(supportedTypesJson);
+            if (track != null) track = _sources.RecoverAsync(track, supported).GetAwaiter().GetResult();
             var next = track == null ? StreamRegistry.Register(descriptor.Url, JsonSerializer.Serialize(descriptor.Headers))
-                : AudioStreamRegistration.Register(track, supportedTypesJson).Url;
+                : AudioStreamRegistration.Register(track, supported).Url;
             PlaybackLog.Write("resolver", "recovery_resolved", new { previousSource = url, source = next, trackId = track?.Id });
             return JsonSerializer.Serialize(new { url = next }, JsonOptions);
         }
         catch (Exception error)
         {
-            // 平台临时风控和网络不可达可以等待；删除、权限限制及解码配置问题需明确报错。
-            var recoverable = StreamRegistry.CanRecover(error) || error.Message.Contains("412")
-                || error.Message.Contains("code=-500") || error.Message.Contains("超时")
-                || error.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("Unable to download", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("Connection", StringComparison.OrdinalIgnoreCase);
+            var recoverable = StreamRegistry.CanRecover(error);
             PlaybackLog.Exception("resolver", "recovery_failed", error, new { source = url, recoverable });
             return JsonSerializer.Serialize(new { error = ResolveMessage(error), recoverable }, JsonOptions);
         }
@@ -741,60 +738,23 @@ internal sealed class HostApi
     };
 
     /// <summary>
-    /// 解析某个站点的音轨（source 为 bilibili / youtube），按实际解码能力选择直接代理或实时转码；
+    /// 解析注册站点的音轨，按实际解码能力选择直接代理或实时转码；
     /// 不下载音频文件。未知站点返回明确的失败信封，不会被当成 YouTube。
     /// 返回 JSON：{ ok, bvid, title, artist, duration, streamUrl, cached, error }
     /// </summary>
     public string ResolveMedia(string source, string url, string supportedTypesJson = "[]")
     {
-        if (!IsKnownSource(source))
-        {
-            return SerializeResolveFailure($"暂不支持的站点：{source}");
-        }
-
-        return source == "bilibili"
-            ? ResolveBilibiliCore(url, supportedTypesJson)
-            : ResolveYouTubeCore(url, supportedTypesJson);
-    }
-
-    /// <summary>B站：取 DASH 音轨，必要时实时转码</summary>
-    private string ResolveBilibiliCore(string? url, string supportedTypesJson)
-    {
-        PlaybackLog.Write("resolver", "bilibili_start", new { trackId = BilibiliResolver.ExtractBvid(url ?? string.Empty) });
         try
         {
-            var track = BilibiliResolver
-                .ResolveAsync(url ?? string.Empty)
-                .GetAwaiter()
-                .GetResult();
-
-            return SerializeResolveSuccess(track, AudioStreamRegistration.Register(track, supportedTypesJson));
+            var supported = AudioStreamRegistration.SupportedTypes(supportedTypesJson);
+            PlaybackLog.Write("resolver", $"{source}_start");
+            var track = _sources.ResolveAsync(source, url ?? string.Empty, new AudioRequest(supported))
+                .GetAwaiter().GetResult();
+            return SerializeResolveSuccess(track, AudioStreamRegistration.Register(track, supported));
         }
         catch (Exception ex)
         {
-            PlaybackLog.Exception("resolver", "bilibili_failed", ex);
-            return SerializeResolveFailure(ResolveMessage(ex));
-        }
-    }
-
-    /// <summary>YouTube：yt-dlp 仅取流地址，不下载媒体文件</summary>
-    private string ResolveYouTubeCore(string? url, string supportedTypesJson)
-    {
-        PlaybackLog.Write("resolver", "youtube_start");
-        try
-        {
-            var proxy = _form.Options.Proxy ?? SystemProxy.Detect();
-            var track = YoutubeResolver
-                .ResolveAsync(url ?? string.Empty, proxy,
-                    preferOpus: AudioStreamRegistration.SupportedTypes(supportedTypesJson).Contains("audio/webm; codecs=\"opus\""))
-                .GetAwaiter()
-                .GetResult();
-
-            return SerializeResolveSuccess(track, AudioStreamRegistration.Register(track, supportedTypesJson));
-        }
-        catch (Exception ex)
-        {
-            PlaybackLog.Exception("resolver", "youtube_failed", ex);
+            PlaybackLog.Exception("resolver", $"{source}_failed", ex);
             return SerializeResolveFailure(ResolveMessage(ex));
         }
     }
@@ -836,23 +796,8 @@ internal sealed class HostApi
     {
         try
         {
-            if (!IsKnownSource(source))
-            {
-                return SerializeDownloadFailure($"暂不支持的站点：{source}");
-            }
-
-            if (string.IsNullOrWhiteSpace(url))
-            {
-                return SerializeDownloadFailure("这首歌没有可下载的来源地址。");
-            }
-
             PlaybackLog.Write("download", "started", new { source, url });
-            var track = source == "bilibili"
-                ? BilibiliResolver.ResolveAsync(url).GetAwaiter().GetResult()
-                : YoutubeResolver
-                    .ResolveAsync(url, _form.Options.Proxy ?? SystemProxy.Detect(), preferOpus: false)
-                    .GetAwaiter()
-                    .GetResult();
+            var track = _sources.ResolveAsync(source, url, AudioRequest.Download).GetAwaiter().GetResult();
 
             // 标题/歌手以界面上的为准（解析结果偶尔是英文占位，界面上显示的是搜索里那条）
             if (!string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist))
@@ -896,20 +841,9 @@ internal sealed class HostApi
     /// </summary>
     public string GetVideoInfo(string source, string url)
     {
-        if (!IsKnownSource(source))
-        {
-            return JsonSerializer.Serialize(
-                new { ok = false, item = (MediaSearchItem?)null, error = $"暂不支持的站点：{source}" }, JsonOptions);
-        }
-
         try
         {
-            var item = source == "bilibili"
-                ? BilibiliResolver.GetVideoInfoAsync(url ?? string.Empty).GetAwaiter().GetResult()
-                : YoutubeResolver
-                    .GetVideoInfoAsync(url ?? string.Empty, _form.Options.Proxy ?? SystemProxy.Detect())
-                    .GetAwaiter()
-                    .GetResult();
+            var item = _sources.Get(source).GetVideoInfoAsync(url ?? string.Empty).GetAwaiter().GetResult();
             return JsonSerializer.Serialize(new { ok = true, item, error = (string?)null }, JsonOptions);
         }
         catch (Exception ex)
@@ -924,13 +858,21 @@ internal sealed class HostApi
     /// </summary>
     public string SearchMedia(string source, string keyword, int limit)
     {
-        return IsKnownSource(source)
-            ? Search(source, keyword, limit)
-            : SerializeSearch(source, (keyword ?? string.Empty).Trim(), Array.Empty<MediaSearchItem>(),
-                $"暂不支持的站点：{source}");
-    }
+        var text = (keyword ?? string.Empty).Trim();
+        try
+        {
+            var site = _sources.Get(source);
+            if (text.Length == 0)
+                return SerializeSearch(source, text, [], "请先填歌曲名（作者、专辑可以留空）。");
 
-    private static bool IsKnownSource(string? source) => source is "bilibili" or "youtube";
+            var items = site.SearchAsync(text, limit).GetAwaiter().GetResult();
+            return SerializeSearch(source, text, items, null);
+        }
+        catch (Exception ex)
+        {
+            return SerializeSearch(source, text, [], ex.Message);
+        }
+    }
 
     /// <summary>用系统默认浏览器打开外链（B站 / YouTube 视频页）。只放行 http/https，避免被当成启动本地程序。</summary>
     public void OpenExternalUrl(string url)
@@ -945,31 +887,6 @@ internal sealed class HostApi
             FileName = absolute,
             UseShellExecute = true,
         });
-    }
-
-    private string Search(string source, string keyword, int limit)
-    {
-        var text = (keyword ?? string.Empty).Trim();
-        if (text.Length == 0)
-        {
-            return SerializeSearch(source, text, Array.Empty<MediaSearchItem>(), "请先填歌曲名（作者、专辑可以留空）。");
-        }
-
-        try
-        {
-            IReadOnlyList<MediaSearchItem> items = source == "bilibili"
-                ? BilibiliSearch.SearchAsync(text, limit).GetAwaiter().GetResult()
-                : YoutubeSearch
-                    .SearchAsync(text, limit, _form.Options.Proxy ?? SystemProxy.Detect())
-                    .GetAwaiter()
-                    .GetResult();
-
-            return SerializeSearch(source, text, items, null);
-        }
-        catch (Exception ex)
-        {
-            return SerializeSearch(source, text, Array.Empty<MediaSearchItem>(), ex.Message);
-        }
     }
 
     private static string SerializeSearch(
@@ -1005,6 +922,15 @@ internal sealed class HostApi
         return true;
     }
 
+    /// <summary>传入物理像素的窗口布局，空字符串恢复原窗口。等待 UI 线程确认后再回应前端。</summary>
+    public bool SetDesktopLayout(string json)
+    {
+        if (_form.IsDisposed || !_form.IsHandleCreated) return false;
+        return (bool)_form.Invoke(() => _form.Desktop.Apply(json));
+    }
+
+    public void DragDesktopWindow() => OnUiThread(_form.Desktop.BeginDrag);
+
     public void Minimize()
     {
         OnUiThread(() => _form.WindowState = FormWindowState.Minimized);
@@ -1013,9 +939,12 @@ internal sealed class HostApi
     public void ToggleMaximize()
     {
         OnUiThread(() =>
+        {
+            if (_form.Desktop.Active) return;
             _form.WindowState = _form.WindowState == FormWindowState.Maximized
                 ? FormWindowState.Normal
-                : FormWindowState.Maximized);
+                : FormWindowState.Maximized;
+        });
     }
 
     public void CloseWindow()

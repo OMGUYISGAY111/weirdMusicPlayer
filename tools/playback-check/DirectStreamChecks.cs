@@ -1,6 +1,6 @@
+using MusicPlayer.Host;
 using System.Net;
 using System.Net.Sockets;
-using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -13,19 +13,14 @@ internal sealed class DirectStreamChecks : IDisposable
     public string Url { get; }
     public int Requests;
 
-    public DirectStreamChecks(Assembly assembly, string path)
+    public DirectStreamChecks(string path)
     {
         _bytes = File.ReadAllBytes(path);
         _listener.Start();
         var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-        var trackType = assembly.GetType("MusicPlayer.Host.RemoteAudioTrack", true)!;
-        var track = Activator.CreateInstance(trackType, new object?[]
-        {
-            "http-fixture", "Direct Opus fixture", "", 24d, $"http://127.0.0.1:{port}/audio",
-            "audio/webm; codecs=\"opus\"", new Dictionary<string, string> { ["X-Stream-Test"] = "present" }, null,
-        })!;
-        var registered = ((string Url, string Mode))assembly.GetType("MusicPlayer.Host.AudioStreamRegistration", true)!
-            .GetMethod("Register")!.Invoke(null, new object[] { track, "[\"audio/webm; codecs=\\\"opus\\\"\"]" })!;
+        var track = new RemoteAudioTrack("http-fixture", "Direct Opus fixture", "", 24d, $"http://127.0.0.1:{port}/audio",
+            YoutubeResolver.OpusMime, new Dictionary<string, string> { ["X-Stream-Test"] = "present" }, null);
+        var registered = AudioStreamRegistration.Register(track, new HashSet<string> { track.MimeType });
         if (registered.Mode != "direct") throw new Exception("支持的 Opus 不应进入转码路径");
         Url = registered.Url;
         _ = Serve();

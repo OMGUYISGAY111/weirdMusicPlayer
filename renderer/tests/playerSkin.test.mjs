@@ -35,6 +35,21 @@ function mount(props) {
   return { player, update, events, listeners, scope }
 }
 
+test('常驻播放条在空队列时禁用播放，首次加载音源后沿用同一份订阅', () => {
+  const props = reactive({ transport: true, src: '', canResume: false, title: '暂无播放内容' })
+  const { player, update, events, scope } = mount(props)
+  update({ playing: false, currentTime: 0, duration: 0 })
+  assert.equal(player.canPlay, false)
+  assert.equal(player.hasDuration, false)
+  player.onPlayButton()
+  assert.deepEqual(events, [])
+  props.src = 'first.wav'
+  props.title = '第一首歌'
+  assert.equal(player.canPlay, true)
+  assert.equal(player.displayTitle, '第一首歌')
+  scope.stop()
+})
+
 test('界面订阅已有播放进度，更新元数据保留播放状态，卸载后取消所有订阅', () => {
   const props = reactive({ src: 'demo.wav', title: '' })
   const { player, update, events, listeners, scope } = mount(props)

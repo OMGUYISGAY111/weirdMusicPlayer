@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { createPlaylist } from '../playlist/playlist'
 import type { PlaylistTrack } from '../playlist/playlist'
 import { resolveTrack } from '../playlist/hostAdapter'
-import { connectPlaylistPlayback } from '../playlist/playbackAdapter'
+import { connectPlaylistPlayback, createQueuePlayback } from '../playlist/playbackAdapter'
 import type { PlaybackController } from '../playback/types'
 import {
   createPlaylistLibraryPersistence,
@@ -83,6 +83,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     initial: savedQueue ?? toPlaylistData(activeRecord(library.value)),
   })
   const state = shallowRef(queue.snapshot())
+  const playback = createQueuePlayback(queue, () => state.value)
   /** 队列从哪份歌单载入；和队列内容无关，只用于 ♪ 和「来源」 */
   const playerListId = ref<string | null>(savedQueue ? savedQueue.sourceListId : library.value.activeId)
 
@@ -100,8 +101,6 @@ export const usePlaylistStore = defineStore('playlist', () => {
   const queueSource = computed(() => player.value?.name ?? '')
   /** 选中歌单的曲目（永远是歌单自己的存档内容，不掺队列） */
   const activeItems = computed(() => active.value.items)
-  /** 只有正在看「来源歌单」时，才标出队列里的当前曲目 */
-  const activeCurrentId = computed(() => activeId.value === playerListId.value ? state.value.currentId : null)
   const currentTrack = computed(() => state.value.items.find((item) => item.id === state.value.currentId))
 
   /** 写歌单库：内容没变就跳过，避免暂停 / 缓冲这类变化反复写 localStorage */
@@ -422,8 +421,8 @@ export const usePlaylistStore = defineStore('playlist', () => {
 
   return {
     // 状态
-    state, currentTrack, storageError, playlists, activeId, active, library,
-    activeItems, activeCurrentId, player, queueName, queueSource, playerListId,
+    state, playback, currentTrack, storageError, playlists, activeId, active, library,
+    activeItems, player, queueName, queueSource, playerListId,
     // 歌单管理（只影响选中项 / 歌单库）
     activate, create, rename, removePlaylist,
     // 歌单条目

@@ -47,11 +47,13 @@ test('播放器只发事件，适配层通知列表，列表决定结束后重�
   await flush()
   assert.equal(queue.snapshot().currentId, 'b')
   assert.equal(queue.snapshot().status, 'playing')
-  assert.deepEqual(player.loads.map((source) => source.url), ['a.mp3', 'b.mp3', 'b.mp3', 'b.mp3'])
+  assert.deepEqual(player.loads, [
+    { url: 'a.mp3' }, {}, { url: 'b.mp3' }, {}, { url: 'b.mp3' }, {}, { url: 'b.mp3' },
+  ])
   disconnect()
   player.finish()
   await flush()
-  assert.equal(player.loads.length, 4)
+  assert.equal(player.loads.length, 7)
 })
 
 test('缓冲等待不切歌、不改变历史，恢复后仍播放当前曲目', async () => {

@@ -4,7 +4,7 @@ import type { FeatureId } from '@/features/registry'
 import { useFeatures } from '@/features/context'
 
 const props = defineProps<{ name: FeatureId | 'more'; inMenu?: boolean; fallback?: boolean }>()
-const { player, entries, claim, overflow, panel, toggle } = useFeatures()
+const { player, entries, claim, overflow, panel, toggle, close } = useFeatures()
 const feature = computed(() => props.name === 'more' ? undefined : entries()[props.name])
 const placement = shallowRef<ReturnType<typeof claim>>()
 watch(() => [props.name, props.inMenu, props.fallback] as const, ([name, inMenu, fallback], _, cleanup) => {
@@ -26,6 +26,7 @@ function activate(event: MouseEvent) {
   if (item?.disabled) return
   if (props.name === 'more' || (item && 'panel' in item)) return toggle(props.name, event)
   if (!item || !('run' in item)) return
+  if (item.closeOnRun) close(true)
   const message = item.run(player)
   if (!props.inMenu && typeof message === 'string') {
     hint.value = message

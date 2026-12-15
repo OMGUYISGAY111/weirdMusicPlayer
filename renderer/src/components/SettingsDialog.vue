@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
     <div class="settings-layer" @pointerdown.self="close">
       <section
         ref="card"
-        class="settings-card"
+        class="settings-card" data-desktop-dialog
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"

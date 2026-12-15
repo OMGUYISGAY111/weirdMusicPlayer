@@ -15,6 +15,6 @@ interface FeatureInfo {
 
 export type Feature = FeatureInfo & (
   | { control: FeatureView }
-  | { paths: readonly string[]; panel: Component }
-  | { paths: readonly string[]; run: (player: SkinPlayer) => void | string | Promise<void> }
+  | { paths: readonly string[]; panel: Component; size?: 'large' }
+  | { paths: readonly string[]; closeOnRun?: boolean; run: (player: SkinPlayer) => void | string | Promise<void> }
 )

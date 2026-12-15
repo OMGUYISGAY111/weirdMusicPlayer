@@ -14,6 +14,10 @@ const { seekTo } = props.player
 const progressEl = ref<HTMLElement | null>(null)
 const dragging = ref(false)
 const dragRatio = ref(0)
+// 拖动中换源时终止预览，松手不能把上一首的比例带到下一首。
+watch(hasDuration, available => {
+  if (!available) dragging.value = false
+}, { flush: 'sync' })
 const currentTime = computed(() => dragging.value ? dragRatio.value * duration.value : props.player.currentTime)
 
 /** 封面（缓存 + 原始地址）两次都没加载出来：退回音符占位，别留破图 */
@@ -218,7 +222,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mp-player" :class="{ 'is-dragging': dragging, 'is-playing': playing }">
+  <div class="mp-player" data-desktop-surface :class="{ 'is-dragging': dragging, 'is-playing': playing }">
     <!-- 进度线；接触时圆点两侧浮出时间：左边红色＝已播放，右边灰色＝总时长 -->
     <div
       ref="progressEl"
@@ -285,6 +289,7 @@ onBeforeUnmount(() => {
 
       <div v-if="player.transport || $slots.actions" class="player-actions">
         <slot name="actions">
+          <FeatureSlot name="search" />
           <FeatureSlot name="queue" />
           <FeatureSlot name="more" />
         </slot>
@@ -297,6 +302,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .mp-player {
+  container-type: inline-size;
   /* 配色继承 styles/main.css 中的共享主题，也可在实例上覆盖。 */
   /* 已缓冲但未播放的那一段颜色 */
   --mp-buffered: color-mix(in srgb, var(--mp-accent) 32%, var(--mp-track));
@@ -551,6 +557,10 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
+.desktop .mp-player { border-radius: 14px; }
+.desktop .mp-progress { left: 13px; right: 13px; }
+.desktop .mp-time-group { bottom: auto; top: 4px; z-index: 4; background: var(--mp-bg); border-radius: 8px; }
+.desktop .mp-time { padding: 4px; }
 .mp-error {
   margin: 8px 0 0;
   font-size: 12px;
@@ -576,5 +586,18 @@ onBeforeUnmount(() => {
     width: 46px;
     height: 46px;
   }
+}
+
+@container (max-width: 640px) {
+  .mp-body { gap: 6px; }
+  .mp-meta { gap: 8px; }
+  .mp-cover { width: 40px; height: 40px; }
+  .mp-body :deep(.mp-volume) { flex: 0 1 110px; }
+}
+@container (max-width: 540px) {
+  .mp-body { flex-wrap: wrap; justify-content: space-between; }
+  .mp-meta { order: -2; flex-basis: calc(100% - 125px); }
+  .player-actions { order: -1; }
+  .mp-body :deep(.mp-volume) { flex: 1; }
 }
 </style>

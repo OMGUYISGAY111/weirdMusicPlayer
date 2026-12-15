@@ -5,11 +5,9 @@ import AppHeader from '@/components/AppHeader.vue'
 import PlaylistSidebar from '@/components/PlaylistSidebar.vue'
 import QueuePlayer from '@/components/QueuePlayer.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
-import { usePlaylistStore } from '@/stores/playlist'
 import { useSearchStore } from '@/stores/search'
 import { useSettingsStore } from '@/stores/settings'
 
-const playlist = usePlaylistStore()
 // 设置按钮在任意页面都能打开同一个对话框，对话框只挂一次
 const settings = useSettingsStore()
 const search = useSearchStore()
@@ -21,6 +19,9 @@ const router = useRouter()
  * 中间的内容区才是 RouterView（换页面时只有它变）。
  */
 const withShell = computed(() => route.meta.sidebar === true)
+// 调试页隐藏队列播放条，但保留全局控制器。
+const playerOnly = computed(() => withShell.value && settings.playerOnly)
+watch(withShell, visible => { if (!visible) settings.setDesktop(false) })
 
 /** 内容区是否已经滚到搜索栏下面（滚了才给搜索栏加阴影，免得空滚时凭空一条边） */
 const contentEl = ref<HTMLElement | null>(null)
@@ -47,29 +48,20 @@ async function onSubmit(): Promise<void> {
 <template>
   <div
     class="app-shell"
-    :class="{ 'has-shell': withShell, 'has-queue': playlist.state.items.length }"
+    :class="{ 'has-shell': withShell && !playerOnly,
+      'is-compact': playerOnly && !settings.desktop, 'is-desktop': settings.desktop }"
   >
-    <template v-if="withShell">
+    <template v-if="withShell && !playerOnly">
       <PlaylistSidebar />
-      <AppHeader
-        v-model:song="search.song"
-        v-model:artist="search.artist"
-        v-model:album="search.album"
-        v-model:url="search.videoUrl"
-        v-model:mode="search.mode"
-        :busy="search.searching"
-        :can-submit="search.canSearch"
-        :elevated="contentScrolled"
-        @submit="onSubmit"
-      />
+      <AppHeader :elevated="contentScrolled" @submit="onSubmit" />
     </template>
 
     <!-- 只有这里跟着路由换 -->
-    <main ref="contentEl" class="shell-content" @scroll.passive="onContentScroll">
+    <main v-show="!playerOnly" ref="contentEl" class="shell-content" @scroll.passive="onContentScroll">
       <RouterView />
     </main>
 
-    <QueuePlayer />
+    <QueuePlayer v-show="withShell" />
     <SettingsDialog v-if="settings.open" />
   </div>
 </template>
@@ -135,7 +127,11 @@ async function onSubmit(): Promise<void> {
 }
 
 /* 播放条会盖住内容区底部一点，给它留点余量 */
-.app-shell.has-queue .shell-content {
+.app-shell.has-shell .shell-content {
   padding-bottom: 30px;
+}
+
+.app-shell.is-compact {
+  background: radial-gradient(ellipse at 50% 48%, var(--mp-bg), var(--mp-page) 68%);
 }
 </style>

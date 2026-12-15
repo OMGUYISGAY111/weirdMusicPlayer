@@ -4,16 +4,14 @@ import type { RouteRecordRaw } from 'vue-router'
 const routes: RouteRecordRaw[] = [
   {
     path: '/',
-    name: 'home',
-    component: () => import('@/views/HomeView.vue'),
-    meta: { title: '首页' },
+    redirect: { name: 'search' },
   },
   {
     path: '/search',
     name: 'search',
     component: () => import('@/views/SearchView.vue'),
     // sidebar: 左侧「我的歌单」侧边栏（App.vue 按它决定要不要让开左侧一列）
-    meta: { title: '搜视频', sidebar: true },
+    meta: { title: '搜索音乐', sidebar: true },
   },
   {
     path: '/playlist/:id',
@@ -39,8 +37,7 @@ const routes: RouteRecordRaw[] = [
   },
 ]
 
-// CEF 生产环境用 file:// 加载 index.html，只有 hash 路由在 file:// 下可靠，
-// 因此这里固定使用 createWebHashHistory（dev server 下同样工作）。
+// 开发服务器和桌面端 app:// 入口共用 hash 路由。
 const router = createRouter({
   history: createWebHashHistory(),
   routes,

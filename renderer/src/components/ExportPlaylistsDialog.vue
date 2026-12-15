@@ -8,6 +8,7 @@ import { usePlaylistStore } from '@/stores/playlist'
  * 文件格式不变（还是整库 JSON，只是 playlists 里少了没勾的），导入那边照常按列表合并，
  * 所以老版本的播放器 / 之前导出的文件都能继续用。配色只用 --mp-* 令牌。
  */
+defineProps<{ embedded?: boolean }>()
 const emit = defineEmits<{
   /** 取消 / 关闭（点遮罩、Esc、✕ 都走这里） */
   close: []
@@ -80,11 +81,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="export-layer" @pointerdown.self="close">
+  <Teleport to="body" :disabled="embedded">
+    <div class="export-layer" @pointerdown.self="close" @keydown.esc.stop.prevent="close">
       <section
         ref="card"
-        class="export-card"
+        class="export-card" data-desktop-dialog
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-title"

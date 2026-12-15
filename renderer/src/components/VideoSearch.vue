@@ -9,12 +9,12 @@ import { host, type MediaSearchItem } from '@/bridge/host'
 import CoverImage from './CoverImage.vue'
 
 /**
- * 搜索结果面板（搜索页内容区）：只画结果、选「加入哪个歌单」，把「立即播放 / 加入列表」抛给页面。
+ * 搜索页和播放条共用的结果面板，把「立即播放 / 加入列表」交给 SearchResults。
  * 关键词、模式、每个站点的结果都在 `stores/search.ts` —— 顶部搜索栏属于应用外壳（App.vue），
  * 换页面只换中间内容区，搜索结果不会丢。
  *
  * 分工：
- *   - 入口（外壳里的 AppHeader / SearchBar）只管输入和模式；
+ *   - 入口（顶部栏和播放器里的 SearchBar）只管输入和模式；
  *   - 模式（search/modes.ts）声明涉及哪些站点，store 按它执行搜索，这里只按它渲染面板；
  *   - 站点差异（标题、域名、兜底搜索页、链接识别、元信息文案）全在 search/sources.ts；
  *   - 结果组件本身只画通用的卡片/列表，不写任何 `=== 'bilibili'` 分支。
@@ -29,11 +29,12 @@ import CoverImage from './CoverImage.vue'
 interface Props {
   /** 每个站点最多返回几条（1~30，宿主侧也会夹紧） */
   limit?: number
+  compact?: boolean
   /** 可加入的播放歌单；为空时只能新建 */
   playlists?: readonly PlaylistOption[]
 }
 
-const props = withDefaults(defineProps<Props>(), { limit: 6, playlists: () => [] })
+const props = withDefaults(defineProps<Props>(), { playlists: () => [] })
 
 const emit = defineEmits<{
   /** 用户点了「立即播放」，参数是选中那条视频 */
@@ -46,7 +47,7 @@ const search = useSearchStore()
 const { mode, linkItem, linkError, linkLoading, activePanels, keyword, searching, inHost } = storeToRefs(search)
 
 // 组件上的 limit 仍然生效；真正执行搜索的是 store
-watch(() => props.limit, (value) => { search.limit = value }, { immediate: true })
+watch(() => props.limit, (value) => { if (value !== undefined) search.limit = value }, { immediate: true })
 
 /** 支持粘贴哪些站点的链接，由注册表决定，不在模板里写死 */
 const supportedSites = SEARCH_SOURCES.map((source) => source.kindLabel).join(' / ')
@@ -55,7 +56,7 @@ const copiedUrl = ref('')
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onDocumentKeydown)
+  document.removeEventListener('keydown', onDocumentKeydown, true)
   document.removeEventListener('scroll', onViewportChange, true)
   window.removeEventListener('resize', onViewportChange)
 })
@@ -69,7 +70,7 @@ function openItem(item: MediaSearchItem): void {
 }
 
 // ── 「加入列表」时选择目标列表的浮层 ──────────────────────────────────
-const addMenu = ref<{ item: MediaSearchItem } | null>(null)
+const addMenu = ref<{ item: MediaSearchItem; trigger: HTMLElement } | null>(null)
 const addMenuEl = ref<HTMLElement | null>(null)
 const addMenuStyle = ref<{ left: string; top: string; visibility: 'hidden' | 'visible' }>({
   left: '0px',
@@ -78,21 +79,24 @@ const addMenuStyle = ref<{ left: string; top: string; visibility: 'hidden' | 'vi
 })
 
 async function openAddMenu(item: MediaSearchItem, event: MouseEvent): Promise<void> {
-  const anchor = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
-  if (!anchor) return
+  const trigger = event.currentTarget
+  if (!(trigger instanceof HTMLElement)) return
+  const anchor = trigger.getBoundingClientRect()
   addMenuStyle.value = { left: `${Math.round(anchor.left)}px`, top: `${Math.round(anchor.bottom + 6)}px`, visibility: 'hidden' }
-  addMenu.value = { item }
+  addMenu.value = { item, trigger }
   await nextTick()
   const box = addMenuEl.value?.getBoundingClientRect()
   if (!box) return
   const left = Math.min(Math.max(8, anchor.left), Math.max(8, window.innerWidth - box.width - 8))
   const top = Math.min(Math.max(8, anchor.bottom + 6), Math.max(8, window.innerHeight - box.height - 8))
   addMenuStyle.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, visibility: 'visible' }
+  addMenuEl.value?.querySelector('button')?.focus({ preventScroll: true })
 }
 
 function chooseTarget(playlistId: string | null): void {
   const current = addMenu.value
   if (!current) return
+  current.trigger.focus({ preventScroll: true })
   addMenu.value = null
   emit('add', current.item, playlistId)
 }
@@ -101,24 +105,26 @@ function onDocumentPointerDown(event: PointerEvent): void {
   if (!addMenu.value) return
   const target = event.target
   if (target instanceof Node && addMenuEl.value?.contains(target)) return
-  if (target instanceof Element && target.closest('.vs-add')) return
+  if (target instanceof Node && addMenu.value.trigger.contains(target)) return
   addMenu.value = null
 }
 
 function onDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || !addMenu.value) return
+  if (event.key !== 'Escape' || event.isComposing || !addMenu.value) return
   event.preventDefault()
+  addMenu.value.trigger.focus({ preventScroll: true })
   addMenu.value = null
 }
 
 /** 页面滚动 / 缩放后锚点会跑偏，直接收起浮层 */
-function onViewportChange(): void {
+function onViewportChange(event: Event): void {
+  if (event.target instanceof Node && addMenuEl.value?.contains(event.target)) return
   if (addMenu.value) addMenu.value = null
 }
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onDocumentKeydown)
+  document.addEventListener('keydown', onDocumentKeydown, true)
   document.addEventListener('scroll', onViewportChange, true)
   window.addEventListener('resize', onViewportChange)
 })
@@ -181,8 +187,8 @@ function panelFallback(panel: SearchPanel): string {
 </script>
 
 <template>
-  <section class="vs">
-    <header class="vs-head">
+  <section class="vs" :class="{ compact }">
+    <header v-if="!compact" class="vs-head">
       <div>
         <h2 class="vs-title">搜索音乐</h2>
         <p class="vs-sub">
@@ -224,7 +230,7 @@ function panelFallback(panel: SearchPanel): string {
       <p v-else class="vs-state">粘贴完整视频链接，按 Enter 或点击搜索图标，然后播放或加入列表。</p>
     </template>
 
-    <p v-if="mode === 'song'" class="vs-query">
+    <p v-if="mode === 'song' && !compact" class="vs-query">
       关键词：<code>{{ keyword || '（还没填）' }}</code>
       <span v-if="searching" class="vs-query-busy">搜索中，首次可能需要 3~10 秒…</span>
     </p>
@@ -316,11 +322,12 @@ function panelFallback(panel: SearchPanel): string {
     </div>
   </section>
 
-  <!-- 加入列表：选择目标列表的浮层（teleport 到 body，避免被列表裁剪） -->
-  <Teleport to="body">
+  <!-- 播放器内保留 DOM 父子关系，避免选择歌单被判为点击面板外部。 -->
+  <Teleport to="body" :disabled="compact">
     <div
       v-if="addMenu"
       ref="addMenuEl"
+      data-desktop-surface
       class="add-menu"
       :style="addMenuStyle"
       role="menu"
@@ -348,6 +355,8 @@ function panelFallback(panel: SearchPanel): string {
 
 <style scoped>
 .vs {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -683,7 +692,14 @@ function panelFallback(panel: SearchPanel): string {
   background: color-mix(in srgb, var(--mp-accent) 88%, var(--mp-text));
 }
 
-@media (max-width: 820px) {
+.compact .vs-grid { gap: 10px; }
+.compact .vs-panel { padding: 12px; min-height: 0; }
+.compact .vs-item { gap: 10px; padding: 8px 0; }
+.compact .vs-thumb { flex-basis: 86px; height: 54px; text-decoration: none; }
+.compact .vs-item-actions { gap: 4px; }
+.compact .vs-item-actions button { padding: 4px 6px; }
+
+@container (max-width: 700px) {
   .vs-grid {
     grid-template-columns: minmax(0, 1fr);
   }

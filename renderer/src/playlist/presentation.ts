@@ -1,4 +1,4 @@
-import type { PlaylistState } from './playlist'
+import { isPreparing, type PlaylistState } from './playlist.ts'
 
 /**
  * 播放状态的**展示**唯一真源（见 AGENTS.md「单一所有者」第 8 行）。
@@ -62,7 +62,7 @@ export function statusView(state: PlaylistState): StatusView {
         : LABELS[status],
     badge: retrying ? `${autoRetryIn}s 后重试` : BADGES[status],
     retryHint,
-    busy: status === 'resolving' || status === 'loading' || status === 'buffering',
+    busy: isPreparing(status),
     resolving: status === 'resolving',
   }
 }

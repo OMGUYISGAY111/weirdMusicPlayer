@@ -292,7 +292,7 @@ internal static class BilibiliSearch
             }
 
             items.Add(new MediaSearchItem(
-                "bilibili",
+                BilibiliSource.Id,
                 bvid,
                 title.Length > 0 ? title : bvid,
                 author,
@@ -393,14 +393,8 @@ internal static class YoutubeSearch
             startInfo.ArgumentList.Add(argument);
         }
 
-        if (!string.IsNullOrWhiteSpace(proxy))
-        {
-            startInfo.ArgumentList.Add("--proxy");
-            startInfo.ArgumentList.Add(proxy);
-        }
-
         YtDlpAuthentication.Apply(startInfo);
-        YtDlpRuntime.Apply(startInfo);
+        YtDlpRuntime.Apply(startInfo, proxy);
         startInfo.ArgumentList.Add($"ytsearch{limit}:{text}");
 
         using var process = Process.Start(startInfo)
@@ -489,7 +483,7 @@ internal static class YoutubeSearch
         if (author.Length == 0) author = SearchJson.ReadString(entry, "uploader");
         var url = SearchJson.ReadString(entry, "webpage_url");
         if (url.Length == 0) url = $"https://www.youtube.com/watch?v={id}";
-        return new MediaSearchItem("youtube", id, title.Length > 0 ? title : id, author, url,
+        return new MediaSearchItem(YoutubeSource.Id, id, title.Length > 0 ? title : id, author, url,
             PickThumbnail(entry, id), SearchJson.ReadDouble(entry, "duration"), SearchJson.ReadLong(entry, "view_count"));
     }
 
