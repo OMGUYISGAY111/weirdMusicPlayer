@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import SkinCssEditor from './SkinCssEditor.vue'
+import SkinLayoutEditor from './SkinLayoutEditor.vue'
+import type { Skin } from '@/skins/types'
 import { host, type CookieFileStatus, type DataDirectoryInfo, type SettingsSnapshot } from '@/bridge/host'
 import { useSkinCatalog } from '@/skins/catalog'
-import { useSettingsStore } from '@/stores/settings'
+import { SKIN_SCALE, useSettingsStore } from '@/stores/settings'
 
 /**
  * 设置面板（对话框）：YouTube 登录（Cookie）+ 数据目录。
@@ -28,6 +31,19 @@ const BROWSERS = ['edge', 'chrome', 'firefox', 'brave', 'vivaldi', 'opera', 'chr
 
 const settings = useSettingsStore()
 const catalog = useSkinCatalog()
+const editing = shallowRef<Skin>()
+const editor = ref<{ requestClose(): void }>()
+const editButton = ref<HTMLButtonElement>()
+const layoutButton = ref<HTMLButtonElement>()
+const editingLayout = ref(false)
+function openEditor(layout: boolean) {
+  editingLayout.value = layout
+  editing.value = settings.activeSkin
+}
+function endEdit() {
+  editing.value = undefined
+  void nextTick(() => (editingLayout.value ? layoutButton : editButton).value?.focus())
+}
 const folderError = ref(false)
 async function openSkinFolder() {
   folderError.value = !await host.openSkinFolder()
@@ -256,6 +272,7 @@ async function save(): Promise<void> {
 }
 
 function close(): void {
+  if (editing.value) return editor.value?.requestClose()
   settings.hide()
 }
 
@@ -280,10 +297,12 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div class="settings-layer" @pointerdown.self="close">
+    <div class="settings-layer" :class="{ 'desktop-preview': settings.desktop && !editing }" @pointerdown.self="close">
+      <component :is="editingLayout ? SkinLayoutEditor : SkinCssEditor" v-if="editing" ref="editor" :skin="editing" @close="endEdit" />
       <section
+        v-else
         ref="card"
-        class="settings-card" data-desktop-dialog
+        class="settings-card" data-desktop-dialog :data-skin-preview="settings.desktop ? '' : undefined"
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
@@ -311,7 +330,22 @@ onBeforeUnmount(() => {
               >{{ option.label }}</button>
             </div>
             <p v-if="settings.skinSaveFailed" class="settings-banner warn" role="status">无法保存皮肤，本次运行仍可使用。</p>
-            <p v-else class="settings-hint">切换后立即生效，自动记住你的选择。</p>
+            <div class="skin-scale">
+              <label for="skin-scale">皮肤缩放</label>
+              <input id="skin-scale" type="range" :min="SKIN_SCALE.min" :max="SKIN_SCALE.max"
+                :value="settings.skinScale" :aria-valuetext="settings.skinScale + '%'"
+                @input="settings.setSkinScale(($event.target as HTMLInputElement).valueAsNumber)" />
+              <output for="skin-scale">{{ settings.skinScale }}%</output>
+              <button type="button" :disabled="settings.skinScale === SKIN_SCALE.normal"
+                @click="settings.setSkinScale(SKIN_SCALE.normal)">重置</button>
+            </div>
+            <p v-if="settings.scaleSaveFailed" class="settings-banner warn" role="status">无法保存缩放比例，本次运行仍可使用。</p>
+            <p v-else class="settings-hint">也可拖动播放器左右边缘。每款皮肤单独记忆比例，空间不足时自动适应。</p>
+            <div class="field-row">
+              <button ref="layoutButton" type="button" class="edit-layout" @click="openEditor(true)">编辑布局</button>
+              <button ref="editButton" type="button" class="edit-css" @click="openEditor(false)">编辑皮肤 CSS</button>
+              <span class="settings-hint">拖动控件、调整尺寸、添加动效</span>
+            </div>
             <template v-if="host.skinsAvailable">
               <div class="field-row">
                 <button type="button" @click="openSkinFolder">打开皮肤目录</button>
@@ -319,12 +353,25 @@ onBeforeUnmount(() => {
                   {{ catalog.scanning ? '扫描中…' : '刷新皮肤' }}
                 </button>
               </div>
-              <p class="settings-hint">每款皮肤建一个子文件夹，放入 PNG 或 skin.ini 后刷新。在 [Window] 里设置画布宽高可自定义布局。</p>
+              <label class="settings-check">
+                <input type="checkbox" :checked="settings.skinCss" @change="settings.toggleSkinCss" />
+                <span>启用外部皮肤的自定义 CSS</span>
+              </label>
+              <label class="settings-check">
+                <input class="skin-preview" type="checkbox" :checked="catalog.preview" :disabled="catalog.switchingPreview"
+                  @change="catalog.togglePreview" />
+                <span>制作模式 · 保存 skin.ini、skin.css 或 PNG 后自动刷新</span>
+              </label>
+              <p class="settings-hint">{{ catalog.preview
+                ? '关闭设置后仍会自动刷新，重启播放器后关闭。配置提示显示在这里。'
+                : '每款皮肤建一个子文件夹，放入 PNG、skin.ini 或 skin.css 后刷新。在 [Window] 里设置画布宽高可自定义布局。' }}</p>
               <p v-if="folderError" class="settings-banner warn" role="alert">无法打开皮肤目录。</p>
               <p v-if="settings.selectedSkinId !== settings.activeSkin.id && !catalog.scanning" class="settings-banner warn">
                 已选皮肤暂不可用，正在使用默认皮肤。恢复文件后刷新即可。
               </p>
-              <p v-if="catalog.messages.length" class="settings-banner warn" role="status">{{ catalog.messages.join(' · ') }}</p>
+              <div v-if="catalog.messages.length" class="settings-banner warn skin-issues" role="status">
+                <div v-for="(issue, index) in catalog.messages" :key="index">{{ issue }}</div>
+              </div>
             </template>
           </section>
 
@@ -525,6 +572,14 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
+/* 真实皮肤留在底部。遮罩透明，仍拦住误点播放键的操作。 */
+.desktop-preview { align-items: start; padding: 6px 0 0; background: transparent; }
+.desktop-preview .settings-card { max-height: min(760px, calc(var(--preview-room, 50vh) - 16px)); }
+.desktop-preview .settings-head { padding: 8px 18px 4px; align-items: center; }
+.desktop-preview .settings-head p { display: none; }
+.desktop-preview .skin-scale { order: -1; }
+.desktop-preview .settings-foot { padding: 6px 18px; }
+
 .settings-head {
   display: flex;
   align-items: flex-start;
@@ -598,6 +653,8 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--mp-warn) 45%, transparent);
   background: color-mix(in srgb, var(--mp-warn) 10%, transparent);
 }
+.skin-issues { overflow-wrap: anywhere; user-select: text; }
+.skin-issues > div + div { margin-top: 4px; }
 
 .settings-banner.error {
   color: var(--mp-danger);
@@ -639,6 +696,10 @@ onBeforeUnmount(() => {
   background: var(--mp-track);
 }
 
+.skin-scale { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.skin-scale input { flex: 1; min-width: 0; padding: 0; accent-color: var(--mp-accent); cursor: pointer; }
+.skin-scale output { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
+.skin-scale button { padding: 5px 10px; font-size: inherit; }
 .mode-picker button {
   overflow-wrap: anywhere;
   flex: 1;

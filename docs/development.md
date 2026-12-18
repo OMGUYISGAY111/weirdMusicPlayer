@@ -1,0 +1,75 @@
+# 开发、验证与排错
+
+> 返回 [项目 README](../README.md)
+
+## 验证命令
+
+常用开发命令见 [README](../README.md#常用命令)。下面命令用于验证需要真实宿主、CEF 或站点响应的路径；测试数据和生产账号请按各命令说明准备。
+
+### 流式播放
+
+真实 CEF 播放回归检查（静音，不操作现有播放器窗口；`dev`、`url` 要求 Vite 已启动）：
+
+```powershell
+dotnet run --project tools/playback-check -c Release -- dev D:/MusicPlayerData/bili/BV183DFBkEBV.mp3
+dotnet run --project tools/playback-check -c Release -- prod D:/MusicPlayerData/bili/BV183DFBkEBV.mp3
+dotnet run --project tools/playback-check -c Release -- url D:/MusicPlayerData/bili/BV183DFBkEBV.mp3
+```
+
+测试复用宿主启动配置和 `StreamRegistry`，在新的独立 CEF 进程中按播放器的 `preload=metadata` 加载 MP3。检查普通播放 12 秒、前后 seek、暂停恢复，再以 8 倍速从头解码整首歌直到 `ended`；同时定时触发 .NET GC 检查回调资源生命周期。另按字节比较 Range 响应，防止重复跳过或丢失数据。
+
+### 封面缓存
+
+真实 CEF 回归（宿主起一个本地图片站，验证「首次走网络并落盘 → 源站停掉后仍能显示 → 404 不写缓存」）：
+
+```powershell
+pnpm build:web     # 页面用 renderer/dist 的正式产物，顺带验证 CSP 放行了 cover:
+dotnet run --project tools/cover-check -c Release
+```
+
+### 桌面模式
+
+在项目根运行：
+
+```powershell
+pnpm build:web
+dotnet run --project tools/playback-check -c Release -- desktop
+```
+
+回归检查使用独立临时配置和隐藏的 CefSharp 窗口。声浪测试用 `stream://` 播放 100 Hz、1 kHz、8 kHz 的间歇测试音和无声段，验证分频、起音、静音、跳转、切歌、减少动态效果及 CSS 开关。CEF 测试进程关闭声音输出。
+
+布局编辑回归通过 CEF 鼠标事件滚轮缩放、拖动画布外框和控件，验证撤销、重做、保存重开、文件冲突和另存副本。图片检查向文件输入框传入生成的 PNG，并验证缩略图、保存结果和素材复用。浏览器的 `--skin-css` 检查还会模拟宿主读写，验证添加、隐藏、恢复图层和坐标越界提示。
+
+### 音频下载
+
+```powershell
+dotnet run --project tools/download-check -c Release
+```
+
+本地音频站覆盖命名、重名、扩展名、字节一致、404 和设置目录读写。
+
+### 搜索与界面
+
+从项目根运行：
+
+```powershell
+pnpm --filter renderer test # 测试使用 Node 22.18+ 的 TypeScript 类型擦除
+node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" # 从默认入口检查首屏和搜索栏点击（先 pnpm dev:web）
+node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" --compact # 临时配置和本地 WAV，检查两款皮肤、模式切换及歌单管理
+node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" --skin-css # 临时配置中模拟文件读写和剪贴板，验证外部样式、选择器、预设与草稿隔离
+dotnet run --project tools/media-search-check # 离线检查第三站点的五条路径、代理选择、错误分类、响应解析与设置
+dotnet run --project tools/media-search-check -- --live # 实际请求所有注册站点，各取 3 条链接
+dotnet run --project tools/media-search-check -- --resolve-bili https://www.bilibili.com/video/BV183DFBkEBV # 解析音轨地址及元数据，不保存媒体文件
+```
+
+2026-10-28 用「晴天 周杰伦 叶惠美」实测，两站均返回 3 条视频链接，YouTube 包含官方 MV。搜索结果受关键词和平台排序影响，不保证是原曲或官方版本。
+
+## 踩过的坑
+
+**清单在 [`rules/pitfalls.md`](../rules/pitfalls.md)** —— 按领域分组：工具链与构建、CefSharp 集成、自定义协议与安全上下文、流式播放与转码、封面与浏览器缓存、外部工具与平台、前端交互时序、数据目录与打包、文档与代码的一致性。每条按**现象 / 根因 / 解法 / 教训**四段写，末尾有按编号的速查索引。
+
+这份清单是**权威真源**：
+
+- **修 bug 的提交必须在对应领域追加一条**（见 [`AGENTS.md`](../AGENTS.md)），功能提交、重构提交不强制；
+- 已修复的条目不删除，编号只增不减 —— 它的价值是防复发，不是待办；
+- README 和 `docs/` 保留**设计理由**（例如为什么封面要在应用层按内容缓存、为什么 http 媒体必须走 `stream://`），`rules/pitfalls.md` 保留**排查路径**（看到什么现象 → 为什么会这样 → 怎么查）。两者冲突时以 `rules/pitfalls.md` 为准。

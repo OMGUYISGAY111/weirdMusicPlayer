@@ -6,7 +6,23 @@ import { DEFAULT_SKIN } from '@/skins/registry'
 import type { SkinId } from '@/skins/types'
 
 const SKIN_KEY = 'music-player.skin.v1'
+const scaleKey = (id: SkinId) => `music-player.skin-scale.v1.${id}`
+export const SKIN_SCALE = { min: 50, max: 200, normal: 100 } as const
 const COMPACT_KEY = 'music-player.compact.v1'
+
+const cssKey = 'music-player.skin-css.v1'
+function cssEnabled() {
+  try { return window.localStorage.getItem(cssKey) !== 'off' }
+  catch { return true }
+}
+
+function savedScale(id: SkinId): number {
+  try {
+    const value = Number(window.localStorage.getItem(scaleKey(id)))
+    if (Number.isInteger(value) && value >= SKIN_SCALE.min && value <= SKIN_SCALE.max) return value
+  } catch { /* 存储不可用时使用原始大小。 */ }
+  return SKIN_SCALE.normal
+}
 
 function savedCompact(): boolean {
   try { return window.localStorage.getItem(COMPACT_KEY) === '1' }
@@ -33,10 +49,36 @@ export const useSettingsStore = defineStore('settings', () => {
   const error = ref('')
 
   const catalog = useSkinCatalog()
+  const skinCss = ref(cssEnabled())
+  function toggleSkinCss() {
+    skinCss.value = !skinCss.value
+    try { window.localStorage.setItem(cssKey, skinCss.value ? 'on' : 'off') }
+    catch { /* 存储不可用时本次切换仍生效。 */ }
+  }
   const selectedSkinId = ref(savedSkin())
   // 目录迟到或皮肤暂时移除时只回退视图，不改写用户偏好。
   const activeSkin = computed(() => catalog.resolveSkin(selectedSkinId.value))
   const skinSaveFailed = ref(false)
+  const scales = ref(new Map<SkinId, number>())
+  const scaleSaveFailed = ref(false)
+  const skinScale = computed(() => {
+    const id = activeSkin.value.id
+    return scales.value.get(id) ?? savedScale(id)
+  })
+  const skinFactor = computed(() => skinScale.value / SKIN_SCALE.normal)
+
+  function setSkinScale(percent: number): void {
+    if (!Number.isFinite(percent)) return
+    const value = Math.max(SKIN_SCALE.min, Math.min(SKIN_SCALE.max, Math.round(percent)))
+    if (value === skinScale.value && !scaleSaveFailed.value) return
+    const id = activeSkin.value.id
+    scales.value.set(id, value)
+    try {
+      window.localStorage.setItem(scaleKey(id), String(value))
+      scaleSaveFailed.value = false
+    } catch { scaleSaveFailed.value = true }
+  }
+
   const compact = ref(savedCompact())
   // 桌面外壳只在已连接的宿主会话内生效，不覆盖原来的完整 / 紧凑偏好。
   const desktop = ref(false)
@@ -88,7 +130,8 @@ export const useSettingsStore = defineStore('settings', () => {
     open.value = false
   }
 
-  return { selectedSkinId, activeSkin, selectSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
+  return { skinCss, toggleSkinCss, selectedSkinId, activeSkin, selectSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
+    skinScale, skinFactor, setSkinScale, scaleSaveFailed,
     desktop, pinned, setDesktop,
     open, snapshot, loading, error, show, hide, refresh }
 })

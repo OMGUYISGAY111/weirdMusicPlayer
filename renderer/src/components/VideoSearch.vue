@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { copyText } from '@/lib/clipboard'
 import { formatDuration } from '@/lib/format'
 import { SEARCH_SOURCES } from '@/search/hostSources'
 import type { PlaylistOption } from '@/playlist/library'
@@ -136,33 +137,6 @@ async function copyItem(item: MediaSearchItem): Promise<void> {
     window.setTimeout(() => {
       if (copiedUrl.value === item.url) copiedUrl.value = ''
     }, 1600)
-  }
-}
-
-/** 宿主没有「写剪贴板」接口，优先用 navigator.clipboard，再退回 execCommand */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // 非安全上下文 / 没权限：继续走兼容方案
-  }
-
-  try {
-    const area = document.createElement('textarea')
-    area.value = text
-    area.setAttribute('readonly', '')
-    area.style.position = 'fixed'
-    area.style.opacity = '0'
-    document.body.appendChild(area)
-    area.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(area)
-    return ok
-  } catch {
-    return false
   }
 }
 

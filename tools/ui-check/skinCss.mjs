@@ -1,0 +1,211 @@
+import { readFileSync } from 'node:fs'
+
+// 在 Vite 页面使用真实组件与样式引擎，仅模拟宿主扫描结果。
+export async function checkSkinCss(page, check) {
+  const sample = readFileSync(new URL('../../examples/skins/潮汐/skin.css', import.meta.url), 'utf8')
+  const result = await page.evaluate(`(async () => {
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    const { useSettingsStore } = await import('/src/stores/settings.ts')
+    const { hostBridge } = await import('/src/bridge/host.ts')
+    const catalog = useSkinCatalog(), settings = useSettingsStore()
+    const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const folder = { name: 'demo', assets: {}, ini: '[Window]\\nWidth=360\\nHeight=100\\n[Play]\\n[Shape.light]\\nX=90\\nRotation=20\\nSpinRPM=5',
+      css: '@keyframes glow { to { opacity: .4 } } [data-part="shape.light"] { animation: glow 4s infinite; rotate: 33deg; background-image:url(https://invalid.invalid/x) } body { opacity:0 }' }
+    window.hostApi = {
+      listSkins: async () => JSON.stringify({ folders: [folder], warnings: [] }), setSkinPreview: async () => true,
+      recordPlaybackLog: async () => {}, getDataDirectory: async () => '{}', getSettings: async () => '',
+    }
+    hostBridge.ready = true
+    await catalog.scan()
+    settings.selectSkin('external:demo')
+    await tick()
+    const root = document.querySelector('.queue-dock [data-mp-css]')
+    const piece = root.querySelector('[data-part="shape.light"]')
+    const visual = piece.querySelector('.visual')
+    const style = getComputedStyle(visual)
+    const first = [style.animationName, style.rotate, style.backgroundImage, getComputedStyle(piece).animationName, piece.style.transform, getComputedStyle(document.body).opacity, catalog.messages.slice()]
+    await catalog.togglePreview()
+    folder.css = '[data-state="paused"] [data-part="shape.light"] {opacity:.32; scale:calc(1 + var(--mp-progress));}'
+    window.dispatchEvent(new Event('skins-changed'))
+    await new Promise(resolve => setTimeout(resolve, 650))
+    const updated = [style.opacity, style.scale, style.animationName, root.dataset.state]
+    settings.toggleSkinCss()
+    await tick()
+    const disabled = !root.hasAttribute('data-mp-css') && style.opacity === '1'
+    settings.toggleSkinCss()
+    folder.ini = ''
+    folder.css = '[data-part="play"] {rotate:21deg}'
+    await catalog.scan()
+    await tick()
+    const template = getComputedStyle(document.querySelector('.queue-dock [data-part="play"]')).rotate
+    await catalog.togglePreview()
+    folder.css = ${JSON.stringify(sample)}
+    await catalog.scan()
+    await tick()
+    const cover = document.querySelector('.queue-dock [data-part="cover"]')
+    const skin = cover.closest('[data-mp-css]')
+    // 选中时队列可能为空，不悬停、不播放也应能看出已换肤。
+    const play = skin.querySelector('[data-part="play"]')
+    const appearance = () => [getComputedStyle(skin).backgroundImage, getComputedStyle(play).backgroundColor]
+    const paused = appearance()
+    settings.toggleSkinCss()
+    await tick()
+    const base = appearance()
+    settings.toggleSkinCss()
+    await tick()
+    const visible = skin.dataset.state === 'paused' && paused.every((value, i) =>
+      value !== base[i] && value === appearance()[i])
+    // 通过真实的按钮和滑杆验证状态传递，不替皮肤写入 data-muted。
+    const mute = skin.querySelector('.mp-volume button')
+    const slider = skin.querySelector('.mp-volume-range')
+    const volume = slider.value
+    const changeVolume = async value => {
+      slider.value = value
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+      await tick()
+    }
+    const muteState = () => [skin.dataset.muted, getComputedStyle(cover).filter, mute.title]
+    await changeVolume(0)
+    const zero = muteState()
+    await changeVolume(volume)
+    mute.click()
+    await tick()
+    const muted = muteState()
+    mute.click()
+    await tick()
+    const restored = muteState()
+    // 模拟播放状态和进度，检查真实 CSS 在关键帧中间位置的计算结果。
+    skin.dataset.state = 'playing'
+    const effect = cover.getAnimations().find(a => a.animationName?.endsWith('-tide'))
+    effect.pause()
+    effect.currentTime = effect.effect.getTiming().duration / 2
+    skin.style.setProperty('--mp-progress', '0')
+    const start = getComputedStyle(cover).boxShadow
+    skin.style.setProperty('--mp-progress', '1')
+    const end = getComputedStyle(cover).boxShadow
+    return {first, updated, disabled, template, visible, paused, base, start, end, muted, zero, restored, issues: catalog.messages.slice()}
+  })()`)
+  check('潮汐在暂停时也有独立背景和播放键配色，关闭并重开 CSS 可还原', result.visible, result)
+  check('潮汐示例响应播放和进度', !result.issues.length && result.start !== result.end, result)
+  check('静音按钮和零音量使用相同的灰度效果，取消后恢复', [result.muted, result.zero].every(
+    ([state, filter, title]) => state === 'true' && filter.includes('grayscale(1)') && title === '取消静音'
+  ) && result.restored.join() === 'false,none,静音', [result.muted, result.zero, result.restored])
+  const {first, updated, disabled, template} = result
+  check('CSS 关键帧与 INI 旋转独立', /^mpCss\d+-glow$/.test(first[0]) && first[1] === '33deg' && first[3] === 'mp-spin' && first[4] === 'rotate(20deg)', result)
+  check('拒绝外部图片和全局选择器', first[2] === 'none' && first[5] === '1' && first[6].length > 0, result)
+  check('制作模式替换效果并绑定状态与进度', updated.join() === '0.32,1,none,paused', result)
+  check('关闭还原，重新开启支持纯 CSS 模板', disabled && template === '21deg', result)
+
+  const editor = await page.evaluate(`(async () => {
+    const { useSettingsStore } = await import('/src/stores/settings.ts')
+    const settings = useSettingsStore()
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    const folder = { name: 'layout', ini: '[Skin]\\nId=demo\\n[Window]\\nWidth=360\\nHeight=100\\n[Play]\\n[Shape.light]\\nX=90\\nRotation=20', assets: {},
+      css: '/* keep me */ [data-part="shape.light"] { rotate: 7deg; }' }
+    const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const find = selector => document.querySelector(selector)
+    const click = async selector => { find(selector).click(); await tick() }
+    let written, copied
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { copied = text } } })
+    window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
+    window.hostApi.saveSkinCss = async (name, base, original, css) => {
+      written = [name, base, original]
+      folder.css = css
+      return ''
+    }
+    await useSkinCatalog().scan()
+    settings.open = true
+    await tick()
+    await click('.edit-css')
+    const stage = find('.css-editor .stage')
+    const shadow = stage.querySelector('[data-part="shape.light"] .visual')
+    const real = find('.queue-dock [data-part="shape.light"] .visual')
+    const draft = find('.css-editor textarea')
+    const original = draft.value
+    await click('.stage [data-part="shape.light"] .visual')
+    await click('.copy-selector')
+    await click('.presets button')
+    const isolated = getComputedStyle(shadow).animationName.endsWith('-pulse0') && getComputedStyle(real).animationName === 'none'
+    await click('.presets button:nth-child(5)')
+    await click('.presets button:nth-child(6)')
+    await new Promise(resolve => setTimeout(resolve, 150))
+    const previewStyle = getComputedStyle(shadow)
+    const simulated = parseFloat(previewStyle.scale) > 1 && parseFloat(previewStyle.getPropertyValue('--mp-beat')) > 0 &&
+      !getComputedStyle(real).getPropertyValue('--mp-bass') && find('.preview-head').textContent.includes('模拟节拍')
+    await click('.css-editor .modes button:nth-child(2)')
+    const paused = previewStyle.animationName === 'none' && previewStyle.getPropertyValue('--mp-beat') === '0'
+    const progress = find('.levels input')
+    progress.value = '90'
+    progress.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick()
+    const preview = stage.querySelector('[data-mp-css]')
+    const halfway = preview.style.getPropertyValue('--mp-progress') === '0.5'
+    await click('.css-editor .modes button:nth-child(3)')
+    const loading = preview.dataset.state === 'loading'
+    await click('.css-editor .modes button:nth-child(4)')
+    const failed = preview.dataset.state === 'error'
+    await click('.preview-head label:first-of-type input')
+    const desktop = preview.dataset.desktop === 'true' && !find('.queue-dock.desktop')
+    await click('.css-editor .modes button:nth-child(2)')
+    await click('.css-editor .mute')
+    const silent = stage.querySelector('[data-muted=true]') && !find('.queue-dock [data-muted=true]')
+    await click('.preview-css')
+    const toggle = getComputedStyle(shadow).rotate === 'none' && getComputedStyle(real).rotate === '7deg'
+    await click('.preview-css')
+    draft.value += '\\n[data-part="shape.light"] { rotate: 15deg }'
+    draft.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick()
+    const live = getComputedStyle(shadow).rotate === '15deg' && getComputedStyle(real).rotate === '7deg'
+    await click('.css-editor .back')
+    const guarded = !!find('.discard')
+    await click('.css-editor footer button:first-of-type')
+    await click('.save-css')
+    const stored = !find('.css-editor') && folder.css.startsWith(original) && folder.css.includes('@keyframes') &&
+      written?.[0] === folder.name && written[1] === '' && written[2] === original
+    const initialIni = folder.ini
+    const savedCss = folder.css
+    let iniWrite
+    window.hostApi.saveSkinLayout = async (name, create, before, ini) => {
+      iniWrite = [name, create, before]
+      folder.ini = ini
+      return ''
+    }
+    await click('.edit-layout')
+    const change = async (selector, value) => {
+      const input = find('.layout-editor ' + selector)
+      input.value = value
+      input.dispatchEvent(new Event('change', {bubbles:true}))
+      await tick()
+    }
+    await change('.add', 'label')
+    await change('.full input', '布局测试')
+    await change('input[name=x]', 33)
+    await change('input[name=y]', 42)
+    await change('input[name=zindex]', 4)
+    await change('input[name=x]', 360)
+    const validated = find('.inspect input[name=x]').value === '33' &&
+      find('.layout-editor footer').textContent.includes('超出画布') &&
+      !find('.queue-dock [data-part="label.1"]')
+    await click('.inspect .hide')
+    const removed = !find('.design [data-part="label.1"]')
+    await change('.add', 'label.1')
+    const restored = find('.design [data-part="label.1"]').textContent.includes('布局测试')
+    await click('.layout-editor .back')
+    const protectedLayout = !!find('.layout-editor .discard')
+    await click('.layout-editor footer button:first-of-type')
+    await click('.save-layout')
+    const applied = !find('.layout-editor') && iniWrite?.[0] === folder.name && !iniWrite[1] && iniWrite[2] === initialIni &&
+      folder.css === savedCss && folder.ini.startsWith(initialIni) && folder.ini.includes('布局测试') &&
+      find('.queue-dock [data-part="label.1"]').style.zIndex === '4'
+    settings.hide()
+    return { copied, isolated, simulated, paused, silent, toggle, guarded, stored, halfway, loading, failed, desktop, live,
+      validated, removed, restored, protectedLayout, applied }
+  })()`)
+  check('选取自由布局图层并复制公开选择器', editor.copied === '[data-part="shape.light"]', editor)
+  check('低音律动与节拍光圈只在编辑器内模拟，暂停后归零', editor.simulated && editor.paused, editor)
+  check('预设、暂停、静音和 CSS 开关仅影响编辑器预览', editor.isolated && editor.paused && editor.silent && editor.toggle, editor)
+  check('实时输入与模拟进度、加载、错误、桌面状态独立生效', editor.live && editor.halfway && editor.loading && editor.failed && editor.desktop, editor)
+  check('保护未保存草稿，按实际目录保存并保留原始注释', editor.guarded && editor.stored, editor)
+  check('布局添加文本、编辑层级、拒绝越界并隐藏恢复图层', editor.validated && editor.removed && editor.restored, editor)
+  check('布局草稿独立，保存时只写原文件夹的 INI', editor.protectedLayout && editor.applied, editor)
+}

@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, reactive, readonly, ref, shallowRef } from 'vue'
 import type { PlaybackController, PlayerPlayback } from '../playback/types'
 import { clamp01 } from '../playback/levels.ts'
+import { musicSource } from '../playback/music.ts'
 
 export interface PlayerProps {
   /** 可注入共享控制器；生命周期由注入方管理。 */
@@ -144,6 +145,7 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
   onScopeDispose(() => off.forEach(unsubscribe => unsubscribe()))
 
   return readonly(reactive({
+    music: controller.capabilities.audioData && controller.element ? musicSource(controller.element) : null,
     displayTitle,
     displayArtist: computed(() => props.artist || (props.file ? '本地文件' : '')),
     cover: computed(() => props.cover),

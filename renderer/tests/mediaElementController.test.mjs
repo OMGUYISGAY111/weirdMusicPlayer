@@ -15,7 +15,10 @@ class FakeAudio extends EventTarget {
   play() { return new Promise((_, reject) => { this.rejectPlay = reject }) }
   pause() { this.pauses++ }
   load() { this.resets++ }
-  removeAttribute(name) { if (name === 'src') this.src = '' }
+  removeAttribute(name) {
+    if (name === 'src') this.src = ''
+    if (name === 'crossorigin') this.crossOrigin = null
+  }
   remove() {}
 }
 
@@ -44,6 +47,17 @@ async function until(condition) {
   assert.fail('等待状态超时')
 }
 
+test('宿主流使用匿名 CORS，换回普通直链时清除跨域要求', () => {
+  const previous = globalThis.Audio; globalThis.Audio = FakeAudio
+  const controller = createMediaElementController()
+  try {
+    controller.load({ url: 'stream://media/local' })
+    assert.equal(controller.element.crossOrigin, 'anonymous')
+    controller.load({ url: 'https://example.invalid/audio.mp3' })
+    assert.equal(controller.element.crossOrigin, null)
+  } finally { controller.dispose(); globalThis.Audio = previous }
+})
+
 test('网络中断时原地缓冲，恢复后自动定位继续播放并保持音量、静音状态', { timeout: 3000 }, async () => {
   const previous = globalThis.Audio; globalThis.Audio = RecoveringAudio
   const network = deferred(), started = deferred()
@@ -69,6 +83,7 @@ test('网络中断时原地缓冲，恢复后自动定位继续播放并保持�
     network.resolve()
     await until(() => !controller.snapshot().loading)
     assert.equal(controller.element.src, 'stream://media/restored')
+    assert.equal(controller.element.crossOrigin, 'anonymous')
     assert.equal(controller.snapshot().currentTime, 37.5)
     assert.equal(controller.snapshot().playing, true)
     assert.equal(controller.snapshot().volume, 0.37)

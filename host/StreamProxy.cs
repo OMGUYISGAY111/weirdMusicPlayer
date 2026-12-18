@@ -147,7 +147,7 @@ internal static class ProxyHttp
     };
 }
 
-internal sealed class StreamProxySchemeHandlerFactory : ISchemeHandlerFactory
+internal sealed class StreamProxySchemeHandlerFactory(string playerOrigin) : ISchemeHandlerFactory
 {
     public IResourceHandler Create(IBrowser browser, IFrame frame, string schemeName, IRequest request)
     {
@@ -157,7 +157,7 @@ internal sealed class StreamProxySchemeHandlerFactory : ISchemeHandlerFactory
         }
 
         var id = uri.AbsolutePath.Trim('/');
-        return string.IsNullOrEmpty(id) ? new ResourceHandler() : new StreamProxyHandler(id);
+        return string.IsNullOrEmpty(id) ? new ResourceHandler() : new StreamProxyHandler(id, playerOrigin);
     }
 }
 
@@ -199,9 +199,12 @@ internal sealed class StreamProxyHandler : IResourceHandler
         }
     }
 
-    public StreamProxyHandler(string id)
+    private readonly string _playerOrigin;
+
+    public StreamProxyHandler(string id, string playerOrigin)
     {
         _id = id;
+        _playerOrigin = playerOrigin;
     }
 
     /* ---------- CEF 资源处理器契约 ---------- */
@@ -437,6 +440,8 @@ internal sealed class StreamProxyHandler : IResourceHandler
         response.MimeType = _mimeType;
         response.SetHeaderByName("Accept-Ranges", "bytes", true);
         response.SetHeaderByName("Cache-Control", "no-store", true);
+        // 仅允许当前播放器来源读取音频采样，含拖动后的 Range 响应。
+        response.SetHeaderByName("Access-Control-Allow-Origin", _playerOrigin, true);
 
         if (!string.IsNullOrEmpty(_contentRange))
         {

@@ -1,13 +1,15 @@
 import { watch, type Ref } from 'vue'
 import { host } from '@/bridge/host'
-import { useSettingsStore } from '@/stores/settings'
+import { SKIN_SCALE, useSettingsStore } from '@/stores/settings'
 
 /** 读取与皮肤相同的 CSS 椭圆圆角。原生窗口坐标统一用物理像素。 */
 function surface(el: Element, scale: number) {
   const rect = el.getBoundingClientRect()
   const [rx, ry = rx] = getComputedStyle(el).borderTopLeftRadius.split(' ')
+  // 百分比基于已缩放的矩形，像素圆角仍是模板的局部 CSS 尺寸。
+  const zoom = el instanceof HTMLElement && el.offsetWidth ? rect.width / el.offsetWidth : 1
   const radius = (css: string, length: number) =>
-    Math.round(parseFloat(css) * (css.endsWith('%') ? length / 100 : 1) * scale)
+    Math.round(parseFloat(css) * (css.endsWith('%') ? length / 100 : zoom) * scale)
   const x = Math.round(rect.left * scale)
   const y = Math.round(rect.top * scale)
   return {
@@ -18,6 +20,7 @@ function surface(el: Element, scale: number) {
 
 export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
   const settings = useSettingsStore()
+  let screenScale = 0
   // 同时只发一个请求。尺寸快速变化或退出时，只留下最后一份布局。
   let pending: string | undefined
   let sending = false
@@ -41,7 +44,6 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     let previous = ''
     let frame = 0
     let lastScale = 0
-    let screenScale = 0
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     const observer = new ResizeObserver(schedule)
     const observed = new Set<Element>()
@@ -71,11 +73,15 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       if (!screenScale) return
       const maxWidth = Math.floor(screen.availWidth * screenScale / scale)
       const activeSkin = settings.activeSkin
-      // 窄画布两侧给设置和歌单预留透明空间，原生裁切仍按实际可见表面。
-      const minWidth = activeSkin.kind === 'external' && activeSkin.layout ? 600 : 0
-      const width = Math.min(Math.max(activeSkin.desktopWidth, minWidth), maxWidth)
-      const dialog = document.querySelector('[data-desktop-dialog]')
+      const dialog = document.querySelector<HTMLElement>('[data-desktop-dialog]')
+      const preview = dialog && dialog.hasAttribute('data-skin-preview')
+      // 调整倍率时固定画布和滑杆，只有皮肤的可见轮廓随倍率变化。
+      const factor = Math.min(settings.skinFactor, maxWidth / activeSkin.desktopWidth)
+      const width = preview
+        ? Math.min(maxWidth, Math.max(720, activeSkin.desktopWidth * SKIN_SCALE.max / SKIN_SCALE.normal))
+        : Math.min(dialog && root.clientWidth || Math.max(activeSkin.desktopWidth * factor, 600), maxWidth)
       const maxHeight = Math.floor(screen.availHeight * screenScale / scale)
+      root.style.setProperty('--mp-template-zoom', String(factor))
       root.style.setProperty('--desktop-width', width + 'px')
       root.style.setProperty('--desktop-max-height', maxHeight + 'px')
       const bar = root.querySelector('.desktop-bar')
@@ -88,18 +94,20 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         .filter(el => !el.matches('.feature-panel'))
         .reduce((sum, el) => sum + el.getBoundingClientRect().height + gap, 0)
       const panelLimit = 540
-      const height = Math.min(maxHeight, Math.max(680, Math.ceil(base) + panelLimit))
+      const height = preview ? maxHeight : Math.min(maxHeight, dialog && root.clientHeight || Math.max(680, Math.ceil(base) + panelLimit))
       root.style.setProperty('--desktop-height', height + 'px')
       root.style.setProperty('--desktop-panel-height', Math.max(0, Math.min(panelLimit, height - base)) + 'px')
       const elements = [...root.querySelectorAll('[data-desktop-surface]')]
       if (!skin.matches('[data-desktop-surface]') && !skin.querySelector('[data-desktop-surface]')) elements.push(skin)
       syncObservers([root, skin, ...elements, ...(dialog ? [dialog] : [])])
-      const parts = elements.map(el => surface(el, scale)).filter(p => p.width && p.height)
+      if (preview) dialog.style.setProperty('--preview-room', Math.floor(skin.getBoundingClientRect().top) + 'px')
+      const visible = dialog ? [dialog, ...(preview ? elements.filter(el => skin.contains(el)) : [])] : elements
+      const parts = visible.map(el => surface(el, scale)).filter(p => p.width && p.height)
       const layout = JSON.stringify({
         width: Math.ceil(width * scale),
         height: Math.ceil(height * scale),
         pinned: settings.pinned,
-        parts: dialog ? [surface(dialog, scale)] : parts,
+        parts,
       })
       if (layout === previous) return
       previous = layout
@@ -109,21 +117,27 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     const changes = new MutationObserver(schedule)
     changes.observe(root, { childList: true, subtree: true })
     changes.observe(document.body, { childList: true })
-    const off = watch(() => [settings.activeSkin, settings.pinned, settings.open], schedule, { flush: 'post' })
+    const off = watch(() => [settings.activeSkin, settings.skinFactor, settings.pinned, settings.open], schedule, { flush: 'post' })
     window.addEventListener('resize', schedule)
     schedule()
     cleanup(() => {
       lastScale = 0
+      screenScale = 0
       off()
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', schedule)
       changes.disconnect()
       observer.disconnect()
       root.style.removeProperty('--desktop-width')
+      root.style.removeProperty('--mp-template-zoom')
       root.style.removeProperty('--desktop-max-height')
       root.style.removeProperty('--desktop-height')
       root.style.removeProperty('--desktop-panel-height')
       void send('')
     })
   }, { flush: 'post' })
+
+  // CEF 注入的鼠标事件可能以物理像素报告 screenX。用客户区坐标叠加窗口的逻辑位置，
+  // 同时补偿页面缩放，避免等比调整窗口时把窗口自身的移动算作鼠标位移。
+  return (event: PointerEvent) => event.clientX + window.screenX * (screenScale || window.devicePixelRatio) / window.devicePixelRatio
 }

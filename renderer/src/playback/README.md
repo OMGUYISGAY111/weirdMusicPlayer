@@ -12,6 +12,7 @@ supportedAudioTypes.ts   把运行时解码能力报给宿主
 
 ### 内部
 mediaElementController.ts -  &lt;audio&gt; 实现 + 状态机 + 诊断
+music.ts                  按需捕获当前曲目，计算能量、频段和起音脉冲
 streamRecovery.ts        断流重试/续播（无 DOM、无宿主依赖）
 
 ### 组合根
@@ -141,16 +142,19 @@ const off = controller.on('timeupdate', () => {
 ### capabilities 决定 UI 降级
 
 ```ts
-const CAPABILITIES = { seek: true, duration: true, buffered: true, volume: true, audioData: false }
+const capabilities = { seek: true, duration: true, buffered: true, volume: true, audioData: canAnalyze(el) }
 ```
 
-UI 只按能力渲染，不按实现类型判断：`buffered: false` 就不画缓冲条，`duration: false` 就该显示 LIVE，`audioData` 是给未来的频谱/可视化留的位（当前无实现）。将来接 HLS / iframe，只改这几行声明，模板里不需要加 `if (isIframe)`。
+UI 按能力渲染。没有 `buffered` 能力就不画缓冲条，无法确定时长时可以显示 LIVE。`audioData` 表示环境支持捕获和分析，具体音源还需允许读取。
+
+[音乐响应](../../../docs/skin-css.md#音乐响应)通过 `captureStream()` 取得当前元素的音频副本。Web Audio 只连接分析器，声音继续由原元素输出。宿主为 `stream://media` 返回当前播放器来源的跨域许可，加载和断流恢复都在赋值前设置匿名 CORS。HTTP 直链保留原有加载方式。停用时取消采样、停止副本轨道并关闭分析上下文。
 
 ### 新增一种播放实现
 
 1. 实现 `PlaybackController`（见 `types.ts`），自己管媒体；没有媒体元素就让 `element` 返回 `null`。
 2. 在 `hostMediaController.ts` 那层按来源类型选工厂，或新开一个 `xxxController.ts` 并接同样的宿主注入口。
-3. 检查两个已经依赖 `element` 的地方：
+3. 检查依赖 `element` 的地方
+   - `skins/usePlayer.ts` 只在支持 `audioData` 且有元素时向皮肤提供音乐信号。
    - `playlist/playbackAdapter.ts`：`position()` 已用 `controller.element?.currentTime ?? snapshot().currentTime` 兜底；用 `element.ended` 判断自然结束的地方，在 `element === null` 时会退化成普通暂停语义。
    - `views/PlayerView.vue`：底层诊断会显示 `no element`，属预期。
 

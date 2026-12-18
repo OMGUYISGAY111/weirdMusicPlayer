@@ -161,7 +161,7 @@ internal static class Program
         {
             SchemeName = "stream",
             DomainName = "media",
-            SchemeHandlerFactory = new StreamProxySchemeHandlerFactory(),
+            SchemeHandlerFactory = new StreamProxySchemeHandlerFactory(new Uri(target.Url).GetLeftPart(UriPartial.Authority)),
             IsStandard = true,
             IsSecure = true,
             IsCorsEnabled = true,

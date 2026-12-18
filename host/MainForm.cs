@@ -10,6 +10,7 @@ namespace MusicPlayer.Host;
 internal sealed class MainForm : Form
 {
     private readonly ChromiumWebBrowser _browser;
+    private FileSystemWatcher? _skinWatcher;
 
     public MainForm(WebTarget target, StartupOptions options)
     {
@@ -41,7 +42,7 @@ internal sealed class MainForm : Form
         _browser.FrameLoadStart += (_, e) =>
         {
             if (e.Frame.IsMain && IsHandleCreated && !IsDisposed)
-                BeginInvoke(Desktop.Restore);
+                BeginInvoke(() => { SetSkinPreview(false); Desktop.Restore(); });
         };
 
         // 把页面 console 输出转到调试输出，dev 下排错用
@@ -61,10 +62,46 @@ internal sealed class MainForm : Form
 
     public ChromiumWebBrowser Browser => _browser;
 
+    internal bool SetSkinPreview(bool enabled)
+    {
+        _skinWatcher?.Dispose();
+        _skinWatcher = null;
+        if (!enabled) return true;
+        try
+        {
+            var watcher = _skinWatcher = new FileSystemWatcher(Options.Skins.EnsureFolder())
+            {
+                IncludeSubdirectories = true,
+                SynchronizingObject = this,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
+            };
+            // 只通知页面有变动。目录、文件类型和图片内容仍由 SkinLibrary.Scan 校验。
+            void Notify(object sender, EventArgs args)
+            {
+                if (sender == _skinWatcher && _browser.CanExecuteJavascriptInMainFrame)
+                    _browser.ExecuteScriptAsync("window.dispatchEvent(new Event('skins-changed'))");
+            }
+            watcher.Changed += Notify;
+            watcher.Created += Notify;
+            watcher.Deleted += Notify;
+            watcher.Renamed += Notify;
+            watcher.Error += Notify;
+            watcher.EnableRaisingEvents = true;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _skinWatcher?.Dispose();
+            _skinWatcher = null;
+            return false;
+        }
+    }
+
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         try
         {
+            SetSkinPreview(false);
             _browser.Dispose();
         }
         catch (Exception ex)

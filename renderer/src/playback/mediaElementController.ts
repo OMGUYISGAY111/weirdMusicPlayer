@@ -1,6 +1,6 @@
 import { clamp01, DEFAULT_VOLUME } from './levels.ts'
+import { canAnalyze } from './music.ts'
 import type {
-  PlaybackCapabilities,
   PlaybackController,
   PlaybackEventName,
   PlaybackSnapshot,
@@ -12,14 +12,6 @@ import { createStreamRecovery, type StreamRecoveryResult } from './streamRecover
  * 基于 <audio> 元素的实现：本地文件 / HTTP 直链 / app:// 都走这里。
  * 内部自己创建并管理 Audio 元素，外部只通过接口操作，不再拿 DOM ref。
  */
-const CAPABILITIES: PlaybackCapabilities = {
-  seek: true,
-  duration: true,
-  buffered: true,
-  volume: true,
-  audioData: false,
-}
-
 export function createMediaElementController(initialVolume = DEFAULT_VOLUME, options: {
   sourceError?: (url: string) => Promise<string | { message: string; recoverable: boolean }>
   recoverSource?: (url: string) => Promise<StreamRecoveryResult>
@@ -28,6 +20,12 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
   log?: (event: string, details: Record<string, unknown>) => void
 } = {}): PlaybackController {
   const el = new Audio()
+  function setSource(url: string) {
+    // 直链可能不提供 CORS 许可，保留其原有的播放方式。
+    if (url.startsWith('stream://media/')) el.crossOrigin = 'anonymous'
+    else el.removeAttribute('crossorigin')
+    el.src = url
+  }
   el.preload = 'metadata'
   el.volume = clamp01(initialVolume)
 
@@ -68,7 +66,7 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
       sourceUrl = url
       try {
         const metadata = waitForMedia('loadedmetadata', signal)
-        el.src = url
+        setSource(url)
         el.load()
         await metadata
         const time = Math.min(position(), readDuration() || position())
@@ -324,7 +322,7 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
     if (next) {
       record('source_load', { localFile: Boolean(source.file) })
       startDiagnostics()
-      el.src = next
+      setSource(next)
       el.load()
       startErrorCheck()
     } else {
@@ -417,7 +415,7 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
   }
 
   return {
-    capabilities: CAPABILITIES,
+    capabilities: { seek: true, duration: true, buffered: true, volume: true, audioData: canAnalyze(el) },
     element: el,
     snapshot: () => state,
     on,

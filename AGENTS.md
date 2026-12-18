@@ -62,6 +62,18 @@
 | 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
 | 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
 | 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转 | 1 处计算 | ✅ 已收编 |
+| 37 | 皮肤按钮状态图 | `renderer/src/skins/artwork.ts` 的 `buttonKeys` 派生文件名，`ButtonArtwork.vue` 处理按下、悬停和普通图标的显示顺序 | 1 处选图 | ✅ 已收编 |
+| 38 | 皮肤随播放旋转 | `renderer/src/skins/layout.ts` 校验 `SpinRPM`，`SkinView.vue` 根据 `player.playing` 统一控制 `mp-spin` | 1 处动画 | ✅ 已收编 |
+| 39 | 皮肤缩放范围、按皮肤存档与拖动 | `renderer/src/stores/settings.ts` 的 `SKIN_SCALE`、`setSkinScale` 与 `skinFactor` 提供倍率，`components/QueuePlayer.vue` 的 `resizeSkin` 处理边缘拖动 | 1 处存档和范围校验 | ✅ 已收编 |
+| 40 | 皮肤制作模式和配置诊断 | `host/MainForm.cs` 的 `SetSkinPreview` 通知文件变化，`renderer/src/skins/catalog.ts` 合并刷新，`external.ts` 的 `IniSection` 记录实际读取的键和行号 | 1 处监听，沿用原扫描与解析 | ✅ 已收编 |
+| 41 | 自由布局支点、状态过渡与角度绑定 | `renderer/src/skins/layout.ts` 的 `motion` 校验参数，`LayoutPlayer.vue` 的 `pose` 从 `useProgress` 和 `SkinPlayer` 派生角度与透明度 | 1 处校验和派生 | ✅ 已收编 |
+| 42 | 外部皮肤 CSS | `renderer/src/skins/skinCss.ts` 的 `compileSkinCss` 校验规则，`useSkinCss` 隔离实例，`SkinView.vue` 提供播放数据 | 1 处编译与挂载 | ✅ 已收编 |
+| 43 | CSS 编辑与模拟播放 | `renderer/src/components/SkinCssEditor.vue` 管理草稿与预设，`skins/useSkinPreview.ts` 提供独立快照，`skinCss.ts` 的 `partSelector` 从实际图层生成选择器 | 复用皮肤视图与播放状态派生 | ✅ 已收编 |
+| 44 | 皮肤 CSS 与布局文件保存 | `host/SkinLibrary.cs` 的 `SaveFile` 检查目录、原文和大小，`skins/catalog.ts` 的 `saveDraft` 复用 `externalSkinId` 并检查扫描结果 | 1 处写入 | ✅ 已收编 |
+| 45 | 复制文本 | `renderer/src/lib/clipboard.ts` 的 `copyText` 处理剪贴板和兼容回退 | 1 处实现 | ✅ 已收编 |
+| 46 | 皮肤音乐响应 | `renderer/src/playback/music.ts` 的 `MUSIC_CHANNELS`、`musicSource` 和 `createMeter` 定义信号与分析，`skins/skinCss.ts` 从生效规则派生所需变量 | 1 处分析 | ✅ 已收编 |
+| 47 | 皮肤布局编辑 | `renderer/src/skins/layoutEdit.ts` 的 `dragBox`、`dragCanvas` 计算控件与画布边界，`editSection` 按 `readSections` 行号回写，`components/SkinLayoutEditor.vue` 维护编辑视图倍率和草稿历史 | 复用 `LAYOUT_PARTS`、`parseLayout` 和模拟播放 | ✅ 已收编 |
+| 48 | 图层换图 | `renderer/src/components/SkinImagePicker.vue` 从 `buttonKeys` 和图层类型派生图片用途，`skins/artwork.ts` 的 `decodeArtwork` 负责解码，`host/SkinLibrary.cs` 的 `ReadEdits` 校验图片变更 | 复用扫描名单和布局保存 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -126,6 +138,27 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COLOR_KEYS','type SkinColors','const skinStyle','OverlayOpacity'
 # 35、36 外部布局、进度与缓冲
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function readSections\(','function parseLayout\(','const DECORATIONS =','function useProgress\(','const bufferedSegments =','function seek\(event'
+# 37、38 按钮状态和旋转动画
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function buttonKeys\(','const BUTTON_ASSETS','art\.pause','art\.volume','mp-art-pressed','@keyframes mp-spin','animation-play-state','const spinRPM'
+# 39 皮肤倍率与拖动
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const SKIN_SCALE =','music-player\.skin-scale\.','function setSkinScale\(','const skinFactor =','function resizeSkin\('
+# 40 制作模式与诊断
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'new FileSystemWatcher','SetSkinPreview\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'class IniSection','function scheduleScan\(','function togglePreview\('
+# 41 支点、状态过渡和角度绑定
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function motion\(','function pose\(','const EASINGS =','binding\.from'
+# 42 外部皮肤 CSS
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function compileSkinCss','function useSkinCss','adoptedStyleSheets\.push'
+# 43–45 编辑器、保存和复制文本
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function useSkinPreview','function partSelector','const externalSkinId =','function copyText','navigator\.clipboard\.writeText','host\.saveSkinCss\('
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'string SaveFile\(','string SaveCss\(','string SaveSkinCss\(','string SaveLayout\(','string SaveSkinLayout\('
+# 46 皮肤音乐响应
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const MUSIC_CHANNELS','function musicSource','function createMeter','\.createAnalyser\(','function musicChannels'
+# 47 布局编辑与保存
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const LAYOUT_PARTS','function dragBox\(','function dragCanvas\(','function zoomAt\(','function editSection\(','function saveDraft\(','host\.saveSkinLayout\('
+# 48 图层换图
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function chooseImage\(','function decodeArtwork\(','function buttonKeys\('
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'byte\[\]> ReadEdits\(','string SaveSkinLayoutWithImages\('
 ```
 
 ### 重构的完成定义

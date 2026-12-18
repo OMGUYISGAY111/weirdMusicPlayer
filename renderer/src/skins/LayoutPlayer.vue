@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, type CSSProperties } from 'vue'
+import { computed, ref, watch, type CSSProperties } from 'vue'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
 import { formatTimecode } from '@/lib/format'
 import { useArtwork } from './artwork'
-import { isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { hasSeparateMute, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
@@ -13,8 +13,43 @@ import { useProgress } from './useProgress'
 const { layout, player } = defineProps<{ layout: SkinLayout; player: SkinPlayer }>()
 const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
-const splitVolume = computed(() => layout.items.some(item => item.kind === 'mute'))
+const splitVolume = computed(() => hasSeparateMute(layout))
 const progress = computed(() => `${ratio.value * 100}%`)
+const canvas = ref<HTMLElement>()
+
+// 按实际 CSS 像素计算，滑杆的透明输入区也算障碍。每对控件在间距较大的轴上各取一半。
+function fitButtonTargets(root: HTMLElement) {
+  const targets = Array.from(root.querySelectorAll<HTMLElement>('button, input'), el => ({
+    el, rect: el.getBoundingClientRect(),
+  })).filter(t => t.rect.width && t.rect.height)
+  for (const { el, rect: r } of targets) {
+    if (!(el instanceof HTMLButtonElement) || el.closest('.hotspot, .rotated')) continue
+    let left = Math.max(0, (36 - r.width) / 2), right = left
+    let top = Math.max(0, (36 - r.height) / 2), bottom = top
+    for (const { rect: other } of targets) {
+      if (other === r) continue
+      const dx = Math.max(other.left - r.right, r.left - other.right)
+      const dy = Math.max(other.top - r.bottom, r.top - other.bottom)
+      if (dx < 0 && dy < 0) {
+        left = right = top = bottom = 0
+        break
+      }
+      if (dx >= dy) {
+        if (other.left >= r.right) right = Math.min(right, dx / 2)
+        else left = Math.min(left, dx / 2)
+      } else if (other.top >= r.bottom) bottom = Math.min(bottom, dy / 2)
+      else top = Math.min(top, dy / 2)
+    }
+    const inset = [top, right, bottom, left]
+    el.style.setProperty('--mp-hit-inset', inset.some(Boolean) ? inset.map(n => -n + 'px').join(' ') : '')
+  }
+}
+watch([canvas, () => layout], ([root], _, cleanup) => {
+  if (!root) return
+  const observer = new ResizeObserver(() => fitButtonTargets(root))
+  observer.observe(root)
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 // 容器宽度是唯一缩放基准。命中区、圆角和文字都使用同一套设计坐标。
 const units = (value: number) => `${value / layout.width * 100}cqw`
 const canvasStyle = computed(() => ({
@@ -22,21 +57,45 @@ const canvasStyle = computed(() => ({
   borderRadius: units(layout.split ? 0 : layout.radius ?? 14),
 }))
 function placement(item: SkinPart): CSSProperties {
+  const motion = item.motion
   return {
     left: units(item.x), top: units(item.y), width: units(item.width), height: units(item.height),
     borderRadius: item.radius === undefined ? undefined : units(item.radius),
-    backgroundColor: item.kind === 'play' ? undefined : item.background, color: item.color,
+    '--mp-piece-bg': item.kind === 'play' ? undefined : item.background, color: item.color,
     fontSize: `max(${Math.min(11, item.fontSize)}px, ${units(item.fontSize)})`,
     fontWeight: item.bold ? 700 : 400, textAlign: item.align,
-    opacity: item.opacity, zIndex: item.zIndex, transform: item.rotation ? `rotate(${item.rotation}deg)` : undefined,
+    zIndex: item.zIndex,
+    transformOrigin: motion ? `${units(motion.originX)} ${units(motion.originY)}` : undefined,
+    '--mp-transition-duration': motion?.transition ? `${motion.transition}ms` : undefined,
+    '--mp-transition-easing': motion?.easing,
     '--mp-skin-icon': item.color, '--mp-control-size': units(Math.min(item.width, item.height)),
     '--mp-control-radius': item.radius === undefined ? undefined : units(item.radius),
     '--mp-play-bg': item.kind === 'play' ? item.background : undefined,
+    '--mp-spin-duration': item.spinRPM ? `${60 / Math.abs(item.spinRPM)}s` : undefined,
+    '--mp-spin-direction': item.spinRPM < 0 ? 'reverse' : undefined,
   }
 }
-const placed = computed(() => layout.items.map(item => ({
-  item, style: placement(item), get text() { return caption(item) },
-})))
+// 有播放角度的唱针在暂停时归位。独立仪表不受播放开关影响。
+function pose(item: SkinPart): CSSProperties {
+  const motion = item.motion
+  const playing = motion && player.playing
+  let angle = playing ? motion.playingRotation ?? item.rotation : item.rotation
+  const binding = motion?.binding
+  if (binding && (playing || motion.playingRotation === undefined)) {
+    const value = binding.source === 'progress' ? ratio.value : player.effectiveVolume
+    angle += binding.from + (binding.to - binding.from) * value
+  }
+  return {
+    opacity: playing ? motion.playingOpacity ?? item.opacity : item.opacity,
+    transform: angle || motion ? `rotate(${angle}deg)` : undefined,
+  }
+}
+const placed = computed(() => layout.items.map(item => {
+  const base = placement(item)
+  // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
+  const style = computed(() => ({ ...base, ...pose(item) }))
+  return { item, get style() { return style.value }, get text() { return caption(item) } }
+}))
 function caption(item: SkinPart) {
   switch (item.kind) {
     case 'title': return player.displayTitle
@@ -53,35 +112,38 @@ function caption(item: SkinPart) {
 
 <template>
   <div class="layout-player" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
-    <div class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :style="canvasStyle">
+    <div ref="canvas" class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :style="canvasStyle">
       <div v-for="{ item, style, text } in placed" :key="item.key" class="piece" :data-part="item.key"
+        :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
         v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
         :data-desktop-surface="item.kind === 'surface' ? '' : undefined" :style="style">
-        <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
-          :player="player" :part="item.kind" />
-        <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">
-          <span>♫</span>
-          <CoverImage v-if="player.cover" :src="player.cover" />
-        </div>
-        <img v-else-if="item.kind === 'image' && item.source && art[item.source]" class="decoration"
-          :src="art[item.source]" alt="" draggable="false" />
-        <div v-else-if="item.kind === 'progress'" class="mp-progress">
-          <div class="mp-progress-track">
-            <div v-for="(segment, i) in bufferedSegments" :key="i" class="mp-progress-buffered" :style="segment" />
-            <div class="mp-progress-fill" :style="{ width: progress }" />
+        <div class="visual">
+          <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
+            :player="player" :part="item.kind" />
+          <img v-else-if="item.source && art[item.source]" class="decoration"
+            :src="art[item.source]" alt="" draggable="false" />
+          <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">
+            <span>♫</span>
+            <CoverImage v-if="player.cover" :src="player.cover" />
           </div>
-          <span v-if="player.hasDuration" class="mp-progress-thumb" :style="{ left: progress }" />
-          <input type="range" aria-label="播放进度" :aria-valuetext="time"
-            min="0" :max="player.hasDuration ? player.duration : 0" step="0.1"
-            :value="player.currentTime" :disabled="!player.hasDuration" @input="seek" />
+          <div v-else-if="item.kind === 'progress'" class="mp-progress">
+            <div class="mp-progress-track">
+              <div v-for="(segment, i) in bufferedSegments" :key="i" class="mp-progress-buffered" :style="segment" />
+              <div class="mp-progress-fill" :style="{ width: progress }" />
+            </div>
+            <span v-if="player.hasDuration" class="mp-progress-thumb" :style="{ left: progress }" />
+            <input type="range" aria-label="播放进度" :aria-valuetext="time"
+              min="0" :max="player.hasDuration ? player.duration : 0" step="0.1"
+              :value="player.currentTime" :disabled="!player.hasDuration" @input="seek" />
+          </div>
+          <FeatureSlot v-else-if="item.kind === 'volume'" name="volume">
+            <VolumeControl :player="player" :in-menu="false" :part="splitVolume || item.hotspot ? 'range' : undefined" />
+          </FeatureSlot>
+          <VolumeControl v-else-if="item.kind === 'mute'" :player="player" :in-menu="false" part="mute" />
+          <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
+          <span v-else-if="text" class="caption" :title="text"
+            :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
         </div>
-        <FeatureSlot v-else-if="item.kind === 'volume'" name="volume">
-          <VolumeControl :player="player" :in-menu="false" :part="splitVolume ? 'range' : undefined" />
-        </FeatureSlot>
-        <VolumeControl v-else-if="item.kind === 'mute'" :player="player" :in-menu="false" part="mute" />
-        <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
-        <span v-else-if="text" class="caption" :title="text"
-          :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
       </div>
     </div>
   </div>
@@ -90,7 +152,7 @@ function caption(item: SkinPart) {
 <style scoped>
 .layout-player {
   container-type: inline-size;
-  width: min(100%, var(--mp-design-width), calc(var(--mp-layout-limit, 60dvh) * var(--mp-aspect)));
+  width: min(100%, calc(var(--mp-design-width) * var(--mp-skin-factor, 1)), calc(var(--mp-layout-limit, 60dvh) * var(--mp-aspect)));
   aspect-ratio: var(--mp-aspect);
   position: relative;
   margin-inline: auto;
@@ -99,11 +161,30 @@ function caption(item: SkinPart) {
 .layout-canvas { position: absolute; inset: 0; overflow: hidden; color: var(--mp-text); }
 [data-desktop-surface] { box-shadow: var(--mp-shadow); }
 .piece { position: absolute; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; pointer-events: none; }
-.piece > :is(.decoration, .mp-cover, .mp-controls, .mp-volume, .mp-progress),
+@media (prefers-reduced-motion: no-preference) {
+  .piece.has-transition {
+    transition-property: transform, opacity;
+    transition-duration: var(--mp-transition-duration);
+    transition-timing-function: var(--mp-transition-easing);
+  }
+}
+.visual {
+  position: relative; width: 100%; height: 100%; display: grid;
+  grid-template: inherit; place-items: center; border-radius: inherit;
+  background-color: var(--mp-piece-bg, transparent);
+}
+.visual > :is(.decoration, .mp-cover, .mp-controls, .mp-volume, .mp-progress),
 .piece :deep(button) { width: 100%; height: 100%; }
 .piece :deep(button), .piece :deep(input) { pointer-events: auto; }
 .piece :deep(button) { border-radius: var(--mp-control-radius, 50%); }
-.piece :deep(.mp-play:not(:has(> img))) { background-color: var(--mp-play-bg, var(--mp-accent)); }
+.piece :deep(button[style*="--mp-hit-inset"]) { position: relative; transform: none !important; }
+.piece :deep(button[style*="--mp-hit-inset"]::after) {
+  content: ''; position: absolute; inset: var(--mp-hit-inset);
+}
+.hotspot > .visual { opacity: 0 !important; }
+.hotspot:has(:focus-visible) { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
+.hotspot :deep(button) { border-radius: 0; transform: none !important; }
+.hotspot .mp-progress input, .hotspot :deep(.mp-volume .mp-volume-range) { height: 100%; }
 .piece :deep(button svg) { width: 58%; height: 58%; }
 .piece :deep(.mp-volume) { justify-content: center; }
 .piece :deep(.mp-volume button) { width: var(--mp-control-size); flex: none; }

@@ -1,0 +1,46 @@
+/* 低潮时也保留水面和浪线。各层按播放条的宽高比例绘制。 */
+.skin {
+  background-image:
+    radial-gradient(ellipse 51% 62% at 82% 143%, #35bdbc55 99%, transparent 100%),
+    radial-gradient(ellipse 55% 60% at 26% 137%, #ffffff88 98%, #ffffffdd 99%, transparent 100%),
+    radial-gradient(ellipse 58% 75% at 12% 143%, #45cfc744 99%, transparent 100%),
+    linear-gradient(112deg, #b7efe8, #e7faf8 42%, #c5e8fe);
+  box-shadow: 0 9px 24px #12667b28;
+}
+[data-part="title"] { color: #073e51; }
+[data-part="artist"] { color: #336470; }
+[data-part="previous"], [data-part="next"] { color: #075f68; }
+[data-part="play"] {
+  background-color: #04777d;
+  background-image: linear-gradient(145deg, #039d9c, #056383);
+  color: #ffffff;
+  box-shadow: 0 5px 14px #03637855, inset 0 1px 0 #ffffff70;
+  transition: scale .18s ease;
+}
+[data-part="play"]:hover { scale: 1.1; }
+[data-part="cover"] {
+  box-shadow: 0 0 0 3px #ffffff, 0 0 0 5px #26aba7, 0 4px 14px #08616f55;
+  transition: scale .25s ease;
+}
+/* 进度控制外圈和光晕的色相。外圈随呼吸扩大，在浅色背景上也能看清。 */
+[data-state="playing"] [data-part="cover"] {
+  animation: tide 2.4s ease-in-out infinite;
+  scale: calc(1 + var(--mp-volume) * .035);
+}
+@keyframes tide {
+  0%, 100% {
+    box-shadow: 0 0 0 2px white,
+      0 0 0 4px hsl(calc(170 + var(--mp-progress) * 150) 92% 38%),
+      0 0 6px 4px hsl(calc(170 + var(--mp-progress) * 150) 96% 46% / .4);
+  }
+  50% {
+    box-shadow: 0 0 0 3px white,
+      0 0 0 8px hsl(calc(170 + var(--mp-progress) * 150) 92% 48%),
+      0 0 14px 8px hsl(calc(170 + var(--mp-progress) * 150) 96% 46% / .9);
+  }
+}
+/* 黑白封面也会变暗，静音时外圈不再跳动。 */
+[data-muted="true"] [data-part="cover"] {
+  animation-name: none;
+  filter: grayscale(1) brightness(.65);
+}

@@ -49,6 +49,10 @@ export interface CefHostApi {
   setZoomLevel(level: number): Promise<void>
   openUserDataFolder(): Promise<void>
   listSkins(assetKeys: string): Promise<string>
+  saveSkinCss(folder: string, template: string, original: string, css: string): Promise<string>
+  saveSkinLayout(folder: string, create: boolean, original: string, ini: string): Promise<string>
+  saveSkinLayoutWithImages(folder: string, create: boolean, original: string, ini: string, images: string): Promise<string>
+  setSkinPreview(enabled: boolean): Promise<boolean>
   openSkinFolder(): Promise<void>
   openLogFolder(): Promise<void>
   recordPlaybackLog(json: string): Promise<void>
@@ -407,8 +411,25 @@ export const host = {
   get skinsAvailable(): boolean {
     return hostBridge.ready && typeof window.hostApi?.listSkins === 'function'
   },
+  get canSaveSkinCss(): boolean {
+    return host.skinsAvailable && typeof window.hostApi?.saveSkinCss === 'function'
+  },
+  get canSaveSkinLayout(): boolean {
+    return host.skinsAvailable && typeof window.hostApi?.saveSkinLayout === 'function'
+  },
+  saveSkinLayout(folder: string, create: boolean, original: string, ini: string, images?: string): Promise<string> {
+    if (images) return invoke(api => api.saveSkinLayoutWithImages(folder, create, original, ini, images),
+      '图片保存失败，请检查客户端版本和目录权限。')
+    return invoke(api => api.saveSkinLayout(folder, create, original, ini), '保存失败，请检查客户端版本和目录权限。')
+  },
+  saveSkinCss(folder: string, template: string, original: string, css: string): Promise<string> {
+    return invoke(api => api.saveSkinCss(folder, template, original, css), '保存失败，请检查客户端版本和目录权限。')
+  },
+  setSkinPreview(enabled: boolean): Promise<boolean> {
+    return invoke(api => api.setSkinPreview(enabled), false)
+  },
   async listSkins(assetKeys: readonly string[]): Promise<{
-    folders: { name: string; ini: string; assets: Record<string, string> }[]
+    folders: { name: string; ini: string; css?: string; assets: Record<string, string> }[]
     warnings: string[]
   }> {
     const raw = await invoke(api => api.listSkins(assetKeys.join(',')), '')

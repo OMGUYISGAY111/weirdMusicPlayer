@@ -964,6 +964,17 @@ internal sealed class HostApi
 
     public string ListSkins(string assetKeys) => JsonSerializer.Serialize(_form.Options.Skins.Scan(assetKeys), JsonOptions);
 
+    public string SaveSkinCss(string folder, string template, string original, string css) =>
+        _form.Options.Skins.SaveCss(folder, template, original, css);
+
+    public string SaveSkinLayout(string folder, bool create, string original, string ini) =>
+        _form.Options.Skins.SaveLayout(folder, create, original, ini);
+
+    public string SaveSkinLayoutWithImages(string folder, bool create, string original, string ini, string images) =>
+        _form.Options.Skins.SaveLayout(folder, create, original, ini, images);
+
+    public bool SetSkinPreview(bool enabled) => (bool)_form.Invoke(() => _form.SetSkinPreview(enabled));
+
     public void OpenSkinFolder() => OpenFolder(_form.Options.Skins.EnsureFolder());
 
     public void OpenUserDataFolder() => OpenFolder(_form.Options.UserDataDir);

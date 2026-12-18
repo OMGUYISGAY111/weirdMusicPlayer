@@ -2,11 +2,11 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { FeatureId } from '@/features/registry'
 import { useFeatures } from '@/features/context'
-import { useArtwork } from '@/skins/artwork'
+import ButtonArtwork from '@/skins/ButtonArtwork.vue'
+import { isButtonArt } from '@/skins/artwork'
 
 const props = defineProps<{ name: FeatureId | 'more'; inMenu?: boolean; fallback?: boolean }>()
-const art = useArtwork()
-const icon = computed(() => props.name === 'search' || props.name === 'queue' ? art.value[props.name] : undefined)
+const icon = computed(() => !props.inMenu && isButtonArt(props.name) ? props.name : undefined)
 const { player, entries, claim, overflow, panel, toggle, close } = useFeatures()
 const feature = computed(() => props.name === 'more' ? undefined : entries()[props.name])
 const placement = shallowRef<ReturnType<typeof claim>>()
@@ -47,10 +47,11 @@ function activate(event: MouseEvent) {
       aria-haspopup="dialog" :aria-expanded="panel === name"
       aria-label="更多操作" title="更多操作" @click="activate"
     >
-      <img v-if="art.more" :src="art.more" alt="" />
-      <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        <circle v-for="x in [5, 12, 19]" :key="x" :cx="x" cy="12" r="1.7" fill="currentColor" />
-      </svg>
+      <ButtonArtwork name="more">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle v-for="x in [5, 12, 19]" :key="x" :cx="x" cy="12" r="1.7" fill="currentColor" />
+        </svg>
+      </ButtonArtwork>
     </button>
     <slot v-else-if="feature" :feature="feature" :activate="activate" :player="player">
       <template v-if="'control' in feature">
@@ -66,12 +67,13 @@ function activate(event: MouseEvent) {
         :title="feature.title || feature.label"
         :disabled="feature.disabled" @click="activate"
       >
-        <img v-if="icon" :src="icon" alt="" />
-        <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-          <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path v-for="(path, index) in feature.paths" :key="index" :d="path" />
-          </g>
-        </svg>
+        <ButtonArtwork :name="icon">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path v-for="(path, index) in feature.paths" :key="index" :d="path" />
+            </g>
+          </svg>
+        </ButtonArtwork>
         <span v-if="inMenu" class="more-text">
           <strong>{{ feature.label }}</strong>
           <small v-if="feature.hint">{{ feature.hint }}</small>

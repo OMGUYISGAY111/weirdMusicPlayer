@@ -16,7 +16,8 @@ const vite = await createServer({
 after(() => vite.close())
 afterEach(() => { delete globalThis.window })
 const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalog.ts')
-const { parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
+const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
+const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
 const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
@@ -25,9 +26,117 @@ const key = 'music-player.skin.v1'
 const vinyl = { id: 'external:vinyl', label: '黑胶', desktopWidth: 560, base: 'aqua' }
 const url = 'skin://images/' + 'a'.repeat(64)
 
+test('布局编辑沿用 INI 生效行，保留重复段、注释、BOM、动画与混合换行', () => {
+  const ini = '\uFEFF[Skin]\r\nId=original\r\n; 保留\r\n[Window]\nWidth=250\nHeight=110\n[Play]\nX=4\n[PLAY]\r\n x = 12  \r\n[Shape.star]\nSpinRPM=16'
+  const doc = layoutDocument(ini)
+  assert.equal(editSection(doc, 'play', { X: 34 }), ini.replace('12  ', '34  '))
+  const next = layoutDocument(editSection(doc, 'shape.star', { Rotation: 17, Width: 30 }))
+  assert.equal(next.layout.items[1].rotation, 17)
+  assert.equal(next.layout.items[1].spinRPM, 16)
+  assert.equal(startLayout(ini), ini)
+  assert.throws(() => layoutDocument(editSection(doc, 'play', { Visible: 0 })), /Play/)
+  assert.throws(() => startLayout('[oops'), /区块名/)
+})
+
+test('起始布局可解析，平移和八向缩放限制在设计画布内，吸附保留未动的轴', () => {
+  const starter = layoutDocument(startLayout('[Skin]\nBase=aqua'))
+  const canvas = starter.layout, p = canvas.items.find(p => p.kind === 'cover')
+  assert.deepEqual(dragBox(canvas, p, 'move', -100, 900, 1), { x: 0, y: canvas.height - p.height, width: p.width, height: p.height })
+  assert.equal(dragBox(canvas, p, 'move', 7, 0, 8).x, 24)
+  assert.equal(dragBox(canvas, p, 'move', 7, 0, 8).y, p.y)
+  for (const handle of ['n','s','e','w','ne','sw','se','nw']) {
+    const box = dragBox(canvas, p, handle, 999, -999, 1)
+    const item = layoutDocument(placePart(starter, p, box)).layout.items.find(x => x.key === p.key)
+    assert.ok(item.width >= 1 && item.height >= 1)
+    assert.equal(item.x + item.width, handle.includes('e') ? canvas.width : p.x + p.width)
+    assert.equal(item.y, handle.includes('n') ? 0 : p.y)
+  }
+})
+
+test('向左移动省略宽度的文本保持原宽，表面越界沿用播放器校验', () => {
+  const doc = layoutDocument('[Window]\nWidth=200\nHeight=100\n[Play]\n[Title]\nX=50\n[Surface.a]\nWidth=200\nHeight=60')
+  const part = doc.layout.items[1]
+  const moved = layoutDocument(placePart(doc, part, dragBox(doc.layout, part, 'move', -20, 0, 1)))
+  assert.equal(moved.layout.items[1].width, 150)
+  assert.throws(() => layoutDocument(editSection(doc, 'title', { Y: 52 })), /独立表面/)
+})
+
+test('画布八向手柄只改宽高，夹紧边界并沿用吸附', () => {
+  const doc = layoutDocument('[Window]\nWidth=200\nHeight=100\n[Play]\nX=20\nY=22')
+  for (const key of ['n','s','e','w','ne','sw','se','nw']) {
+    const { layout } = layoutDocument(dragCanvas(doc, key, 10, 15, 1))
+    assert.equal(layout.width, key.includes('e') ? 210 : key.includes('w') ? 190 : 200)
+    assert.equal(layout.height, key.includes('s') ? 115 : key.includes('n') ? 85 : 100)
+    assert.deepEqual(layout.items, doc.layout.items)
+  }
+  const minimum = layoutDocument(dragCanvas(doc, 'se', -500, -500, 8))
+  assert.equal(minimum.layout.width, 68)
+  assert.equal(minimum.layout.height, 70)
+  assert.equal(layoutDocument(dragCanvas(doc, 'e', 12, 0, 8)).layout.width, 216)
+  assert.equal(layoutDocument(dragCanvas(doc, 'n', 0, -5000, 1)).layout.height, 4096)
+})
+
+test('固定封面和装饰图复用素材键，交互按钮保留原控件', () => {
+  const { layout } = layoutDocument('[Window]\nWidth=200\nHeight=100\n[Play]\nSource=art-1.png\n[Cover]\nSource=art-2.png\n[Shape.bg]\nSource=art-2')
+  assert.deepEqual(layout.items.map(p => p.source), [undefined, 'art-2', 'art-2'])
+})
+
 function readLayout(ini) {
   return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
 }
+
+test('按钮状态图可单独提供，仅允许已登记的按钮及宿主图片地址', () => {
+  assert.equal(new Set(ASSET_KEYS).size, ASSET_KEYS.length)
+  const valid = { 'play-hover': url, 'pause-pressed': url, 'mute-hover': url, 'mode-pressed': url }
+  const assets = { ...valid, 'next-hover': 'file:///bad.png', 'cover-hover': url, 'art-1-pressed': url }
+  const { definitions, issues } = parseSkinFolders({ folders: [{ name: '按键', ini: '', assets }], warnings: [] })
+  assert.deepEqual(issues, [])
+  assert.deepEqual(definitions[0].assets, valid)
+})
+
+test('转速和静态角度分别解析，装饰可逆转，按钮和裁切面保持固定', () => {
+  const base = '[Window]\nWidth=300\nHeight=100\n[Play]\nX=100\n'
+  const { definitions, issues } = readLayout(base + '[Image.a]\nSource=art-1.png\nRotation=45\nSpinRPM=-7.5\n[Cover]\nSpinRPM=120\n[Shape]\nSpinRPM=0.1')
+  assert.deepEqual(issues, [])
+  const items = definitions[0].layout.items
+  assert.deepEqual(items.map(item => item.spinRPM), [0, -7.5, 120, 0.1])
+  assert.equal(items[1].rotation, 45)
+  for (const entry of ['[Play]\nSpinRPM=8', '[Surface]\nSpinRPM=1', '[Cover]\nSpinRPM=121',
+    '[Shape]\nSpinRPM=-0.01', '[Cover]\nSpinRPM=4s', '[Cover]\nSpinRPM=NaN']) {
+    const result = readLayout(base + entry)
+    assert.equal(result.definitions[0].layout, undefined)
+    assert.match(result.issues[0], /spinrpm/i)
+  }
+})
+
+test('运动支点允许在图层外，隐藏的灯可以随播放亮起，绑定与过渡参数受限', () => {
+  const base = '[Window]\nWidth=300\nHeight=100\n[Play]\nX=100\n'
+  const valid = readLayout(base + `[Shape.Lamp]
+Opacity=0
+PlayingOpacity=1
+OriginY=-12
+PlayingRotation=0
+Transition=600
+Easing=EaseInOut
+Bind=Volume
+RotationFrom=45
+RotationTo=-45`)
+  assert.deepEqual(valid.issues, [])
+  assert.deepEqual(valid.definitions[0].layout.items[1].motion, {
+    originX: 18, originY: -12, playingOpacity: 1, playingRotation: 0,
+    transition: 600, easing: 'ease-in-out', binding: { source: 'volume', from: 45, to: -45 },
+  })
+  for (const field of ['OriginX=1px', 'OriginY=4097', 'PlayingOpacity=-1', 'PlayingRotation=361',
+    'Transition=-1', 'Transition=60001', 'Easing=linear;color:red', 'Bind=Script',
+    'Bind=Progress\nRotationFrom=0', 'RotationTo=1', 'Bind=Volume\nRotationFrom=0\nRotationTo=NaN']) {
+    const result = readLayout(base + '[Cover]\n' + field)
+    assert.equal(result.definitions[0].layout, undefined, field)
+    assert.match(result.issues[0], /第 \d+ 行 \[Cover\]/)
+  }
+  for (const section of ['Play', 'Surface', 'Progress']) {
+    assert.match(readLayout(base + '[' + section + ']\nPlayingOpacity=0').issues[0], /仅支持 Image/)
+  }
+})
 
 test('自由画布共享配色和素材，隐藏项不占位，刷新可回到原模板宽度', async () => {
   const { catalog } = setup()
@@ -84,7 +193,7 @@ test('三款示例共用同一个渲染器，保留真实播放、时间与裁�
     await catalog.refresh(async () => definitions)
     const player = reactive({ displayTitle: '测试歌曲', displayArtist: '歌手', currentTime: 10, duration: 50,
       hasDuration: true, buffered: [[-1, 5]], transport: true, canPlay: true, effectiveVolume: 0.5,
-      silent: false, muteLabel: '静音' })
+      silent: false, muteLabel: '静音', playing: true })
     const html = await renderToString(h({
       setup() {
         provideFeatures(player, () => ({}))
@@ -92,6 +201,18 @@ test('三款示例共用同一个渲染器，保留真实播放、时间与裁�
       },
     }))
     assert.equal(html.match(/data-desktop-surface/g)?.length, count)
+    assert.equal(html.includes('mp-skin-spin'), name !== '薄荷横条')
+    if (name === '夜航唱片') {
+      assert.match(html, /is-playing/)
+      assert.match(html, /--mp-spin-duration:7\.5s/)
+      assert.match(html, /data-part="shape.arm"[^>]*rotate\(17deg\)/)
+      assert.match(html, /--mp-transition-duration:520ms/)
+      assert.match(html, /data-part="shape.light"[^>]*opacity:1/)
+    }
+    if (name === '橘色磁带') {
+      assert.match(html, /data-part="shape.needle"[^>]*rotate\(0deg\)/)
+      assert.match(html, /--mp-spin-duration:5s/)
+    }
     for (const value of ['layout-player', '测试歌曲', '歌手', '0:10', 'mp-progress-buffered', 'mp-play', '上一首', '下一首']) {
       assert.ok(html.includes(value), name + ' 缺少 ' + value)
     }
@@ -120,8 +241,9 @@ test('INI 显式标识保持稳定，重复和错误模板提示到文件夹，�
   const { definitions, issues } = parseSkinFolders({ folders: [
     folder, { ...folder, name: 'B' }, { ...folder, name: 'C', ini: '[Skin]\nBase=missing' },
   ], warnings: ['坏图'] })
-  assert.deepEqual(definitions, [{ id: 'external:music.vinyl', base: 'aqua', label: '黑胶', assets: { next: url } }])
-  assert.deepEqual(issues, ['坏图', 'B：皮肤 ID 重复', 'C：未知模板 missing'])
+  assert.deepEqual(definitions, [{ id: 'external:music.vinyl', base: 'aqua', label: '黑胶', assets: { next: url }, source: { folder: 'A', css: '', ini } }])
+  assert.deepEqual(issues, ['坏图', 'A：第 5 行 [Other] 未生效，请检查区块名或补充 [Window]',
+    'B：第 2 行 [Skin] 皮肤 ID 重复', 'C：第 2 行 [Skin] 未知模板 missing'])
 })
 
 test('颜色与元数据分区读取，透明度两端有效，删除配置后同 ID 不保留旧配色', async () => {
@@ -138,7 +260,10 @@ test('颜色与元数据分区读取，透明度两端有效，删除配置后�
     OverlayOpacity=0
     [Other]
     title=#000000`)
-  assert.deepEqual(issues, [])
+  assert.equal(issues.length, 3)
+  assert.match(issues[0], /第 2 行 .*未知属性 Title/)
+  assert.match(issues[1], /第 4 行 .*未知属性 Name/)
+  assert.match(issues[2], /第 11 行 .*Other/)
   const { catalog } = setup()
   await catalog.refresh(async () => definitions)
   const skin = catalog.skins.at(-1)
@@ -156,7 +281,22 @@ test('无效颜色逐项提示，拒绝注入样式和越界透明度，其他�
   const ini = '[Colors]\nTitle=#ffffff; color:red\nOverlay=url(a)\nOverlayOpacity=101\nArtist=#112233\nunknown=red'
   const { definitions, issues } = parseSkinFolders({ folders: [{ name: '夜色', ini, assets: {} }], warnings: [] })
   assert.deepEqual(definitions[0].colors, { Artist: '#112233' })
-  assert.deepEqual(issues.map(issue => issue.split(' ')[0]), ['夜色：Title', '夜色：Overlay', '夜色：OverlayOpacity'])
+  assert.equal(issues.length, 4)
+  for (const [i, key] of ['Title', 'Overlay', 'OverlayOpacity', 'unknown'].entries()) {
+    assert.ok(issues[i].includes(`第 ${i === 3 ? 6 : i + 2} 行 [Colors]`) && issues[i].includes(key))
+  }
+})
+
+test('拼错属性、缺图和语法错误指到原文件行，重复键按最后一行报错', () => {
+  const base = '[Window]\r\nWidth=300\r\nHeight=100\r\n; 注释\r\n\r\n[Play]\r\nX=20\r\n'
+  const result = readLayout(base + '[Image.Disc]\nSource=art-2.png\nSpinRMP=8\nBadLine')
+  assert.ok(result.definitions[0].layout)
+  assert.equal(result.issues.length, 3)
+  assert.match(result.issues.join('\n'), /第 9 行 \[Image.Disc\].*art-2.png/)
+  assert.match(result.issues.join('\n'), /第 10 行 \[Image.Disc\].*SpinRMP/)
+  assert.match(result.issues.join('\n'), /第 11 行 .*属性=值/)
+  assert.match(readLayout(base + '[PLAY]\nx=280').issues[0], /第 9 行 .*右边界 328/)
+  assert.match(readLayout(base + '[Cover]\nSpinRPM=121').issues[0], /第 9 行 .*120/)
 })
 
 function setup(saved) {
@@ -168,6 +308,40 @@ function setup(saved) {
   const pinia = createPinia()
   return { catalog: useSkinCatalog(pinia), settings: useSettingsStore(pinia), writes }
 }
+
+test('缩放按生效皮肤保存，换肤、目录回退和重启都不串用倍率', async () => {
+  const data = new Map()
+  globalThis.window = { localStorage: {
+    getItem: name => data.get(name) ?? null,
+    setItem: (name, value) => data.set(name, value),
+  } }
+  const pinia = createPinia()
+  const settings = useSettingsStore(pinia)
+  const catalog = useSkinCatalog(pinia)
+  assert.equal(settings.skinScale, 100)
+  settings.setSkinScale(201)
+  assert.equal(settings.skinFactor, 2)
+  await catalog.refresh(async () => [vinyl])
+  settings.selectSkin(vinyl.id)
+  assert.equal(settings.skinScale, 100)
+  settings.setSkinScale(45)
+  assert.equal(settings.skinScale, 50)
+  settings.setSkinScale(131.6)
+  settings.setSkinScale(NaN)
+  await catalog.refresh(async () => [])
+  assert.equal(settings.skinScale, 200)
+  const restart = createPinia()
+  const restored = useSettingsStore(restart)
+  assert.equal(restored.skinScale, 200)
+  await useSkinCatalog(restart).refresh(async () => [vinyl])
+  assert.equal(restored.skinScale, 132)
+  data.set('music-player.skin-scale.v1.default', '9999')
+  assert.equal(useSettingsStore(createPinia()).skinScale, 100)
+  window.localStorage.setItem = () => { throw new Error('quota') }
+  restored.setSkinScale(80)
+  assert.equal(restored.scaleSaveFailed, true)
+  assert.equal(restored.skinScale, 80)
+})
 
 test('内置偏好兼容旧存档，错误键和未发现的皮肤不能被主动选中', () => {
   const { catalog, settings, writes } = setup('aqua')

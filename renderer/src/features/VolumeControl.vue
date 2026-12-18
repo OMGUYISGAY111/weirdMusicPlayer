@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, toRefs } from 'vue'
 import type { SkinPlayer } from '@/skins/usePlayer'
-import { useArtwork } from '@/skins/artwork'
-const art = useArtwork()
+import ButtonArtwork from '@/skins/ButtonArtwork.vue'
 
 const props = defineProps<{ player: SkinPlayer; inMenu: boolean; part?: 'mute' | 'range' }>()
 const { effectiveVolume, muteLabel, silent } = toRefs(props.player)
@@ -41,35 +40,36 @@ function onVolumeInput(event: Event): void {
       :title="muteLabel"
       @click="toggleMute"
     >
-      <img v-if="silent ? art.mute : art.volume" :src="silent ? art.mute : art.volume" alt="" />
-      <svg v-else-if="volumeIcon === 'mute'" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        <path fill="currentColor" d="M4 9.4h3.1L11.6 6v12L7.1 14.6H4a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1Z" />
-        <path
-          d="m15.6 9.4 4.8 5.2M20.4 9.4l-4.8 5.2"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-        />
-      </svg>
-      <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        <path fill="currentColor" d="M4 9.4h3.1L11.6 6v12L7.1 14.6H4a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1Z" />
-        <path
-          d="M14.8 9.3a3.9 3.9 0 0 1 0 5.4"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-        />
-        <path
-          v-if="volumeIcon === 'high'"
-          d="M17.4 6.9a7.5 7.5 0 0 1 0 10.2"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-        />
-      </svg>
+      <ButtonArtwork :name="silent ? 'mute' : 'volume'">
+        <svg v-if="volumeIcon === 'mute'" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path fill="currentColor" d="M4 9.4h3.1L11.6 6v12L7.1 14.6H4a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1Z" />
+          <path
+            d="m15.6 9.4 4.8 5.2M20.4 9.4l-4.8 5.2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path fill="currentColor" d="M4 9.4h3.1L11.6 6v12L7.1 14.6H4a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1Z" />
+          <path
+            d="M14.8 9.3a3.9 3.9 0 0 1 0 5.4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+          <path
+            v-if="volumeIcon === 'high'"
+            d="M17.4 6.9a7.5 7.5 0 0 1 0 10.2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
+      </ButtonArtwork>
     </button>
     <input
       v-if="part !== 'mute'"

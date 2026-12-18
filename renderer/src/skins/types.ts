@@ -25,11 +25,13 @@ export interface ExternalSkinDefinition extends Omit<SkinMetadata, 'desktopWidth
   base: BuiltinSkinId
   desktopWidth?: number
   assets?: SkinAssets
+  css?: string
+  source?: { folder: string; css: string; ini: string }
   colors?: SkinColors
   layout?: SkinLayout
 }
 
-export interface ExternalSkin extends SkinMetadata, Pick<ExternalSkinDefinition, 'id' | 'assets' | 'colors' | 'layout'> {
+export interface ExternalSkin extends SkinMetadata, Pick<ExternalSkinDefinition, 'id' | 'assets' | 'colors' | 'layout' | 'css' | 'source'> {
   kind: 'external'
   base: BuiltinSkin
 }

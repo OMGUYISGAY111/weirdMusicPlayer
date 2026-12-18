@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, toRefs, watch } from 'vue'
 import { createHostMediaController } from '@/playback/hostMediaController'
 import { usePlayer, type PlayerEvents, type PlayerProps } from '@/skins/usePlayer'
+import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import SkinView from '@/skins/SkinView.vue'
 import type { SkinId } from '@/skins/types'
@@ -13,6 +14,7 @@ import FeaturePanel from './FeaturePanel.vue'
 
 const props = defineProps<PlayerProps & { skin?: SkinId; queueFeatures?: QueueFeatures }>()
 const catalog = useSkinCatalog()
+const settings = useSettingsStore()
 const activeSkin = computed(() => catalog.resolveSkin(props.skin))
 const emit = defineEmits<PlayerEvents>()
 const controller = props.controller ?? createHostMediaController(props.defaultVolume)
@@ -51,7 +53,7 @@ defineExpose({
 
 <template>
   <div class="player-frame">
-    <SkinView :skin="activeSkin" :player="player">
+    <SkinView :css-enabled="settings.skinCss" :desktop="settings.desktop" :skin="activeSkin" :player="player">
       <template v-if="$slots.mode" #mode><slot name="mode" /></template>
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
     </SkinView>

@@ -129,6 +129,7 @@ internal static class PlaybackCheck
                     var result = await browser.EvaluateScriptAsPromiseAsync($$"""
                         return new Promise((resolve, reject) => {
                           const audio = new Audio();
+                          audio.crossOrigin = 'anonymous';
                           audio.preload = 'metadata';
                           audio.muted = true;
                           const timer = setTimeout(() => reject(`音频加载/播放超时 time=${audio.currentTime} ready=${audio.readyState}`), 110000);

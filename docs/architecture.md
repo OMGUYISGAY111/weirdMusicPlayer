@@ -1,0 +1,143 @@
+# 架构
+
+> 返回 [项目 README](../README.md)
+
+## 目录结构
+
+```
+app端/
+├─ renderer/                    # 前端：Vue 3 + TS + Vite
+│  ├─ index.html               # 带 CSP
+│  ├─ vite.config.ts           # base:'./'，为自定义协议/相对路径准备
+│  └─ src/
+│     ├─ main.ts               # 挂载前先完成宿主对象绑定
+│     ├─ App.vue               # ★ 应用外壳：侧边栏 + 顶部搜索栏 + 内容区（RouterView）+ 底部播放条
+│     ├─ router/index.ts       # hash 路由（app:// 与 file:// 下都可靠），meta.sidebar 决定要不要外壳
+│     ├─ stores/search.ts      # ★ 搜索状态（关键词 / 模式 / 各站点结果），跨页面保留
+│     ├─ stores/playlist.ts    # 多播放列表仓库（播放队列 + 歌单库 + 导入导出）
+│     ├─ stores/settings.ts    # 设置面板状态
+│     ├─ playlist/             # 播放核心 / 列表库 / 存档 / 播放适配
+│     ├─ playlist/modes.ts     # ★ 播放模式的唯一声明：类型 / 校验 / 默认值（无 import 的叶子）
+│     ├─ playlist/presentation.ts # ★ 播放状态 → 文案 / 忙 / 是否解析中（纯函数，有单测）
+│     ├─ covers/coverUrl.ts    # ★ 封面地址 → 宿主 cover:// 缓存地址（纯函数，有单测）
+│     ├─ lib/format.ts         # ★ 时长 / 时间码格式化：formatTimecode / formatDuration（纯函数，有单测）
+│     ├─ search/               # ★ 站点注册表：sourceKeys.ts / sources.ts / modes.ts / hostSources.ts
+│     ├─ components/PlaylistSidebar.vue # ★ 左侧「我的歌单」侧边栏（新建 / 导入导出 / 覆盖 · 追加播放队列）
+│     ├─ components/Playlist.vue       # 歌单的歌曲行（播放 / 下一首播放 / 移除）
+│     ├─ components/CoverImage.vue     # ★ 统一封面图（先读本地缓存，失败退回原始地址）
+│     ├─ features/                # 播放器功能注册、布局、音量控件和队列面板
+│     ├─ components/FeatureSlot.vue  # 皮肤内的功能位置和默认控件
+│     ├─ components/FeaturePanel.vue # 更多操作与子面板
+│     ├─ skins/                   # 内置注册表、运行时目录、视图和共用播放器状态
+│     ├─ components/SettingsDialog.vue # ★ 设置面板（YouTube Cookie）
+│     ├─ bridge/host.ts        # ★ 前端 ↔ C# 桥（类型 + 降级）
+│     ├─ views/SearchView.vue  # 搜索页内容（搜索栏在外壳里，这里只有结果和提示）
+│     └─ views/PlaylistView.vue # ★ 歌单详情页（/playlist/:id）
+├─ host/                       # 宿主：C# / WinForms / CefSharp
+│  ├─ Program.cs               # CEF 初始化和自定义协议注册
+│  ├─ SkinLibrary.cs           # 本机皮肤目录和 skin:// 图片快照
+│  ├─ MainForm.cs              # 主窗口 + 注册 hostApi
+│  ├─ HostApi.cs               # ★ 暴露给 JS 的 C# 方法
+│  ├─ MediaSourceRegistry.cs   # 媒体站点接口、内置站点与音轨恢复
+│  ├─ ProxyResolver.cs         # 媒体代理选择
+│  ├─ CoverCache.cs            # ★ 封面本地缓存 + cover:// 协议（去 YouTube 签名、按哈希落盘）
+│  ├─ TrackDownloader.cs       # ★ 下载音频到本地（原始音轨 + 「歌手 - 标题」命名、重名加 (2)）
+│  ├─ Settings.cs              # ★ settings.json 读写、Cookie 文件体检
+│  ├─ DataLocation.cs          # ★ 数据目录解析（userdata.txt / portable.txt / 默认 / 兜底）
+│  ├─ DataDirectoryDialog.cs   # ★ 首次启动「选择数据目录」对话框
+│  ├─ BundledTools.cs          # ★ ffmpeg / yt-dlp 的查找顺序（便携包 bin\）
+│  ├─ WebTarget.cs             # dev server / 本地 dist 的选择逻辑
+│  ├─ StartupOptions.cs        # --dev / --url / --web-root
+│  └─ app.manifest             # PerMonitorV2 DPI
+├─ tools/make-package.ps1      # ★ 一键产出自包含便携包（dist/ + ZIP）
+├─ tools/cover-check/          # ★ 封面缓存真实 CEF 回归（本地图片站 + cover://，可离线验证）
+├─ tools/download-check/       # ★ 下载落盘回归（本地音频站：命名 / 重名 / 404 / 设置目录）
+├─ tools/ui-check/searchBar.mjs # ★ 搜索栏真实点击回归（CDP，命令见 docs/development.md）
+├─ renderer/src/debug/uiTrace.ts # ★ UI 诊断时间线（--debug-ui / Ctrl+Shift+D）
+├─ README.md                  # 简介、导航、环境要求、常用命令和踩坑入口
+├─ README.original.md         # 拆分前的 README 全文备份
+├─ docs/                      # 按主题拆分的说明文档
+├─ rules/pitfalls.md           # ★ 踩坑记录：现象 / 根因 / 解法 / 教训（修 bug 必须追加一条）
+├─ package.json                # 一键脚本
+└─ pnpm-workspace.yaml
+```
+
+## 页面是怎么被加载的
+
+宿主有两种加载方式，由 `host/WebTarget.cs` 决定：
+
+1. **dev**：`--dev` 且 `http://127.0.0.1:5173` 可访问 → 直接打开 Vite dev server，热更新可用；同时在 dev 模式开放 `9222` 远程调试端口（Chrome 打开 `chrome://inspect` 可连）。9222 常被本机 Chrome 占用，被占用时宿主会自动关闭该端口，可用 `--debug-port <端口>` 换一个（如 `--debug-port 9333`）。
+   - 走代理时加 `--proxy http://127.0.0.1:7897`：CEF 会用这个代理，并自动 bypass `127.0.0.1`/`localhost`（不影响 `app://`、dev server 和 `stream://` 本地文件）。不传时 CEF 使用系统代理。YouTube 媒体请求依次读取 `--proxy`、`MUSICPLAYER_PROXY` 和 WinINET，均未配置时直连。
+2. **prod**：通过自定义标准协议 **`app://web/index.html`** 读取 `renderer/dist`（`FolderSchemeHandlerFactory`）。
+
+> 为什么不用 `file://`？`file://` 下 ES module 会被 CORS 拦截，页面会白屏。自定义协议既解决这个问题，又能拿到 secure context，后续加本地媒体协议也照这个套路。
+
+查找顺序：`--url` → dev server → 输出目录 `web/` → 从输出目录向上找仓库里的 `renderer/dist` → 当前工作目录。
+
+## 前后端通信（核心）
+
+CefSharp 154 起绑定是**异步**的，必须显式绑定，且方法返回 Promise：
+
+```csharp
+// host/MainForm.cs
+_browser.JavascriptObjectRepository.Register("hostApi", new HostApi(this), BindingOptions.DefaultBinder);
+```
+
+```ts
+// renderer/src/bridge/host.ts
+await CefSharp.BindObjectAsync('hostApi')   // 之后 window.hostApi 才存在
+const raw = await window.hostApi.getHostInfo()
+```
+
+约定：
+
+- 方法名自动 PascalCase → camelCase：`GetHostInfo` → `getHostInfo`。
+- 复杂结构统一返回 JSON 字符串，前端 `JSON.parse`，避免跨进程类型映射的坑。
+- 浏览器里（`pnpm dev:web`）没有宿主，桥接层自动降级成模拟值，页面照常开发。
+- UI 相关调用必须切到 WinForms 线程（`HostApi.OnUiThread`）。
+
+可用方法以 [HostApi.cs](../host/HostApi.cs) 的公开接口为准。[bridge/host.ts](../renderer/src/bridge/host.ts) 维护对应的前端类型和调用封装。
+
+### 新增一个宿主能力
+
+1. `host/HostApi.cs` 加一个 `public` 方法（改 UI 的用 `OnUiThread` 封送）。
+2. `renderer/src/bridge/host.ts`：在 `CefHostApi` 接口里加同名 camelCase 方法，并在 `host` 对象上加一层 Promise 包装。
+3. 页面里 `await host.xxx()`。
+
+### 新增一个页面
+
+在 `renderer/src/views/` 新建 `XxxView.vue`，然后到 `renderer/src/router/index.ts` 的 `routes` 里注册即可（**保持 hash 路由**，`app://` 与 `file://` 下都可靠）。
+
+想让页面用「左侧歌单栏 + 顶部搜索栏」这套外壳，就在路由 `meta` 里加 `sidebar: true`：
+
+```ts
+{ path: '/playlist/:id', name: 'playlist', component: () => import('@/views/PlaylistView.vue'), meta: { title: '播放列表', sidebar: true } }
+```
+
+加了之后页面只渲染**内容区**（`.shell-content`，自己滚动），外壳（侧边栏 / 搜索栏 / 播放条）由 `App.vue` 常驻，换页面时不会重建、也不会滚走。没加 `sidebar` 的页面（如播放器调试页）照旧占满整个窗口。
+
+### 应用外壳（`App.vue`）
+
+```
+┌───────────┬─────────────────────────────┐
+│           │  AppHeader（fixed，浮在上面）│  ← 常驻；展开时盖住内容，不推内容
+│ 歌单侧栏  ├─────────────────────────────┤
+│           │  RouterView（内容区，自己滚）│  ← 只有这里跟着路由换
+└───────────┴─────────────────────────────┘
+             QueuePlayer（底部播放器）
+```
+
+- `.app-shell.has-shell` 用 CSS Grid 分两列（`--mp-sidebar-w` + 剩余）。`.shell-content` 是唯一的滚动容器。滚动内容时，侧边栏、搜索栏和播放器保持原位。换页面时 `App.vue` 将内容区滚回顶部。
+- **顶部搜索栏是 `position: fixed` 的覆盖层**，不参与布局：内容区只留一条固定的 `--mp-header-h: 84px`（收起时的高度）顶部留白。搜索栏展开（模式圆点 / 说明 / 歌手专辑）时是往下长、盖住内容，**内容区位置一点不动**；内容滚动时会滑到它下面。
+- **只在它真的压住内容时才加阴影**：内容滚到栏下面（`.app-header.is-elevated`，`App.vue` 监听 `.shell-content` 的滚动）或搜索栏展开（`:has(.search-control.show-controls)`）时，栏底浮出一条**只有下边**的渐隐阴影带（`.app-header::after`，14px 高、从 10% 文字色渐变到透明、0.16s 过渡）；空页面上不画这条边，左右两侧也没有阴影。
+
+  ![搜索栏展开时盖住内容、内容不动](shell-search-overlay.png)
+- 顶部栏和播放条共用 `stores/search.ts` 的输入、模式和结果。顶部栏提交后进入搜索页，播放条提交后留在当前页面。
+- 内置模板的底部播放条使用 `position: fixed`，有侧边栏时让开左边一列。自由布局的播放器高度取决于画布比例，单独占右侧第二行，避免盖住歌单末尾。
+
+## 为播放器预留的配置
+
+- `autoplay-policy=no-user-gesture-required`：无需用户点击即可自动播放。
+- 用户数据 / 缓存目录可配置（见[数据与设置](data-directory.md)），登录态、播放列表可持久化。
+- CSP 的 `media-src` 已放行 `file:` / `blob:` / `stream:` / dev server 与本地 http（`http://127.0.0.1:*`）；http 媒体走 `stream://` 宿主代理（已实现，见[播放文档](playback.md)的 `stream://` 宿主代理一节）。`img-src` 额外放行 `cover:`，封面走宿主缓存（见[播放文档](playback.md)的封面缓存一节）。
+- 窗口尺寸会按屏幕可用区域自适应，小屏也不会撑出屏幕。

@@ -21,18 +21,18 @@ const { time, seek } = useProgress(player)
 
       <div class="rim">
         <div class="lcd" :aria-busy="player.loading">
-          <div class="art" aria-hidden="true">
+          <div class="art" data-part="cover" aria-hidden="true">
             <span>♫</span>
             <CoverImage v-if="player.cover" :src="player.cover" />
           </div>
           <div class="readout">
-            <strong :title="player.displayTitle">{{ player.displayTitle }}</strong>
+            <strong data-part="title" :title="player.displayTitle">{{ player.displayTitle }}</strong>
             <div class="details">
-              <span :title="player.displayArtist">{{ player.displayArtist }}</span>
+              <span data-part="artist" :title="player.displayArtist">{{ player.displayArtist }}</span>
               <time>{{ time }}</time>
             </div>
             <input
-              type="range" aria-label="播放进度" :aria-valuetext="time"
+              data-part="progress" type="range" aria-label="播放进度" :aria-valuetext="time"
               min="0" :max="player.hasDuration ? player.duration : 0" step="0.1"
               :value="player.currentTime" :disabled="!player.hasDuration" @input="seek"
             />

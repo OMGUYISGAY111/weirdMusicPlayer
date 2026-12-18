@@ -1,12 +1,23 @@
 <script setup lang="ts">
 import { computed, provide, shallowRef, watch } from 'vue'
-import { artworkKey } from './artwork'
+import { useProgress } from './useProgress'
+import { useSkinCss } from './skinCss'
+import { artworkKey, decodeArtwork } from './artwork'
 import type { SkinAssets } from './external'
 import type { Skin } from './types'
 import type { SkinPlayer } from './usePlayer'
 import LayoutPlayer from './LayoutPlayer.vue'
 
-const props = defineProps<{ skin: Skin; player: SkinPlayer }>()
+const props = defineProps<{ skin: Skin; player: SkinPlayer; cssEnabled?: boolean; desktop?: boolean; draftCss?: string }>()
+const { ratio } = useProgress(props.player)
+const state = computed(() => {
+  const p = props.player
+  return p.errorMessage ? 'error' : p.loading ? 'loading' : p.playing ? 'playing' : 'paused'
+})
+const scope = useSkinCss(
+  () => props.cssEnabled ? props.draftCss ?? (props.skin.kind === 'external' ? props.skin.css : undefined) : undefined,
+  () => state.value !== 'playing' || props.player.silent ? null : props.draftCss !== undefined ? 'preview' : props.player.music,
+)
 // 保持单根透传，桌面模式直接测量皮肤表面。
 const view = computed(() => {
   const skin = props.skin
@@ -28,11 +39,8 @@ watch(() => props.skin.kind === 'external' ? props.skin.assets : undefined, asyn
   cleanup(() => { cancelled = true })
   const loaded: Record<string, string> = {}
   await Promise.all(Object.entries(assets).map(async ([key, url]) => {
-    const image = new Image()
-    if (key === 'cover-mask') image.crossOrigin = 'anonymous'
-    image.src = url
     try {
-      await image.decode()
+      await decodeArtwork(url, key === 'cover-mask')
       loaded[key] = url
     } catch { /* 损坏的 PNG 沿用模板。 */ }
   }))
@@ -42,6 +50,13 @@ const colors = computed(() => props.skin.kind === 'external' ? props.skin.colors
 const skinStyle = computed(() => {
   const palette = colors.value
   return {
+    ...(scope.value && {
+      '--mp-progress': ratio.value,
+      '--mp-volume': props.player.effectiveVolume,
+      '--mp-current-time': props.player.currentTime,
+      '--mp-duration': props.player.duration,
+      '--mp-scale': 'var(--mp-skin-factor, 1)',
+    }),
     ...Object.fromEntries(Object.entries(artwork.value).map(([key, value]) => [`--mp-art-${key}`, `url("${value}")`])),
     '--mp-skin-title': palette?.Title,
     '--mp-skin-artist': palette?.Artist,
@@ -55,6 +70,8 @@ const skinStyle = computed(() => {
 
 <template>
   <component :is="view" :key="skin.id" :player="player"
+    :data-mp-css="scope" :data-state="state" :data-muted="String(player.silent)" :data-desktop="String(!!desktop)"
+    :class="{ skin: !!scope, 'is-playing': player.playing }"
     v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout } : {}"
     :style="skinStyle" :data-skin-accent="colors?.Accent" :data-skin-assets="Object.keys(artwork).join(' ') || undefined">
     <template v-if="$slots.mode" #mode><slot name="mode" /></template>
@@ -63,6 +80,15 @@ const skinStyle = computed(() => {
 </template>
 
 <style>
+/* 单独动画 rotate，保留设计稿的 transform。暂停只冻结时间轴。 */
+@media (prefers-reduced-motion: no-preference) {
+  .mp-skin-spin {
+    animation: mp-spin var(--mp-spin-duration, 14s) linear infinite var(--mp-spin-direction, normal) paused;
+  }
+  .is-playing .mp-skin-spin { animation-play-state: running; }
+}
+@keyframes mp-spin { to { rotate: 1turn; } }
+
 .mp-player[data-desktop-surface][data-skin-assets~="background"], .aqua[data-skin-assets~="background"] .shell,
 .layout-player[data-skin-assets~="background"] .layout-canvas[data-desktop-surface] {
   --mp-overlay-color: var(--mp-skin-tint, var(--mp-bg));
@@ -91,13 +117,4 @@ const skinStyle = computed(() => {
   border: 0;
   border-radius: 0;
 }
-[data-skin-assets] :is(.mp-icon-btn, .mp-play) > img {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  object-fit: contain;
-  pointer-events: none;
-}
-[data-skin-assets] .mp-play:has(> img) { background: transparent; box-shadow: none; }
 </style>

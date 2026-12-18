@@ -10,7 +10,7 @@ import type { SkinPlayer } from './usePlayer'
 
 const props = defineProps<{ player: SkinPlayer }>()
 const { ratio, bufferedSegments } = useProgress(props.player)
-const { playing, duration, hasDuration, cover, displayTitle, displayArtist,
+const { duration, hasDuration, cover, displayTitle, displayArtist,
   loading, errorMessage } = toRefs(props.player)
 const { seekTo } = props.player
 const progressEl = ref<HTMLElement | null>(null)
@@ -202,11 +202,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mp-player" data-desktop-surface :class="{ 'is-dragging': dragging, 'is-playing': playing }">
+  <div class="mp-player" data-desktop-surface :class="{ 'is-dragging': dragging }">
     <!-- 进度线；接触时圆点两侧浮出时间：左边红色＝已播放，右边灰色＝总时长 -->
     <div
       ref="progressEl"
-      class="mp-progress"
+      class="mp-progress" data-part="progress"
       role="slider"
       tabindex="0"
       :aria-label="`播放进度 ${formatTimecode(currentTime)} / ${formatTimecode(duration)}`"
@@ -243,8 +243,8 @@ onBeforeUnmount(() => {
     <div class="mp-body">
       <!-- 封面 + 标题/歌手 -->
       <div class="mp-meta">
-        <div class="mp-cover">
-          <CoverImage v-if="cover && !coverFailed" :src="cover" :alt="displayTitle" @error="coverFailed = true" />
+        <div class="mp-cover" data-part="cover">
+          <CoverImage v-if="cover && !coverFailed" class="mp-skin-spin" :src="cover" :alt="displayTitle" @error="coverFailed = true" />
           <span v-else class="mp-cover-fallback" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="24" height="24">
               <path
@@ -255,8 +255,8 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div class="mp-text">
-          <p class="mp-title" :title="displayTitle">{{ displayTitle }}</p>
-          <p v-if="displayArtist" class="mp-artist" :title="displayArtist">{{ displayArtist }}</p>
+          <p class="mp-title" data-part="title" :title="displayTitle">{{ displayTitle }}</p>
+          <p v-if="displayArtist" class="mp-artist" data-part="artist" :title="displayArtist">{{ displayArtist }}</p>
         </div>
       </div>
 
@@ -513,10 +513,6 @@ onBeforeUnmount(() => {
   opacity: 0.85;
 }
 
-.mp-player.is-playing .mp-cover img {
-  animation: mp-spin 14s linear infinite;
-}
-
 .mp-text {
   min-width: 0;
 }
@@ -550,12 +546,6 @@ onBeforeUnmount(() => {
   margin: 8px 0 0;
   font-size: 12px;
   color: var(--mp-danger);
-}
-
-@keyframes mp-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 @media (max-width: 720px) {

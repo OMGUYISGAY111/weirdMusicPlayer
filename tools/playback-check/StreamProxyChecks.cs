@@ -17,7 +17,7 @@ internal static class StreamProxyChecks
         {
             var handlerType = assembly.GetType("MusicPlayer.Host.StreamProxyHandler", true)!;
             using var handler = (IResourceHandler)Activator.CreateInstance(handlerType,
-                new object[] { new Uri(streamUrl).AbsolutePath.Trim('/') })!;
+                new object[] { new Uri(streamUrl).AbsolutePath.Trim('/'), "app://web" })!;
             using var request = Request.Create();
             request.Url = streamUrl;
             request.Method = "GET";
@@ -53,7 +53,7 @@ internal static class StreamProxyChecks
         })
         {
             var handlerType = assembly.GetType("MusicPlayer.Host.StreamProxyHandler", true)!;
-            using var handler = (IResourceHandler)Activator.CreateInstance(handlerType, new object[] { new Uri(streamUrl).AbsolutePath.Trim('/') })!;
+            using var handler = (IResourceHandler)Activator.CreateInstance(handlerType, new object[] { new Uri(streamUrl).AbsolutePath.Trim('/'), "app://web" })!;
             using var request = Request.Create(); request.Url = streamUrl; request.Method = "GET";
             request.Headers = new NameValueCollection { ["Range"] = range };
             using var callback = new OpenCallback();

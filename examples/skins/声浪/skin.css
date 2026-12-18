@@ -1,0 +1,26 @@
+/* 三团光从左到右分别随低、中、高频扩展。暂停时保留底色。 */
+.skin {
+  background-image:
+    radial-gradient(ellipse 32% calc(58% + var(--mp-bass, 0) * 135%) at 10% 118%, #ff769c, transparent),
+    radial-gradient(ellipse 38% calc(58% + var(--mp-mid, 0) * 135%) at 52% 118%, #a37bff, transparent),
+    radial-gradient(ellipse 30% calc(58% + var(--mp-treble, 0) * 135%) at 91% 118%, #30ddd6, transparent),
+    linear-gradient(105deg, #fff1eb, #f0eaff 52%, #ddf7ff);
+  box-shadow: 0 8px 24px #52429024;
+}
+[data-part="title"] { color: #301944; }
+[data-part="artist"] { color: #654266; }
+[data-part="cover"] {
+  scale: calc(1 + var(--mp-bass, 0) * .13);
+  box-shadow: 0 0 0 2px white, 0 0 0 calc(4px + var(--mp-beat, 0) * 7px) #ed448dbc,
+    0 0 calc(8px + var(--mp-energy, 0) * 18px) 6px #ff529699;
+}
+[data-part="previous"], [data-part="next"] { color: #542780; }
+[data-part="play"] {
+  color: white;
+  background-image: linear-gradient(145deg, #ab49dd, #4636ba);
+  box-shadow: 0 4px 15px #5a2ca466, inset 0 1px 0 #ffffff80;
+  scale: calc(1 + var(--mp-energy, 0) * .12);
+}
+[data-muted="true"] [data-part="cover"] {
+  filter: grayscale(1) brightness(.65);
+}

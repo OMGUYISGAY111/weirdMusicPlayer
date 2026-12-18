@@ -23,6 +23,7 @@ internal static class DesktopChecks
         var target = WebTarget.Resolve(options);
         var settings = (CefSettings)typeof(MusicPlayer.Host.Program)
             .GetMethod("BuildSettings", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [options, target])!;
+        settings.CefCommandLineArgs["mute-audio"] = "1";
         if (Cef.Initialize(settings) != true) throw new Exception("CEF 初始化失败");
         var result = 1;
         try
@@ -37,7 +38,7 @@ internal static class DesktopChecks
             {
                 try
                 {
-                    await Verify(form).WaitAsync(TimeSpan.FromSeconds(75));
+                    await Verify(form).WaitAsync(TimeSpan.FromSeconds(150));
                     result = 0;
                 }
                 catch (Exception e) { Console.Error.WriteLine(e); }
@@ -79,6 +80,69 @@ internal static class DesktopChecks
             await Click(".more-btn");
             await Click($".more-panel [data-feature={id}]");
         }
+        async Task MouseClick(string selector, int dx = 0, int dy = 0, int wheel = 0)
+        {
+            var hit = await browser.EvaluateScriptAsync($$"""
+                (() => {
+                  const el = document.querySelector('{{selector}}')
+                  const r = el.getBoundingClientRect()
+                  const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2)
+                  if (!el.contains(document.elementFromPoint(x, y))) return ''
+                  return [x,y].join(',')
+                })()
+                """);
+            if (hit.Result is not string point || point.Length == 0) throw new Exception($"无法命中 {selector}");
+            var coords = point.Split(',').Select(int.Parse).ToArray();
+            var input = browser.GetBrowser().GetHost();
+            input.SendMouseMoveEvent(coords[0], coords[1], false, CefEventFlags.None);
+            if (wheel != 0)
+            {
+                input.SendMouseWheelEvent(new CefSharp.MouseEvent(coords[0], coords[1], CefEventFlags.None), 0, wheel);
+                await Task.Delay(300);
+                return;
+            }
+            input.SendMouseClickEvent(coords[0], coords[1], MouseButtonType.Left, false, 1, CefEventFlags.LeftMouseButton);
+            await Task.Delay(100);
+            if (dx != 0 || dy != 0)
+            {
+                input.SendMouseMoveEvent(coords[0] + dx, coords[1] + dy, false, CefEventFlags.LeftMouseButton);
+                await Task.Delay(100);
+            }
+            input.SendMouseClickEvent(coords[0] + dx, coords[1] + dy, MouseButtonType.Left, true, 1, CefEventFlags.None);
+            await Task.Delay(180);
+        }
+        async Task Scale(int percent)
+        {
+            await Js($$"""
+                (() => {
+                  const slider = document.querySelector('#skin-scale')
+                  slider.value = '{{percent}}'
+                  slider.dispatchEvent(new Event('input', { bubbles: true }))
+                })()
+                """);
+            await Wait($"document.querySelector('.skin-scale output').textContent === '{percent}%'");
+        }
+        async Task DragEdge(string selector, bool left, int distance)
+        {
+            var result = await browser.EvaluateScriptAsync($$"""
+                (() => {
+                  const rect = document.querySelector('{{selector}}').getBoundingClientRect()
+                  const x = rect.{{(left ? "left + 3" : "right - 3")}}
+                  return [Math.round(x), Math.round(rect.top + rect.height / 2)].join(',')
+                })()
+                """);
+            var point = result.Result.ToString()!.Split(',');
+            int x = int.Parse(point[0]), y = int.Parse(point[1]);
+            // GetHost 返回浏览器持有的同一实例，后续拖动还要复用。
+            var input = browser.GetBrowser().GetHost();
+            input.SendMouseMoveEvent(x, y, false, CefEventFlags.None);
+            input.SendMouseClickEvent(x, y, MouseButtonType.Left, false, 1, CefEventFlags.LeftMouseButton);
+            await Wait("!!document.querySelector('.queue-dock.resizing')");
+            input.SendMouseMoveEvent(x + distance, y, false, CefEventFlags.LeftMouseButton);
+            await Task.Delay(100);
+            input.SendMouseClickEvent(x + distance, y, MouseButtonType.Left, true, 1, CefEventFlags.None);
+            await Wait("!document.querySelector('.queue-dock.resizing')");
+        }
         async Task CheckLayoutLocked()
         {
             var bounds = form.Bounds;
@@ -92,20 +156,32 @@ internal static class DesktopChecks
             await Click(".more-btn");
             await Wait("!document.querySelector('.more-panel')", () => form.Bounds == bounds);
         }
-        async Task Visible(string selector)
+        async Task Visible(string selector, bool preview = false)
         {
-            var result = await browser.EvaluateScriptAsync($$"""
+            // DOM 更新和宿主 Region 应用跨进程进行，尺寸变化时等待两边都能命中。
+            var expression = $$"""
                 (() => {
                   const el = document.querySelector('{{selector}}')
+                  if (!el) return ''
                   const r = el.getBoundingClientRect()
                   const x = r.left + r.width / 2, y = r.top + r.height / 2
-                  return el.contains(document.elementFromPoint(x, y))
+                  const hit = document.elementFromPoint(x, y)
+                  return {{(preview ? "hit?.matches('.settings-layer.desktop-preview') && getComputedStyle(hit).backgroundColor === 'rgba(0, 0, 0, 0)' && document.querySelector('.settings-card').getBoundingClientRect().bottom < el.closest('.player-frame').firstElementChild.getBoundingClientRect().top" : "el.contains(hit)")}}
                     ? [Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio)].join(',') : ''
                 })()
-                """);
-            var coords = (result.Result as string)?.Split(',');
-            Check(coords is { Length: 2 } && form.Region?.IsVisible(int.Parse(coords[0]), int.Parse(coords[1])) == true,
-                $"窗口和页面都能命中 {selector}");
+                """;
+            for (int i = 0; i < 30; i++)
+            {
+                var result = await browser.EvaluateScriptAsync(expression);
+                var coords = (result.Result as string)?.Split(',');
+                if (coords is { Length: 2 } && form.Region?.IsVisible(int.Parse(coords[0]), int.Parse(coords[1])) == true)
+                {
+                    Check(true, preview ? $"设置上方卡片与下方皮肤同时可见 {selector}" : $"窗口和页面都能命中 {selector}");
+                    return;
+                }
+                await Task.Delay(50);
+            }
+            throw new Exception($"窗口或页面无法命中 {selector}，窗口 {form.Bounds}");
         }
 
         await Wait("!!document.querySelector('.queue-dock .more-btn')");
@@ -125,13 +201,31 @@ internal static class DesktopChecks
         await Click(".refresh-skins");
         const string skinPicker = ".settings-card .mode-picker[aria-label=播放器皮肤]";
         await Click(skinPicker + " button:nth-child(3)");
+        await Scale(125);
+        await Click(skinPicker + " button:first-child");
+        Check(await Js("document.querySelector('#skin-scale').value === '100'"), "切换皮肤独立记忆缩放");
+        await Click(skinPicker + " button:nth-child(3)");
         await Wait("getComputedStyle(document.querySelector('.mp-player')).backgroundImage.includes('skin://images/')");
         Check(await Js("!!document.querySelector('.mp-play svg')"), "单张背景生效，未提供按钮时保留默认图标");
+        var hover = Path.Combine(folder, "play-hover.png");
+        var pressed = Path.Combine(folder, "play-pressed.png");
+        File.Copy(background, hover);
+        File.WriteAllText(pressed, "broken");
+        await Click(".refresh-skins");
+        await Wait("document.querySelector('.mp-play .mp-art-hover')?.naturalWidth === 1");
+        Check(await Js("""
+            getComputedStyle(document.querySelector('.mp-play svg')).display !== 'none' &&
+            getComputedStyle(document.querySelector('.mp-play .mp-art-hover')).display === 'none' &&
+            !document.querySelector('.mp-play .mp-art-pressed')
+            """), "只有悬停图时禁用键仍显示原图标，损坏的按下图单独忽略");
+        File.Move(hover, hover + ".bak");
+        File.Move(pressed, pressed + ".bak");
         File.Copy(background, play);
         var mask = Path.Combine(folder, "cover-mask.png");
         File.Copy(background, mask);
         await Click(".refresh-skins");
-        await Wait("document.querySelector('.mp-play img')?.naturalWidth === 1");
+        await Wait("document.querySelector('.mp-play .mp-art-normal')?.naturalWidth === 1");
+        Check(await Js("!document.querySelector('.mp-play .mp-art-hover')"), "刷新后清除已移除的状态图");
         Check(await Js("getComputedStyle(document.querySelector('.mp-cover')).maskImage.includes('skin://images/')"),
             "封面遮罩按跨源图片加载");
         File.Move(mask, mask + ".bak");
@@ -147,6 +241,7 @@ internal static class DesktopChecks
         await Click(".refresh-skins");
         await Wait("!!document.querySelector('.mp-play svg')");
         Check(await Js("!!document.querySelector('.mp-player[data-skin-assets]')"), "损坏按钮单独回退");
+        File.Move(play, play + ".bak");
         File.Move(background, background + ".bak");
         await Click(".refresh-skins");
         await Wait("!document.querySelector('.mp-player[data-skin-assets]')");
@@ -154,14 +249,20 @@ internal static class DesktopChecks
         File.Move(background + ".bak", background);
         await Js("""
             localStorage.setItem('music-player.queue.v1', JSON.stringify({
-              version: 1, currentId: 'test', history: ['test'],
-              items: [{ id: 'test', title: '重试测试', artist: '测试歌手', source: { kind: 'bilibili', url: 'https://example.invalid/' } }]
+              version: 1, currentId: 'test', history: ['test'], mode: 'repeat-all',
+              items: [
+                { id: 'test', title: '暮色山脊', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/' } },
+                { id: 'second', title: '林间晨光', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/second' } }
+              ]
             }))
             """);
         browser.Reload();
         await Wait("!!document.querySelector('.mp-player[data-skin-assets]')");
         Check(true, "重启页面后按原偏好自动恢复外部皮肤");
         await Menu("settings");
+        Check(await Js("document.querySelector('#skin-scale').value === '125' && getComputedStyle(document.querySelector('.mp-player')).zoom === '1.25'"),
+            "页面重载后恢复模板倍率");
+        await Click(".skin-scale button");
         var ini = Path.Combine(folder, "skin.ini");
         const string palette = """
             [Colors]
@@ -215,13 +316,44 @@ internal static class DesktopChecks
             X=360
             Y=32
             """;
+        await Click(".skin-preview");
+        await Wait("document.querySelector('.skin-preview').checked");
+        await Click(".settings-close");
+        await Task.Delay(650);
         File.WriteAllText(ini, splitLayout);
-        await Click(".refresh-skins");
         await Wait("document.querySelectorAll('.layout-player [data-desktop-surface]').length === 2");
+        await Menu("settings");
+        var css = Path.Combine(folder, "skin.css");
+        File.WriteAllText(css, "[data-part=play] {rotate: 9deg}");
+        await Wait("getComputedStyle(document.querySelector('.layout-player [data-part=play] > .visual')).rotate === '9deg'");
+        File.Delete(css);
+        await Wait("!document.querySelector('.layout-player[data-mp-css]')");
+        Check(true, "制作模式下新增和移除 skin.css 自动生效");
+        File.WriteAllText(ini, splitLayout.Replace("X=24", "X=410"));
+        await Wait("document.querySelector('.skin-issues')?.textContent.includes('第 16 行 [Play]')");
+        Check(await Js("document.querySelectorAll('.layout-player [data-desktop-surface]').length === 2"),
+            "制作模式关闭设置后仍刷新，坐标错误标出行号并保留上次布局");
+        File.WriteAllText(ini, splitLayout + "\n[Image.Light]\nSource=art-2.png\nSpinRMP=8");
+        await Wait("document.querySelector('.skin-issues')?.textContent.includes('SpinRMP') && document.querySelector('.skin-issues').textContent.includes('art-2.png')");
+        var decoration = Path.Combine(folder, "art-2.png");
+        File.Copy(background, decoration);
+        await Wait("document.querySelector('.layout-player .decoration')?.naturalWidth === 1");
+        File.WriteAllText(ini + ".tmp", splitLayout);
+        File.Move(ini + ".tmp", ini, true);
+        await Wait("!document.querySelector('.skin-issues') && !document.querySelector('.layout-player .decoration')");
+        Check(true, "自动刷新缺图、未知属性、补图及替换保存");
+        await Click(".skin-preview");
+        await Wait("!document.querySelector('.skin-preview').checked");
+        File.Move(decoration, decoration + ".bak");
         await Click(".settings-close");
         await Menu("desktop");
         await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
         await Visible(".mp-play");
+        await Visible(".more-btn");
+        await DragEdge(".layout-player [data-part=\"surface.right\"]", false, 43);
+        await Wait("Math.abs(document.querySelector('.layout-player').getBoundingClientRect().width - 516) < 1");
+        Check(await Js("Math.abs(document.querySelector('.layout-player').getBoundingClientRect().height - 120) < 1"),
+            "右边缘拖动放大到 120%，保持设计宽高比");
         await Visible(".more-btn");
         var gapPoint = (await browser.EvaluateScriptAsync("""
             (() => {
@@ -232,6 +364,39 @@ internal static class DesktopChecks
         Check(!form.Region!.IsVisible(int.Parse(gapPoint[0]), int.Parse(gapPoint[1])), "独立表面间的空隙不拦截鼠标");
         await Menu("settings");
         await Visible(".settings-close");
+        await Click(".edit-css");
+        await Visible(".css-editor .back");
+        await Visible(".css-editor textarea");
+        await MouseClick(".css-editor .back");
+        await Visible(".settings-close");
+        await Click(".edit-layout");
+        await Visible(".layout-editor .back");
+        await Visible(".layout-editor .design");
+        await MouseClick(".layout-editor .back");
+        await Visible(".settings-close");
+        await Scale(50);
+        await Visible("#skin-scale");
+        await Wait("document.querySelector('.layout-player').getBoundingClientRect().width === 215");
+        await Visible(".mp-play", preview: true);
+        await Click(".settings-close");
+        await Wait("document.querySelector('.layout-player').getBoundingClientRect().width === 215");
+        await Visible(".mp-play");
+        await Visible(".more-btn");
+        await DragEdge(".layout-player [data-part=\"surface.left\"]", true, -43);
+        await Wait("Math.abs(document.querySelector('.layout-player').getBoundingClientRect().width - 301) < 1");
+        await Menu("settings");
+        await Visible("#skin-scale");
+        var previewBounds = form.Bounds;
+        await Scale(200);
+        await Wait("Math.abs(document.querySelector('.layout-player').getBoundingClientRect().width - Math.min(860, screen.availWidth)) < 1");
+        await Visible(".mp-play", preview: true);
+        await Visible("#skin-scale");
+        Check(form.Bounds == previewBounds, "放大至 200% 时设置窗口不跟随滑杆移动");
+        await Click(".settings-close");
+        await Wait("Math.abs(document.querySelector('.layout-player').getBoundingClientRect().width - Math.min(860, screen.availWidth)) < 1");
+        await Visible(".more-btn");
+        await Menu("settings");
+        await Click(".skin-scale button");
         File.WriteAllText(ini, "[Window]\nWidth=350\nHeight=460\n[Play]\nX=151\nY=367");
         await Click(".refresh-skins");
         await Wait("!!document.querySelector('.layout-player .layout-canvas[data-desktop-surface]')");
@@ -296,6 +461,19 @@ internal static class DesktopChecks
         await Js("window.testFrame = document.querySelector('.player-frame'); true");
         await Menu("desktop");
         await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+        await Menu("settings");
+        await Scale(50);
+        await Visible(".mp-play", preview: true);
+        await Visible("#skin-scale");
+        await Click(".settings-close");
+        await Wait("Math.abs(document.querySelector('.mp-player').getBoundingClientRect().width - 370) < 1");
+        await Visible(".mp-play");
+        await Visible(".more-btn");
+        await Menu("settings");
+        await Click(".skin-scale button");
+        await Visible(".mp-play", preview: true);
+        await Click(".settings-close");
+        await Wait("Math.abs(document.querySelector('.mp-player').getBoundingClientRect().width - 740) < 1");
         Rectangle VisibleBounds()
         {
             using var matrix = new System.Drawing.Drawing2D.Matrix();
@@ -394,8 +572,22 @@ internal static class DesktopChecks
         Check(form.Bounds == original && form.MinimumSize == minimum && form.Region == null && !form.TopMost,
             "退出后恢复原位置、尺寸、最小尺寸和置顶状态");
         Check(await Js("window.testFrame === document.querySelector('.player-frame')"), "播放器和页面没有重建");
+        async Task CheckTemplateDrag(bool left)
+        {
+            await Js("window.unscaledWidth = document.querySelector('.aqua').getBoundingClientRect().width");
+            await DragEdge(".aqua", left, left ? 45 : -45);
+            // 倍率存为整数百分比，允许半个百分比的舍入差。
+            await Wait("Math.abs(document.querySelector('.aqua').getBoundingClientRect().width - unscaledWidth + 90) < 6");
+            await Menu("settings");
+            await Click(".skin-scale button");
+            await Click(".settings-close");
+            await Wait("Math.abs(document.querySelector('.aqua').getBoundingClientRect().width - unscaledWidth) < 1");
+        }
+        await CheckTemplateDrag(false);
         form.WindowState = FormWindowState.Maximized;
         await Menu("compact");
+        await CheckTemplateDrag(true);
+        Check(true, "完整和紧凑模式下，随身听支持边缘拖动缩小与重置");
         await Menu("desktop");
         await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
         await Visible(".desktop-bar .pin");
@@ -425,5 +617,370 @@ internal static class DesktopChecks
         await Wait("!!document.querySelector('.is-compact')", () => !form.Desktop.Active);
         Check(!form.TopMost && form.Region == null && form.WindowState == FormWindowState.Maximized,
             "刷新后清除置顶和裁切并恢复窗口");
+
+        // 复用队列中的测试曲目，真实 stream:// 解码，每 15 秒换频段，45 秒后静音。
+        browser.SetZoomLevel(0);
+        const uint pcmSize = VirtualWaveStream.SampleRate * VirtualWaveStream.FrameSize * 120;
+        var header = (byte[])typeof(VirtualWaveStream).GetMethod("CreateHeader", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [pcmSize])!;
+        var path = Path.Combine(form.Options.UserDataDir, "bands.wav");
+        using (var writer = new BinaryWriter(File.Create(path)))
+        {
+            writer.Write(header);
+            const int rate = VirtualWaveStream.SampleRate;
+            foreach (var hz in new[] { 100, 1000, 8000 })
+                for (var i = 0; i < rate * 15; i++)
+                {
+                    var sample = (short)(i % rate < rate / 2 ? 6400 * Math.Sin(2 * Math.PI * hz * i / rate) : 0);
+                    writer.Write(sample);
+                    writer.Write(sample);
+                }
+            writer.BaseStream.SetLength(header.Length + pcmSize);
+        }
+        await Js($$"""
+            window.hostApi.resolveMedia = async (_, url) => JSON.stringify({ok:true, streamUrl:
+              url.endsWith('/second') ? '{{StreamRegistry.RegisterLocalFile(path)}}' : '{{StreamRegistry.RegisterLocalFile(path)}}'})
+            window.part = key => document.querySelector('[data-part="' + key + '"]')
+            window.angle = key => {
+              const matrix = new DOMMatrix(getComputedStyle(part('shape.' + key)).transform)
+              return Math.atan2(matrix.b, matrix.a) * 180 / Math.PI
+            }
+            window.inputValue = (selector, value) => {
+              const el = document.querySelector(selector)
+              el.value = value
+              el.dispatchEvent(new Event('input', {bubbles:true}))
+            }
+            """);
+        async Task LoadDemo(string name, bool hasDecoration = true)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), name)).FullName;
+            foreach (var file in Directory.GetFiles(Path.Combine("examples", "skins", name)))
+                File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
+            await Menu("settings");
+            await Click(".refresh-skins");
+            await Wait($"[...document.querySelectorAll('{skinPicker} button')].some(b => b.textContent === '{name}')");
+            await Js($"[...document.querySelectorAll('{skinPicker} button')].find(b => b.textContent === '{name}').click()");
+            await Click(".settings-close");
+            if (hasDecoration) await Wait("document.querySelector('.decoration')?.naturalWidth > 0");
+        }
+        using var devTools = browser.GetDevToolsClient();
+        async Task Capture(string name)
+        {
+            var rect = (await browser.EvaluateScriptAsync("""
+                (() => {
+                  const el = document.querySelector('.css-editor, .layout-editor') ?? document.querySelector('.queue-dock .player-frame').firstElementChild
+                  const r = el.getBoundingClientRect()
+                  return [r.left,r.top,r.width,r.height,devicePixelRatio].join(',')
+                })()
+                """)).Result.ToString()!.Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var result = await devTools.Page.CaptureScreenshotAsync(clip: new CefSharp.DevTools.Page.Viewport
+                { X = rect[0], Y = rect[1], Width = rect[2], Height = rect[3], Scale = 1 / rect[4] });
+            Directory.CreateDirectory("artifacts/ui-check");
+            File.WriteAllBytes($"artifacts/ui-check/{name}.png", result.Data);
+        }
+        await LoadDemo("潮汐", hasDecoration: false);
+        const string tideVisible = """
+            document.querySelector('.mp-player[data-state=paused]') &&
+            getComputedStyle(document.querySelector('.mp-player')).backgroundImage.includes('radial-gradient') &&
+            getComputedStyle(part('play')).backgroundColor === 'rgb(4, 119, 125)'
+            """;
+        await Wait(tideVisible);
+        await Capture("tide-rest");
+        await Click(".mp-play");
+        const string tideMoving = "getComputedStyle(part('cover')).animationName.endsWith('-tide')";
+        await Wait(tideMoving);
+        await Wait("part('progress').getAttribute('aria-valuemax') === '120'");
+        await Js("window.tidePulse = () => part('cover').getAnimations().find(a => a.animationName?.endsWith('-tide'))?.effect.getComputedTiming().progress");
+        await Wait("tidePulse() < .25");
+        await Wait("tidePulse() > .47 && tidePulse() < .53");
+        await Capture("tide-playing");
+        await Js("for (let i=0; i<4; i++) part('progress').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',shiftKey:true}))");
+        await Wait("Number(getComputedStyle(part('cover')).getPropertyValue('--mp-progress')) >= .5");
+        await Wait("tidePulse() > .47 && tidePulse() < .53");
+        await Capture("tide-half");
+        await Js("part('progress').dispatchEvent(new KeyboardEvent('keydown', {key:'Home'}))");
+        await Click(".mp-volume button");
+        const string tideMuted = """
+            part('cover').closest('[data-muted=true]') &&
+            getComputedStyle(part('cover')).filter.includes('grayscale(1)') &&
+            getComputedStyle(part('cover')).filter.includes('brightness') &&
+            getComputedStyle(part('cover')).animationName === 'none'
+            """;
+        await Wait(tideMuted);
+        await Capture("tide-muted");
+        await Click(".mp-volume button");
+        await Wait(tideMoving);
+        await Js("inputValue('.mp-volume-range', 0)");
+        await Wait(tideMuted);
+        await Js("inputValue('.mp-volume-range', .8)");
+        await Wait(tideMoving);
+        Check(await Js("getComputedStyle(part('cover')).filter === 'none'"), "潮汐在静音和零音量时变灰变暗，恢复音量后继续呼吸");
+        form.WindowState = FormWindowState.Normal;
+        form.ClientSize = new Size(1180, 780);
+        await Task.Delay(400);
+        foreach (var compact in new[] { true, false })
+        {
+            await MouseClick(".more-btn");
+            await MouseClick(".more-panel [data-feature=desktop]");
+            await Wait("!!document.querySelector('.mp-player[data-desktop=true]')", () => form.Desktop.Active);
+            await Task.Delay(750);
+            await Visible(".desktop-bar .grip");
+            await Visible(".mp-play");
+            Check(form.FormBorderStyle == FormBorderStyle.None && form.Desktop.Active,
+                $"潮汐播放时从{(compact ? "紧凑" : "完整")}模式点击更多进入桌面后窗口保持无边框");
+            await MouseClick(".desktop-bar [aria-label=退出桌面模式]");
+            await Wait(compact ? "!!document.querySelector('.is-compact')" : "!!document.querySelector('.has-shell')", () => !form.Desktop.Active);
+            await Menu("compact");
+        }
+        await Click(".mp-play");
+        await Wait(tideVisible);
+        Check(true, "潮汐在播放前后保留背景和按键配色，播放中封面发光");
+        await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "reduce" }]);
+        await Wait(tideVisible);
+        await Click(".mp-play");
+        await Wait("document.querySelector('.mp-player[data-state=playing]') && getComputedStyle(part('cover')).animationName === 'none'");
+        await Click(".mp-play");
+        await devTools.Emulation.SetEmulatedMediaAsync(features: []);
+        await Wait(tideVisible);
+        Check(true, "减少动态效果时仍显示潮汐背景，播放不启动光晕动画");
+        await LoadDemo("声浪", hasDecoration: false);
+        await Js("""
+            window.level = key => parseFloat(getComputedStyle(part('cover')).getPropertyValue('--mp-' + key))
+            window.jump = key => part('progress').dispatchEvent(new KeyboardEvent('keydown', {key,shiftKey:true}))
+            jump('Home')
+            """);
+        await Wait("level('energy') === 0");
+        await Click(".mp-play");
+        await Wait("level('bass') > .3 && level('mid') < .05 && level('treble') < .05 && level('beat') > .15 && parseFloat(getComputedStyle(part('cover')).scale) > 1.03");
+        await Capture("music-bass");
+        await Click(".mp-volume button");
+        await Wait("level('bass') === 0 && level('beat') === 0 && getComputedStyle(part('cover')).filter.includes('grayscale')");
+        await Click(".mp-volume button");
+        await Wait("level('bass') > .3");
+        await Menu("settings");
+        const string cssToggle = ".field-row:has(.refresh-skins) + label input";
+        await Click(cssToggle);
+        await Wait("!part('cover').closest('[data-mp-css]') && !!document.querySelector('.mp-player[data-state=playing]')");
+        await Click(cssToggle);
+        await Click(".settings-close");
+        await Wait("level('bass') > .3");
+        await Js("jump('ArrowRight')");
+        await Wait("level('mid') > .3 && level('bass') < .05 && level('treble') < .05");
+        await Js("jump('ArrowRight')");
+        await Wait("level('treble') > .3 && level('bass') < .05 && level('mid') < .05");
+        await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "reduce" }]);
+        await Wait("level('energy') === 0 && level('treble') === 0");
+        await devTools.Emulation.SetEmulatedMediaAsync(features: []);
+        await Wait("level('energy') > .25");
+        await Js("jump('ArrowRight')");
+        await Wait("Number(getComputedStyle(part('cover')).getPropertyValue('--mp-current-time')) > 46 && level('energy') === 0 && level('beat') === 0 && level('treble') === 0");
+        await Js("window.previousTitle = part('title').textContent");
+        await Click("[data-part=next]");
+        await Wait("part('title').textContent !== previousTitle && level('bass') > .3 && level('energy') > .25");
+        await Click(".mp-play");
+        await Js("jump('Home')");
+        await Wait("level('energy') === 0 && !!document.querySelector('.mp-player[data-state=paused]')");
+        Check(true, "声浪分辨三个频段与节拍，静音、减少动态、无声段和暂停归零，重开 CSS 和切歌后恢复");
+        await LoadDemo("夜航唱片");
+        await Wait("Math.abs(angle('arm') + 4) < .1 && getComputedStyle(part('shape.light')).opacity === '0'");
+        await Capture("vinyl-rest");
+        await Click(".mp-play");
+        await Wait("angle('arm') > 12 && getComputedStyle(part('shape.light')).opacity === '1' && document.querySelector('.mp-progress input').max === '120'");
+        await Js("inputValue('.mp-progress input', 60)");
+        await Wait("angle('arm') > 22.8 && Math.abs(angle('arm') - angle('stylus')) < .1");
+        await Capture("vinyl-playing");
+        await Menu("settings");
+        var vinylDir = Path.Combine(form.Options.Skins.EnsureFolder(), "夜航唱片");
+        var vinylIni = Path.Combine(vinylDir, "skin.ini");
+        var vinylBefore = File.ReadAllText(vinylIni);
+        var vinylArt = File.ReadAllBytes(Path.Combine(vinylDir, "art-1.png"));
+        await Click(".edit-layout");
+        await Wait("document.querySelector('.design .decoration')?.naturalWidth > 0");
+        await Capture("layout-vinyl-editor");
+        await Click(".layers [data-layer=play]");
+        await Js("document.querySelector('.design').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))");
+        await Click(".save-layout");
+        await Wait("!document.querySelector('.layout-editor')");
+        Check(vinylBefore != File.ReadAllText(vinylIni) && File.ReadAllText(vinylIni).Contains("SpinRPM") &&
+            vinylArt.SequenceEqual(File.ReadAllBytes(Path.Combine(vinylDir, "art-1.png"))) &&
+            await Js("angle('arm') > 12 && !!document.querySelector('.layout-player[data-state=playing]')"),
+            "编辑已有唱片布局保留素材、旋转和唱臂动画，队列继续播放");
+        await Scale(70);
+        await Wait("""
+            (() => {
+              const w = document.querySelector('.layout-player').getBoundingClientRect().width
+              const originY = name => parseFloat(getComputedStyle(part('shape.'+name)).transformOrigin.split(' ')[1])
+              return Math.abs(w - 245) < 1 && Math.abs(originY('arm') - originY('stylus') - 136 * w / 350) < .1
+            })()
+            """);
+        await Click(".skin-scale button");
+        await Click(".settings-close");
+        Check(true, "缩放后唱臂和唱头仍使用同一支点");
+        await Click(".mp-play");
+        await Wait("Math.abs(angle('arm') + 4) < .1 && getComputedStyle(part('shape.light')).opacity === '0'");
+        Check(true, "唱臂跟随本地音频播放和跳转，暂停归位并熄灯");
+        await LoadDemo("橘色磁带");
+        await Js("inputValue('.mp-volume-range', .75)");
+        await Wait("Math.abs(angle('needle') - 65) < .1");
+        await Click(".mp-play");
+        await Wait("!!document.querySelector('.layout-player.is-playing')");
+        Check(await Js("""
+            matchMedia('(prefers-reduced-motion: reduce)').matches ||
+            ['lefta','righta'].every(name => getComputedStyle(part('shape.'+name)).animationPlayState === 'running') &&
+            getComputedStyle(part('shape.lefta')).animationDuration !== getComputedStyle(part('shape.righta')).animationDuration
+            """), "两只卷轴以不同转速播放或遵循系统减少动态效果偏好");
+        await Capture("tape-playing");
+        await Click(".mp-volume button");
+        await Wait("Math.abs(angle('needle') + 130) < .1");
+        await Click(".mp-volume button");
+        await Wait("Math.abs(angle('needle') - 65) < .1");
+        await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "reduce" }]);
+        await Wait("matchMedia('(prefers-reduced-motion: reduce)').matches && getComputedStyle(part('shape.needle')).transitionDuration === '0s' && getComputedStyle(part('shape.lefta')).animationName === 'none'");
+        Check(true, "音量指针跟随滑杆、静音和取消静音，减少动态效果时关闭过渡和旋转");
+        await devTools.Emulation.SetEmulatedMediaAsync(features: []);
+        await Menu("settings");
+        await Click(skinPicker + " button:first-child");
+        await Click(".edit-css");
+        await Click(".css-editor .presets button");
+        await Wait("getComputedStyle(document.querySelector('.stage .mp-cover')).animationName.endsWith('-pulse0')");
+        await Capture("skin-editor");
+        await Click(".css-editor .modes button:nth-child(2)");
+        await Click(".css-editor .mute");
+        Check(await Js("!!document.querySelector('.stage [data-state=paused][data-muted=true]') && !!document.querySelector('.queue-dock [data-state=playing][data-muted=false]')"),
+            "编辑器模拟暂停和静音不影响播放队列");
+        await Js("inputValue('.css-editor footer input', '编辑测试')");
+        await Click(".save-css");
+        await Wait("!document.querySelector('.css-editor') && !!document.querySelector('.queue-dock [data-mp-css]')");
+        var copy = Path.Combine(form.Options.Skins.EnsureFolder(), "编辑测试");
+        var styleFile = Path.Combine(copy, "skin.css");
+        var iniFile = Path.Combine(copy, "skin.ini");
+        var originalIni = File.ReadAllText(iniFile);
+        Check(File.ReadAllText(styleFile).Contains("@keyframes pulse0"), "从内置模板另存并应用新皮肤");
+        await Click(".edit-css");
+        await Click(".css-editor .presets button:nth-child(2)");
+        await Click(".save-css");
+        await Wait("!document.querySelector('.css-editor')");
+        Check(File.ReadAllText(styleFile).Contains(":hover") && originalIni == File.ReadAllText(iniFile), "编辑外部皮肤只写 CSS");
+        await Click(".edit-css");
+        await Click(".css-editor .presets button:nth-child(3)");
+        File.WriteAllText(styleFile, "/* 外部修改 */");
+        await Click(".save-css");
+        Check(File.ReadAllText(styleFile) == "/* 外部修改 */" && await Js("document.querySelector('.css-editor footer').textContent.includes('已变化')"),
+            "磁盘冲突时保留外部修改和编辑器草稿");
+        Check(form.Options.Skins.SaveCss("..", "", "", ".skin {opacity:1}") != "" &&
+            form.Options.Skins.SaveCss("编辑测试", "default", "", "test") != "" &&
+            form.Options.Skins.SaveCss("编辑测试", "", "/* 外部修改 */", new string('x', 65537)) != "",
+            "拒绝目录穿越、同名副本与超长 CSS");
+        await Click(".css-editor .back");
+        await Click(".css-editor .discard");
+        await Click(".edit-layout");
+        await Wait("!!document.querySelector('.layout-editor .design .piece[data-part=cover]')");
+        await Capture("layout-start");
+        await Js("window.field = name => Number(document.querySelector('.inspect [name=' + name + ']').value)");
+        await Js("""
+            window.designBox = () => document.querySelector('.design').getBoundingClientRect()
+            window.coverCenter = () => { const r = document.querySelector('.design .piece[data-part=cover]').getBoundingClientRect(); return r.left + r.width / 2 }
+            window.firstWidth = designBox().width
+            window.firstHeight = designBox().height
+            window.firstCenter = coverCenter()
+            """);
+        await MouseClick(".design .piece[data-part=cover]", wheel: 120);
+        await Wait("designBox().width > firstWidth && designBox().height > firstHeight && Math.abs(coverCenter()-firstCenter) < 3 && document.querySelector('.layout-editor .undo').disabled");
+        await Capture("layout-zoom");
+        await MouseClick(".design .piece[data-part=cover]", wheel: -120);
+        await Wait("Math.abs(designBox().width-firstWidth) < 2");
+        await Js("window.fit = document.querySelector('.bar select'); fit.value = '0'; fit.dispatchEvent(new Event('change',{bubbles:true}))");
+        await Click(".layers [data-layer=window]");
+        await Wait("document.querySelectorAll('.canvas-selection i').length === 8 && Math.abs(designBox().width-firstWidth) < 2");
+        await Capture("layout-canvas");
+        await MouseClick(".canvas-selection [data-handle=se]", 12, 12);
+        await Wait("field('width') > 640 && field('height') > 144");
+        await Click(".layout-editor .undo");
+        await Wait("field('width') === 640 && field('height') === 144");
+        await MouseClick(".canvas-selection [data-handle=nw]", -11, -9);
+        await Wait("field('width') > 640 && field('height') > 144");
+        await Click(".layout-editor .undo");
+        await Wait("field('width') === 640 && field('height') === 144");
+        Check(true, "画布滚轮以鼠标为中心缩放不改草稿，左右对角手柄可调整尺寸并撤销");
+        await MouseClick(".design .piece[data-part=cover]", 8, -6);
+        await Wait("field('x') > 20 && field('y') < 20 && !!document.querySelector('.layers [data-layer=cover][aria-pressed=true]')");
+        await MouseClick(".selection [data-handle=se]", -14, -14);
+        await Wait("field('width') < 104 && field('height') < 104");
+        await Js("window.editedBox = () => ['x','y','width','height'].map(field).join(','); window.boxBeforeSave = editedBox()");
+        await Click(".layout-editor .undo");
+        await Wait("field('width') === 104 && field('x') > 20");
+        await Click(".layout-editor .redo");
+        await Wait("editedBox() === boxBeforeSave");
+        await Capture("layout-editor");
+        await Js("""
+            window.choosePng = color => {
+              const c = document.createElement('canvas')
+              c.width = c.height = 64
+              const ctx = c.getContext('2d')
+              ctx.fillStyle = color
+              ctx.beginPath(); ctx.arc(32,32,32,0,Math.PI*2); ctx.fill()
+              ctx.fillStyle = 'white'
+              ctx.beginPath(); ctx.moveTo(25,17); ctx.lineTo(48,32); ctx.lineTo(25,47); ctx.fill()
+              const dt = new DataTransfer()
+              dt.items.add(new File([Uint8Array.from(atob(c.toDataURL().split(',')[1]), s => s.charCodeAt(0))], 'custom.png', {type:'image/png'}))
+              const input = document.querySelector('.picture input[type=file]')
+              input.files = dt.files
+              input.dispatchEvent(new Event('change',{bubbles:true}))
+            }
+            choosePng('#126fb2')
+            """);
+        await Wait("document.querySelector('.design .decoration')?.naturalWidth === 64");
+        await Click(".layers [data-layer=play]");
+        await Js("choosePng('#6d47ca')");
+        await Wait("document.querySelector('.design .mp-play .mp-art-normal')?.naturalWidth === 64");
+        await Click(".layout-editor .undo");
+        await Wait("!document.querySelector('.design .mp-play .mp-art-normal')");
+        await Click(".layout-editor .redo");
+        await Wait("document.querySelector('.design .mp-play .mp-art-normal')?.naturalWidth === 64");
+        await Capture("layout-pictures");
+        Check(!File.Exists(Path.Combine(copy, "play.png")), "图片导入仅在预览生效，可撤销和重做");
+        await Click(".save-layout");
+        await Wait("!document.querySelector('.layout-editor') && !!document.querySelector('.queue-dock .layout-player[data-state=playing]')");
+        await Click(".edit-layout");
+        await Wait("document.querySelector('.design .mp-play .mp-art-normal')?.naturalWidth === 64 && document.querySelector('.design .decoration')?.naturalWidth === 64");
+        Check(File.Exists(Path.Combine(copy, "play.png")) && File.Exists(Path.Combine(copy, "art-1.png")), "按钮图片和固定封面保存后重新加载");
+        var pngPath = Path.Combine(copy, "play.png");
+        var previousPlay = File.ReadAllBytes(pngPath);
+        var beforeArtwork = File.ReadAllText(iniFile);
+        await Click(".picture .toggle-gallery");
+        await Click(".picture .gallery [title=\"art-1.png\"]");
+        await Click(".save-layout");
+        await Wait("!document.querySelector('.layout-editor')");
+        Check(File.ReadAllBytes(pngPath).SequenceEqual(File.ReadAllBytes(Path.Combine(copy, "art-1.png"))) &&
+            !previousPlay.SequenceEqual(File.ReadAllBytes(pngPath)) && File.ReadAllText(iniFile) == beforeArtwork,
+            "从已有素材替换按钮，单独保存图片不改变布局");
+        await Click(".edit-layout");
+        await Js("choosePng('#008050')");
+        await Wait("!!document.querySelector('.picture .restore')");
+        File.WriteAllBytes(pngPath, previousPlay);
+        await Click(".save-layout");
+        Check(File.ReadAllBytes(pngPath).SequenceEqual(previousPlay) && await Js("document.querySelector('.layout-editor footer').textContent.includes('play.png 已变化')"),
+            "图片冲突时保留外部修改和草稿");
+        await Click(".layout-editor .undo");
+        await Click(".layers [data-layer=cover]");
+        Check(await Js("editedBox() === boxBeforeSave") && File.ReadAllText(iniFile).StartsWith(originalIni) &&
+            File.ReadAllText(styleFile) == "/* 外部修改 */", "布局拖动缩放、撤销重做、保存重开位置一致，保留 CSS 和原有 INI");
+        await MouseClick(".design .piece[data-part=cover]", -6, 4);
+        File.AppendAllText(iniFile, "\n; external edit");
+        await Click(".save-layout");
+        Check(File.ReadAllText(iniFile).EndsWith("; external edit") && await Js("document.querySelector('.layout-editor footer').textContent.includes('已变化')"),
+            "布局保存遇到外部修改时保留磁盘文件和草稿");
+        await Click(".layout-editor .back");
+        await Click(".layout-editor .discard");
+        await Click(skinPicker + " button:first-child");
+        await Click(".edit-layout");
+        await Js("inputValue('.layout-editor footer input', '布局测试')");
+        await Click(".save-layout");
+        await Wait("!document.querySelector('.layout-editor') && !!document.querySelector('.queue-dock .layout-player')");
+        Check(File.Exists(Path.Combine(form.Options.Skins.EnsureFolder(), "布局测试", "skin.ini")) &&
+            form.Options.Skins.SaveLayout("..", true, "", "x") != "" &&
+            form.Options.Skins.SaveLayout("布局测试", true, "", "x") != "" &&
+            form.Options.Skins.SaveLayout("布局测试", false, "", new string('中', 5500)) != "",
+            "内置模板另存布局，拒绝目录穿越、同名副本与超长 INI");
     }
 }

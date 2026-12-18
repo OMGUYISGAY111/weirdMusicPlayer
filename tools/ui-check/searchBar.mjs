@@ -2,7 +2,7 @@
  * 搜索栏交互回归（真实鼠标事件，走 Chrome DevTools Protocol）。
  *
  * 覆盖重点是「点红点弹卡片 / 点灰点切模式不该把搜索区整块收起」这条链路 ——
- * 它曾经因为 `focusout` 里用了 `queueMicrotask` 而失效（详见 README
+ * 它曾经因为 `focusout` 里用了 `queueMicrotask` 而失效（详见 docs/search.md
  * 「搜索模式圆点与焦点处理」）。
  *
  * 用法：
@@ -216,6 +216,11 @@ async function run() {
   if (args.includes('--compact')) {
     const { checkCompact } = await import('./compact.mjs');
     await checkCompact(page, check);
+  }
+  if (args.includes('--skin-css')) {
+    if (!CHROME) throw new Error('皮肤测试需要 --chrome 创建临时配置');
+    const { checkSkinCss } = await import('./skinCss.mjs');
+    await checkSkinCss(page, check);
   }
   page.close();
 }

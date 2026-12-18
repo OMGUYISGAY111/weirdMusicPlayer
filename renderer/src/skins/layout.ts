@@ -1,20 +1,39 @@
 import type { FeatureId } from '../features/registry'
+import type { IniSections } from './external'
+import { isButtonArt } from './artwork'
 
-export type IniSections = Map<string, Map<string, string>>
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
+export const MAX_LAYOUT_SIZE = 4096
 
 // 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
 const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'more'] as const satisfies readonly (FeatureId | 'more')[]
-const parts = [
+export const LAYOUT_PARTS = [
   'play', 'previous', 'next', 'cover', 'title', 'artist', 'currenttime', 'duration', 'time',
   'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', ...features,
 ] as const
-type Part = typeof parts[number]
+type Part = typeof LAYOUT_PARTS[number]
+export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'surface'].includes(kind) }
+export function textPart(kind: Part) {
+  return ['title', 'artist', 'label', 'time', 'currenttime', 'duration', 'error', 'loading'].includes(kind)
+}
+export function canAnimate(kind: Part) { return kind === 'image' || kind === 'cover' || kind === 'shape' }
+export function canHotspot(kind: Part) { return isButtonArt(kind) || kind === 'progress' }
 export function isLayoutFeature(kind: Part): kind is typeof features[number] {
   return features.some(name => name === kind)
 }
 export const DECORATIONS = ['art-1', 'art-2', 'art-3', 'art-4', 'art-5', 'art-6', 'art-7', 'art-8'] as const
 type Decoration = typeof DECORATIONS[number]
+
+const EASINGS = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const
+interface Motion {
+  originX: number
+  originY: number
+  playingRotation?: number
+  playingOpacity?: number
+  transition: number
+  easing: typeof EASINGS[number]
+  binding?: { source: 'progress' | 'volume'; from: number; to: number }
+}
 
 interface Box {
   width: number
@@ -28,7 +47,10 @@ export interface SkinPart extends Box {
   x: number
   y: number
   opacity: number
+  hotspot: boolean
   rotation: number
+  spinRPM: number
+  motion?: Motion
   zIndex: number
   color?: string
   fontSize: number
@@ -41,19 +63,24 @@ export interface SkinLayout extends Box {
   items: SkinPart[]
   split: boolean
 }
+export function hasSeparateMute(layout: SkinLayout) {
+  return layout.items.some(item => item.kind === 'mute')
+}
 
 /** 配置中的数字是设计稿像素。只接受有限数、枚举和纯色，原始配置不拼进 CSS。 */
 export function parseLayout(sections: IniSections): SkinLayout | undefined {
   if (!sections.has('window')) return
   function fields(name: string) {
     const values = sections.get(name)!
-    function invalid(key: string): never { throw new Error(`[${name}] ${key} 缺失或无效`) }
+    function invalid(key: string, reason = '缺失或无效'): never {
+      throw new Error(`${values.at(key)} ${key} ${reason}`)
+    }
     function number(key: string, min: number, max: number, fallback?: number) {
       const raw = values.get(key)
       if (raw === undefined && fallback !== undefined) return fallback
       if (!raw || !/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) invalid(key)
       const n = Number(raw)
-      return n >= min && n <= max ? n : invalid(key)
+      return n >= min && n <= max ? n : invalid(key, `应在 ${min} 到 ${max} 之间`)
     }
     function flag(key: string, fallback: boolean) {
       const raw = values.get(key)?.toLowerCase()
@@ -68,58 +95,102 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
     }
     function box(defaultWidth?: number, defaultHeight?: number): Box {
       return {
-        width: number('width', 1, 4096, defaultWidth),
-        height: number('height', 1, 4096, defaultHeight),
-        radius: values.has('radius') ? number('radius', 0, 4096) : undefined,
+        width: number('width', 1, MAX_LAYOUT_SIZE, defaultWidth),
+        height: number('height', 1, MAX_LAYOUT_SIZE, defaultHeight),
+        radius: values.get('radius') !== undefined ? number('radius', 0, 4096) : undefined,
         background: color('background'),
       }
     }
-    return { values, invalid, number, flag, color, box }
+    function motion(kind: Part, size: Box): Motion | undefined {
+      let configured = false
+      function read(key: string) {
+        const value = values.get(key)
+        if (value !== undefined) {
+          if (!canAnimate(kind)) invalid(key, '仅支持 Image、Cover 和 Shape')
+          configured = true
+        }
+        return value
+      }
+      function optional(key: string, min: number, max: number) {
+        return read(key) === undefined ? undefined : number(key, min, max)
+      }
+      const originX = optional('originx', -4096, 4096) ?? size.width / 2
+      const originY = optional('originy', -4096, 4096) ?? size.height / 2
+      const playingRotation = optional('playingrotation', -360, 360)
+      const playingOpacity = optional('playingopacity', 0, 1)
+      const transition = optional('transition', 0, 60000) ?? 0
+      const raw = read('easing')?.toLowerCase() ?? 'ease'
+      const source = read('bind')?.toLowerCase()
+      const from = optional('rotationfrom', -360, 360)
+      const to = optional('rotationto', -360, 360)
+      if (!configured) return
+      const easing = EASINGS.find(value => value === raw || value.replaceAll('-', '') === raw)
+      if (!easing) return invalid('easing', `请使用 ${EASINGS.join('、')}`)
+      let binding: Motion['binding']
+      if (source !== undefined) {
+        if (source !== 'progress' && source !== 'volume') return invalid('bind', '请使用 Progress 或 Volume')
+        if (from === undefined || to === undefined) return invalid('bind', '请同时填写 RotationFrom 和 RotationTo')
+        binding = { source, from, to }
+      } else if (from !== undefined || to !== undefined) {
+        invalid(from !== undefined ? 'rotationfrom' : 'rotationto', '需要指定 Bind')
+      }
+      return { originX, originY, playingRotation, playingOpacity, transition, easing, binding }
+    }
+    return { values, invalid, number, flag, color, box, motion }
   }
 
   const canvas = fields('window').box()
   const items: SkinPart[] = []
   for (const name of sections.keys()) {
     if (['skin', 'colors', 'window'].includes(name)) continue
-    const kind = parts.find(part => part === name.split('.')[0])
+    const kind = LAYOUT_PARTS.find(part => part === name.split('.')[0])
     const f = fields(name)
-    if (!kind || (name.includes('.') && !['shape', 'label', 'image', 'surface'].includes(kind))) {
-      throw new Error(`未知布局区块 [${name}]`)
+    if (!kind || (name.includes('.') && !repeatablePart(kind))) {
+      throw new Error(`${f.values.at()} 未知布局区块`)
     }
     if (!f.flag('visible', true)) continue
     const fontSize = f.number('fontsize', 1, 256, kind === 'title' ? 18 : 13)
-    const text = ['title', 'artist', 'label', 'time', 'currenttime', 'duration', 'error', 'loading'].includes(kind)
+    const text = textPart(kind)
     const width = kind === 'play' ? 48 : kind === 'volume' ? 140 : 36
     const x = f.number('x', 0, canvas.width, 0)
     const y = f.number('y', 0, canvas.height, 0)
     const box = f.box(text || kind === 'progress' ? canvas.width - x : width,
       text ? Math.ceil(fontSize * 1.4) : kind === 'progress' ? 6 : kind === 'play' ? width : 36)
-    if (box.width <= 0 || x + box.width > canvas.width || y + box.height > canvas.height) {
-      throw new Error(`[${name}] 超出画布，请检查坐标和尺寸`)
-    }
+    if (box.width <= 0 || x + box.width > canvas.width)
+      f.invalid('x', `与宽度超出画布，右边界 ${x + box.width}，画布宽 ${canvas.width}`)
+    if (y + box.height > canvas.height)
+      f.invalid('y', `与高度超出画布，下边界 ${y + box.height}，画布高 ${canvas.height}`)
     const align = f.values.get('align')?.toLowerCase() ?? 'left'
     if (align !== 'left' && align !== 'right' && align !== 'center') return f.invalid('align')
     const src = f.values.get('source')?.toLowerCase().replace(/\.png$/, '')
-    const source = DECORATIONS.find(asset => asset === src)
+    const hotspot = f.flag('hotspot', false)
+    if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
+    const source = canHotspot(kind) ? undefined : DECORATIONS.find(asset => asset === src)
     if (kind === 'image' && !source) f.invalid('source')
     const rotation = f.number('rotation', -360, 360, 0)
     if (kind === 'surface' && rotation) f.invalid('rotation')
+    const spinRPM = f.number('spinrpm', -120, 120, 0)
+    if (spinRPM && (!canAnimate(kind) || Math.abs(spinRPM) < 0.1)) {
+      f.invalid('spinrpm', '仅支持 Image、Cover 和 Shape，转速应为 ±0.1–120 或 0')
+    }
     const opacity = f.number('opacity', 0, 1, 1)
-    if (!opacity) continue
+    const motion = f.motion(kind, box)
+    if (!opacity && !motion?.playingOpacity) continue
     items.push({
-      key: name, kind, ...box, x, y, fontSize, align, rotation, opacity, source,
+      key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
       text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),
     })
   }
-  if (!items.some(item => item.kind === 'play')) throw new Error('自由布局需要可见的 [Play]')
+  if (!items.some(item => item.kind === 'play'))
+    throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
   const surfaces = items.filter(item => item.kind === 'surface')
-  if (surfaces.length > 12) throw new Error('独立表面最多 12 块')
+  if (surfaces.length > 12) throw new Error(`${sections.get(surfaces[12].key)!.at()} 独立表面最多 12 块`)
   if (surfaces.length) {
     for (const item of items) {
       if (!surfaces.some(s => item.x >= s.x && item.y >= s.y &&
         item.x + item.width <= s.x + s.width && item.y + item.height <= s.y + s.height)) {
-        throw new Error(`[${item.key}] 必须放在一个独立表面内`)
+        throw new Error(`${sections.get(item.key)!.at()} 必须放在一个独立表面内`)
       }
     }
   }

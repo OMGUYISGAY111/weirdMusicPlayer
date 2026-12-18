@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { SkinPlayer } from './usePlayer'
-import { useArtwork } from './artwork'
-const art = useArtwork()
+import ButtonArtwork from '@/skins/ButtonArtwork.vue'
 defineProps<{ player: SkinPlayer; part?: 'previous' | 'play' | 'next' }>()
 </script>
 
@@ -9,6 +8,7 @@ defineProps<{ player: SkinPlayer; part?: 'previous' | 'play' | 'next' }>()
   <div class="mp-controls">
     <button
       v-if="player.transport && (!part || part === 'previous')"
+      :data-part="part ? undefined : 'previous'"
       class="mp-icon-btn mp-skip"
       type="button"
       :disabled="!player.canPrevious"
@@ -16,14 +16,16 @@ defineProps<{ player: SkinPlayer; part?: 'previous' | 'play' | 'next' }>()
       title="上一首"
       @click="player.previous()"
     >
-      <img v-if="art.previous" :src="art.previous" alt="" />
-      <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <rect x="4.7" y="5" width="2.8" height="14" rx="1.4" />
-        <path d="M19.4 5.8v12.4L9.5 12l9.9-6.2Z" />
-      </svg>
+      <ButtonArtwork name="previous">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="4.7" y="5" width="2.8" height="14" rx="1.4" />
+          <path d="M19.4 5.8v12.4L9.5 12l9.9-6.2Z" />
+        </svg>
+      </ButtonArtwork>
     </button>
     <button
       v-if="!part || part === 'play'"
+      :data-part="part ? undefined : 'play'"
       class="mp-play"
       type="button"
       :disabled="!player.canPlay"
@@ -31,20 +33,22 @@ defineProps<{ player: SkinPlayer; part?: 'previous' | 'play' | 'next' }>()
       :title="player.canPause ? '暂停' : '播放'"
       @click="player.onPlayButton"
     >
-      <img v-if="player.canPause ? art.pause : art.play" :src="player.canPause ? art.pause : art.play" alt="" />
-      <svg v-else-if="player.canPause" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <rect x="6.6" y="5" width="4" height="14" rx="1.6" fill="currentColor" />
-        <rect x="13.4" y="5" width="4" height="14" rx="1.6" fill="currentColor" />
-      </svg>
-      <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <path
-          fill="currentColor"
-          d="M8.6 5.4c0-.9 1-1.4 1.7-.9l9 6.1c.7.4.7 1.4 0 1.8l-9 6.1c-.7.5-1.7 0-1.7-.9V5.4Z"
-        />
-      </svg>
+      <ButtonArtwork :name="player.canPause ? 'pause' : 'play'">
+        <svg v-if="player.canPause" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="6.6" y="5" width="4" height="14" rx="1.6" fill="currentColor" />
+          <rect x="13.4" y="5" width="4" height="14" rx="1.6" fill="currentColor" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M8.6 5.4c0-.9 1-1.4 1.7-.9l9 6.1c.7.4.7 1.4 0 1.8l-9 6.1c-.7.5-1.7 0-1.7-.9V5.4Z"
+          />
+        </svg>
+      </ButtonArtwork>
     </button>
     <button
       v-if="player.transport && (!part || part === 'next')"
+      :data-part="part ? undefined : 'next'"
       class="mp-icon-btn mp-skip"
       type="button"
       :disabled="!player.canNext"
@@ -52,11 +56,12 @@ defineProps<{ player: SkinPlayer; part?: 'previous' | 'play' | 'next' }>()
       title="下一首"
       @click="player.next()"
     >
-      <img v-if="art.next" :src="art.next" alt="" />
-      <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <rect x="16.5" y="5" width="2.8" height="14" rx="1.4" />
-        <path d="M4.6 5.8v12.4L14.5 12 4.6 5.8Z" />
-      </svg>
+      <ButtonArtwork name="next">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="16.5" y="5" width="2.8" height="14" rx="1.4" />
+          <path d="M4.6 5.8v12.4L14.5 12 4.6 5.8Z" />
+        </svg>
+      </ButtonArtwork>
     </button>
   </div>
 </template>
@@ -87,7 +92,7 @@ defineProps<{ player: SkinPlayer; part?: 'previous' | 'play' | 'next' }>()
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--mp-accent);
+  background: var(--mp-play-bg, var(--mp-accent));
   color: var(--mp-skin-icon, var(--mp-on-accent));
   cursor: pointer;
   box-shadow: 0 8px 20px var(--mp-accent-glow);
