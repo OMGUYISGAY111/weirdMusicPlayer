@@ -85,6 +85,40 @@ function readLayout(ini) {
   return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
 }
 
+test('交互绑定沿用 INI 覆盖和撤销语义，封面也能作为分组开关', () => {
+  const base = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Cover]\nOnClick=Next\nONCLICK=togglegroup:INFO\nOnWheelUp=volumeup'
+  const doc = layoutDocument(base + '\n[Artist]\nGroup=info')
+  assert.deepEqual(doc.layout.items[1].bindings, { OnClick: 'ToggleGroup:info', OnWheelUp: 'VolumeUp' })
+  assert.throws(() => layoutDocument(editSection(doc, 'cover', { OnClick: '' })), /Toggle.info/)
+  const standalone = layoutDocument(base + '\n[Toggle.info]')
+  assert.equal(layoutDocument(editSection(standalone, 'cover', { OnClick: '', OnWheelUp: '' })).layout.items[1].bindings, undefined)
+  assert.throws(() => layoutDocument(base + '\nGroup=info'), /Toggle.info/)
+})
+
+test('未知动作、脚本、组合动作和受保护控件逐条忽略，保留其他绑定与旧布局', () => {
+  const base = '[Window]\nWidth=300\nHeight=100\n[Play]\n'
+  assert.equal(layoutDocument(base).layout.items[0].bindings, undefined)
+  for (const entry of ['OnClick=Next', '[More]\nOnClick=Stop', '[Progress]\nOnWheelUp=Next',
+    '[Cover]\nOnClick=ToggleGroup:missing', '[Cover]\nOnClick=constructor', '[Cover]\nOnClick=host.closeWindow()',
+    '[Cover]\nOnClick=Next,Stop', '[Cover]\nOnClick=__proto__']) {
+    const ini = base + entry + '\n[Next]\nOnLongPress=SeekForward'
+    const { definitions, issues } = readLayout(ini)
+    assert.equal(issues.length, 1)
+    assert.match(issues[0], /第 [56] 行 .*不支持/)
+    assert.equal(definitions[0].layout.items.at(-2).bindings, undefined)
+    assert.equal(definitions[0].layout.items.at(-1).bindings.OnLongPress, 'SeekForward')
+    assert.throws(() => layoutDocument(ini), /不支持/)
+  }
+})
+
+test('轻触示例五种事件均可解析', () => {
+  const ini = readFileSync(new URL('../../examples/skins/轻触/skin.ini', import.meta.url), 'utf8')
+  const { definitions, issues } = readLayout(ini)
+  assert.deepEqual(issues, [])
+  const events = definitions[0].layout.items.flatMap(p => Object.keys(p.bindings ?? {}))
+  assert.equal(new Set(events).size, 5)
+})
+
 test('透明热区沿用现有控件和边界校验，关闭后恢复按钮图片', () => {
   const base = '[Window]\nWidth=300\nHeight=100\n[Play]\nHotspot=true\n[Volume]\nHotspot=1\nX=60\n[Progress]\nHotspot=1\nY=60'
   const doc = layoutDocument(base)

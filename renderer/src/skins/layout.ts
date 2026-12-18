@@ -1,6 +1,7 @@
 import type { FeatureId } from '../features/registry'
 import type { IniSections } from './external'
 import { isButtonArt } from './artwork'
+import { opensGroup, readInteractions, type Bindings } from './interactions'
 
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
 export const MAX_LAYOUT_SIZE = 4096
@@ -44,6 +45,7 @@ interface Box {
   background?: string
 }
 export interface SkinPart extends Box {
+  bindings?: Bindings
   inline?: boolean
   group?: string
   target?: string
@@ -77,7 +79,7 @@ export function hasSeparateMute(layout: SkinLayout) {
 }
 
 /** 配置中的数字是设计稿像素。只接受有限数、枚举和纯色，原始配置不拼进 CSS。 */
-export function parseLayout(sections: IniSections): SkinLayout | undefined {
+export function parseLayout(sections: IniSections, warn?: (message: string) => void): SkinLayout | undefined {
   if (!sections.has('window')) return
   function fields(name: string) {
     const values = sections.get(name)!
@@ -212,8 +214,10 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
   }
   if (!items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
+  readInteractions(items, sections, warn)
   for (const item of items) {
-    if (item.group && !items.some(p => p.target === item.group && (!p.group || p.closed)))
+    const { group } = item
+    if (group && !items.some(p => (!p.group || p.closed) && opensGroup(p, group)))
       fields(item.key).invalid('group', '缺少开关 [Toggle.' + item.group + ']')
   }
   const surfaces = items.filter(item => item.kind === 'surface')

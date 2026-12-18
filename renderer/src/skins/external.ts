@@ -105,7 +105,7 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
     const definition: ExternalSkinDefinition = { id, label: skin?.get('name') || folder.name, base, assets,
       source: { folder: folder.name, css: folder.css ?? '', ini: folder.ini } }
     try {
-      const layout = parseLayout(sections)
+      const layout = parseLayout(sections, warn)
       if (layout) {
         definition.layout = layout
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')

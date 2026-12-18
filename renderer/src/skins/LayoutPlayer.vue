@@ -11,6 +11,9 @@ import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
 import MusicVisualizer from './MusicVisualizer.vue'
+import { useFeatures } from '@/features/context'
+import { gestureDirective } from './gestures'
+import { runAction } from './interactions'
 
 const { layout, player, editing, preview } = defineProps<{
   layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
@@ -32,6 +35,14 @@ function toggle(key: string) {
   else groups.add(key)
 }
 watch(() => layout, () => { expanded.value.clear(); selectedEffect.value = undefined })
+const features = useFeatures()
+const vGestures = gestureDirective(action => runAction(action, {
+  player, stop, toggle, nextEffect: () => cycle(1),
+  nextMode() {
+    const mode = features.entries().mode
+    if (mode && 'run' in mode && !mode.disabled) void mode.run(player)
+  },
+}))
 const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
 const splitVolume = computed(() => hasSeparateMute(layout))
@@ -41,7 +52,7 @@ const BUTTON_TARGET = 36
 
 // 按实际 CSS 像素计算，滑杆的透明输入区也算障碍。每对控件在间距较大的轴上各取一半。
 function fitButtonTargets(root: HTMLElement) {
-  const targets = Array.from(root.querySelectorAll<HTMLElement>('button:not(.embedded-queue button), input, select'), el => ({
+  const targets = Array.from(root.querySelectorAll<HTMLElement>('button:not(.embedded-queue button), input, select, [data-interactive]:not(:has(button))'), el => ({
     el, rect: el.getBoundingClientRect(),
   })).filter(t => t.rect.width && t.rect.height)
   for (const { el, rect: r } of targets) {
@@ -128,7 +139,9 @@ const placed = computed(() => layout.items.map(item => {
     translate: item.closed && isClosed(item)
       ? units(item.closed.x - item.x) + ' ' + units(item.closed.y - item.y) : undefined,
   }))
-  return { item, get style() { return style.value }, get text() { return caption(item) } }
+  const bindings = editing || preview ? undefined : item.bindings
+  const clickable = bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
+  return { item, bindings, clickable, get style() { return style.value }, get text() { return caption(item) } }
 }))
 function isClosed(item: SkinPart) {
   return !editing && !!item.group && !expanded.value.has(item.group)
@@ -158,7 +171,10 @@ function caption(item: SkinPart) {
   <div class="layout-player" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
     <div ref="canvas" class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <TransitionGroup name="drawer" @after-leave="canvas && fitButtonTargets(canvas)" @before-leave="el => el.setAttribute('inert', '')">
-        <div v-for="{ item, style, text } in visible" :key="item.key" class="piece" :data-part="item.key"
+        <div v-for="{ item, style, text, bindings, clickable } in visible" :key="item.key" class="piece" :data-part="item.key"
+          v-gestures="bindings" :data-interactive="bindings ? '' : undefined"
+          :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
+          :aria-label="clickable ? text || item.key : undefined"
           :data-slide="item.closed ? String(isClosed(item)) : undefined"
           :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
           v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
@@ -256,6 +272,9 @@ function caption(item: SkinPart) {
 .visual > :is(.decoration, .mp-cover, .mp-controls, .mp-volume, .mp-progress),
 .piece :deep(button) { width: 100%; height: 100%; }
 .piece :deep(button), .piece :deep(input) { pointer-events: auto; }
+.piece[data-interactive] { pointer-events: auto; cursor: pointer; user-select: none; }
+.piece[data-interactive] :deep(button:disabled) { pointer-events: none; }
+.piece[data-interactive]:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
 .piece:has(.embedded-queue) :deep(button) { height: auto; border-radius: 0; }
 .piece :deep(button) { border-radius: var(--mp-control-radius, 50%); }
 .piece :deep(button[data-expanded-hit]) { position: relative; transform: none !important; }

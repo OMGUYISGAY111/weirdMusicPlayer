@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { VOLUME_STEP } from '@/playback/levels'
 import { useProgress } from './useProgress'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
@@ -43,12 +44,12 @@ const { time, seek } = useProgress(player)
       <div class="right">
         <FeatureSlot name="volume">
           <div class="volume">
-            <button type="button" aria-label="降低音量" @click="player.setVolume(player.effectiveVolume - 0.05)">−</button>
+            <button type="button" aria-label="降低音量" @click="player.setVolume(player.effectiveVolume - VOLUME_STEP)">−</button>
             <button type="button" class="level" :aria-label="player.muteLabel" :title="player.muteLabel" @click="player.toggleMute">
               <span>{{ player.silent ? 'MUTE' : 'VOL ' + level }}</span>
               <span class="meter" aria-hidden="true"><i :style="{ width: level + '%' }" /></span>
             </button>
-            <button type="button" aria-label="提高音量" @click="player.setVolume(player.effectiveVolume + 0.05)">+</button>
+            <button type="button" aria-label="提高音量" @click="player.setVolume(player.effectiveVolume + VOLUME_STEP)">+</button>
           </div>
         </FeatureSlot>
         <div class="extras">

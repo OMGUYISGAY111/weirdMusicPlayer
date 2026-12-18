@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from 'vue'
 import { formatTimecode } from '@/lib/format'
-import { clamp01 } from '@/playback/levels'
+import { clamp01, SEEK_SECONDS } from '@/playback/levels'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import PlayerTransport from './PlayerTransport.vue'
@@ -149,7 +149,7 @@ function safePointerCapture(target: EventTarget | null, pointerId: number, captu
 
 function onProgressKeydown(event: KeyboardEvent): void {
   if (!hasDuration.value) return
-  const step = event.shiftKey ? 15 : 5
+  const step = event.shiftKey ? 15 : SEEK_SECONDS
   switch (event.key) {
     case 'ArrowLeft':
     case 'ArrowDown':

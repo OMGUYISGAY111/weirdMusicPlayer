@@ -115,7 +115,7 @@ internal static class DesktopChecks
             await Click(".more-btn");
             await Click($".more-panel [data-feature={id}]");
         }
-        async Task MouseClick(string selector, int dx = 0, int dy = 0, int wheel = 0)
+        async Task MouseClick(string selector, int dx = 0, int dy = 0, int wheel = 0, int hold = 100, int clicks = 1)
         {
             var hit = await browser.EvaluateScriptAsync($$"""
                 (() => {
@@ -136,14 +136,19 @@ internal static class DesktopChecks
                 await Task.Delay(300);
                 return;
             }
-            input.SendMouseClickEvent(coords[0], coords[1], MouseButtonType.Left, false, 1, CefEventFlags.LeftMouseButton);
-            await Task.Delay(100);
+            for (int count = 1; count < clicks; count++)
+            {
+                input.SendMouseClickEvent(coords[0], coords[1], MouseButtonType.Left, false, count, CefEventFlags.LeftMouseButton);
+                input.SendMouseClickEvent(coords[0], coords[1], MouseButtonType.Left, true, count, CefEventFlags.None);
+            }
+            input.SendMouseClickEvent(coords[0], coords[1], MouseButtonType.Left, false, clicks, CefEventFlags.LeftMouseButton);
+            await Task.Delay(hold);
             if (dx != 0 || dy != 0)
             {
                 input.SendMouseMoveEvent(coords[0] + dx, coords[1] + dy, false, CefEventFlags.LeftMouseButton);
                 await Task.Delay(100);
             }
-            input.SendMouseClickEvent(coords[0] + dx, coords[1] + dy, MouseButtonType.Left, true, 1, CefEventFlags.None);
+            input.SendMouseClickEvent(coords[0] + dx, coords[1] + dy, MouseButtonType.Left, true, clicks, CefEventFlags.None);
             await Task.Delay(180);
         }
         async Task Scale(int percent)
@@ -906,6 +911,25 @@ internal static class DesktopChecks
         await Js("jump('Home')");
         await Wait("level('energy') === 0 && !!document.querySelector('.mp-player[data-state=paused]')");
         Check(true, "声浪分辨三个频段与节拍，静音、减少动态、无声段和暂停归零，重开 CSS 和切歌后恢复");
+        await LoadDemo("轻触", hasDecoration: false);
+        const string cover = ".piece[data-part=cover]";
+        await Wait("!!part('cover')?.hasAttribute('data-interactive') && !part('artist')");
+        await MouseClick(cover);
+        await Wait("!!part('artist')");
+        await MouseClick(cover, clicks: 2);
+        await Task.Delay(350);
+        await Wait("!!part('artist') && !!part('cover').closest('[data-muted=true]')");
+        await MouseClick(cover, clicks: 2);
+        await Wait("!!part('cover').closest('[data-muted=false]')");
+        await Js("window.readVolume = () => +part('volume').querySelector('input').value; window.beforeWheel = readVolume()");
+        await MouseClick(cover, wheel: -120);
+        await Wait("readVolume() < beforeWheel");
+        await MouseClick(cover, wheel: 120);
+        await Wait("Math.abs(readVolume() - beforeWheel) < .001");
+        await Js("window.beforeHold = part('title').textContent");
+        await MouseClick(".piece[data-part=next]", hold: 700);
+        await Wait("part('title').textContent === beforeHold && Math.abs(+part('progress').querySelector('input').value - 5) < .1 && !!document.querySelector('.layout-player[data-state=paused]')");
+        Check(true, "轻触单击展开、双击仅切换静音、滚轮双向调音量、长按快进且松开不切歌");
         await LoadDemo("夜航唱片");
         await Wait("Math.abs(angle('arm') + 4) < .1 && getComputedStyle(part('shape.light')).opacity === '0'");
         await Capture("vinyl-rest");
