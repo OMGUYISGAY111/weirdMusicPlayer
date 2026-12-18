@@ -2,13 +2,14 @@
 import { computed, provide, shallowRef, watch } from 'vue'
 import { useProgress } from './useProgress'
 import { useSkinCss } from './skinCss'
-import { artworkKey, decodeArtwork } from './artwork'
+import { artworkKey, decodeArtwork, type ArtworkSizes } from './artwork'
 import type { SkinAssets } from './external'
 import type { Skin } from './types'
 import type { SkinPlayer } from './usePlayer'
 import LayoutPlayer from './LayoutPlayer.vue'
 
 const props = defineProps<{ skin: Skin; player: SkinPlayer; cssEnabled?: boolean; desktop?: boolean; draftCss?: string }>()
+const emit = defineEmits<{ artworkSizes: [sizes: ArtworkSizes] }>()
 const { ratio } = useProgress(props.player)
 const state = computed(() => {
   const p = props.player
@@ -34,17 +35,23 @@ const artwork = shallowRef<SkinAssets>({})
 provide(artworkKey, artwork)
 watch(() => props.skin.kind === 'external' ? props.skin.assets : undefined, async (assets, _, cleanup) => {
   artwork.value = {}
+  emit('artworkSizes', {})
   if (!assets || typeof Image === 'undefined') return
   let cancelled = false
   cleanup(() => { cancelled = true })
   const loaded: Record<string, string> = {}
+  const sizes: ArtworkSizes = {}
   await Promise.all(Object.entries(assets).map(async ([key, url]) => {
     try {
-      await decodeArtwork(url, key === 'cover-mask')
+      const image = await decodeArtwork(url, key === 'cover-mask')
+      sizes[key as keyof SkinAssets] = { width: image.naturalWidth, height: image.naturalHeight }
       loaded[key] = url
     } catch { /* 损坏的 PNG 沿用模板。 */ }
   }))
-  if (!cancelled) artwork.value = loaded
+  if (!cancelled) {
+    artwork.value = loaded
+    emit('artworkSizes', sizes)
+  }
 }, { immediate: true })
 const colors = computed(() => props.skin.kind === 'external' ? props.skin.colors : undefined)
 const skinStyle = computed(() => {

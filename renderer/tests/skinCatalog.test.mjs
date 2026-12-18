@@ -17,7 +17,7 @@ after(() => vite.close())
 afterEach(() => { delete globalThis.window })
 const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalog.ts')
 const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
-const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, checkArtwork } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
 const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
@@ -84,6 +84,17 @@ test('固定封面和装饰图复用素材键，交互按钮保留原控件', ()
 function readLayout(ini) {
   return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
 }
+
+test('高清检查跟随倍率和像素比，区分背景裁切、按钮等比缩放、滑块下限和共享图', () => {
+  const { layout } = layoutDocument('[Window]\nWidth=300\nHeight=100\n[Play]\nWidth=60\nHeight=40\n[Progress]\nHeight=4\n[Shape.a]\nSource=art-1\n[Shape.b]\nWidth=80\nSource=art-1')
+  const sizes = { background: { width: 300, height: 300 }, 'pause-hover': { width: 40, height: 40 },
+    'progress-thumb': { width: 10, height: 10 }, 'art-1': { width: 40, height: 40 } }
+  const report = (factor, dpr) => checkArtwork(layout, sizes, factor, dpr).map(q => [q.layer, q.w, q.h, q.low])
+  assert.deepEqual(report(1, 1), [['window',300,300,false], ['play',40,40,false], ['progress',10,10,false],
+    ['shape.a',36,36,false], ['shape.b',80,36,true]])
+  assert.deepEqual(report(.5, 2)[2], ['progress',20,20,true])
+  assert.deepEqual(report(1.5, 2)[1], ['play',120,120,true])
+})
 
 test('按钮状态图可单独提供，仅允许已登记的按钮及宿主图片地址', () => {
   assert.equal(new Set(ASSET_KEYS).size, ASSET_KEYS.length)

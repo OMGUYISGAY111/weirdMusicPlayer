@@ -5,7 +5,7 @@ import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
 import { formatTimecode } from '@/lib/format'
 import { useArtwork } from './artwork'
-import { hasSeparateMute, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { PROGRESS_THUMB, hasSeparateMute, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
@@ -206,7 +206,7 @@ function caption(item: SkinPart) {
 .mp-progress-fill, .mp-progress-buffered { position: absolute; height: 100%; background: var(--mp-accent); }
 .mp-progress-buffered { opacity: .28; }
 .mp-progress-thumb {
-  position: absolute; width: max(10px, calc(var(--mp-control-size) * 1.6));
+  position: absolute; width: max(calc(v-bind('PROGRESS_THUMB.min') * 1px), calc(var(--mp-control-size) * v-bind('PROGRESS_THUMB.ratio')));
   aspect-ratio: 1; border-radius: 50%; background: var(--mp-accent); transform: translateX(-50%);
 }
 .mp-progress input { position: absolute; width: 100%; height: max(100%, 22px); padding: 0; border: 0; margin: 0; opacity: 0; cursor: pointer; }

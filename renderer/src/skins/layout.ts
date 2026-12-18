@@ -4,6 +4,7 @@ import { isButtonArt } from './artwork'
 
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
 export const MAX_LAYOUT_SIZE = 4096
+export const PROGRESS_THUMB = { min: 10, ratio: 1.6 } as const
 
 // 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
 const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'more'] as const satisfies readonly (FeatureId | 'more')[]

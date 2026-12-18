@@ -13,6 +13,7 @@ export function buttonKeys(name: ButtonArt) {
   return { normal: name, hover: `${name}-hover`, pressed: `${name}-pressed` } as const
 }
 export const BUTTON_ASSETS = buttons.flatMap(name => Object.values(buttonKeys(name)))
+export type ArtworkSizes = Partial<Record<keyof SkinAssets, { width: number; height: number }>>
 
 export async function decodeArtwork(url: string, mask = false) {
   const image = new Image()

@@ -1,5 +1,6 @@
-import { readSections, type IniSections } from './external'
-import { MAX_LAYOUT_SIZE, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
+import { readSections, type IniSections, type SkinAssets } from './external'
+import { MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -135,4 +136,45 @@ export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<t
   if (changes.x !== undefined && changes.width === undefined && !doc.sections.get(item.key)?.entries.has('width'))
     changes.width = item.width
   return editSection(doc, item.key, changes)
+}
+
+export type Slot = keyof SkinAssets | 'source'
+function button(name: ButtonArt, label: string): [Slot, string][] {
+  const keys = buttonKeys(name)
+  return [[keys.normal, label + ' · 常态'], [keys.hover, label + ' · 悬停'], [keys.pressed, label + ' · 按下']]
+}
+export function imageSlots(layout: SkinLayout, item?: SkinPart): [Slot, string][] {
+  if (item?.hotspot) return []
+  const kind = item?.kind
+  if (!kind) return layout.split ? [] : [['background', '画布背景']]
+  if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
+  if (kind === 'mute' || kind === 'volume') {
+    if (kind === 'volume' && hasSeparateMute(layout)) return []
+    return [...button('volume', '音量'), ...button('mute', '静音')]
+  }
+  if (isButtonArt(kind)) return button(kind, '按钮')
+  if (kind === 'progress') return [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']]
+  if (kind === 'cover') return [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']]
+  return [['source', '图层图片']]
+}
+
+// 按正式播放的设计倍率估算，编辑器缩放和临时窗口限宽不影响结果。
+export function checkArtwork(layout: SkinLayout, sizes: ArtworkSizes, factor: number, dpr: number) {
+  return [undefined, ...layout.items].flatMap(item => imageSlots(layout, item).flatMap(([slot]) => {
+    const key = slot === 'source' ? item?.source : slot
+    const image = key && sizes[key]
+    if (!image || !key || (item?.source && key === 'cover-mask')) return []
+    const box = item ?? layout
+    let width = box.width * factor, height = box.height * factor
+    if (item?.kind === 'volume' || item?.kind === 'mute') width = Math.min(width, height)
+    if (key === 'progress-thumb') width = height = Math.max(PROGRESS_THUMB.min, Math.min(width, height) * PROGRESS_THUMB.ratio)
+    if (key === 'background' || key === 'progress-thumb' || (item && isButtonArt(item.kind))) {
+      const fit = key === 'background' ? Math.max : Math.min
+      const scale = fit(width / image.width, height / image.height)
+      width = image.width * scale
+      height = image.height * scale
+    }
+    const w = Math.ceil(width * dpr - 1e-6), h = Math.ceil(height * dpr - 1e-6)
+    return [{ layer: item?.key ?? 'window', key, image, w, h, low: image.width < w || image.height < h }]
+  }))
 }

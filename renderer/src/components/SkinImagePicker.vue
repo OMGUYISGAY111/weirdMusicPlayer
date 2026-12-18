@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { buttonKeys, decodeArtwork, isButtonArt, type ButtonArt } from '@/skins/artwork'
+import { decodeArtwork } from '@/skins/artwork'
 import type { SkinAssets } from '@/skins/external'
-import { DECORATIONS, type SkinPart } from '@/skins/layout'
+import { DECORATIONS, type SkinLayout, type SkinPart } from '@/skins/layout'
+import { imageSlots, type Slot } from '@/skins/layoutEdit'
 
-type Slot = keyof SkinAssets | 'source'
 const props = defineProps<{
   item?: SkinPart
-  split: boolean
-  splitVolume: boolean
+  layout: SkinLayout
   assets: SkinAssets
   edits: SkinAssets
 }>()
@@ -20,23 +19,7 @@ const emit = defineEmits<{
 const file = ref<HTMLInputElement>()
 const index = ref(0)
 const gallery = ref(false)
-function button(name: ButtonArt, label: string): [Slot, string][] {
-  const keys = buttonKeys(name)
-  return [[keys.normal, label + ' · 常态'], [keys.hover, label + ' · 悬停'], [keys.pressed, label + ' · 按下']]
-}
-const slots = computed<[Slot, string][]>(() => {
-  const kind = props.item?.kind
-  if (!kind) return props.split ? [] : [['background', '画布背景']]
-  if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
-  if (kind === 'mute' || kind === 'volume') {
-    if (kind === 'volume' && props.splitVolume) return []
-    return [...button('volume', '音量'), ...button('mute', '静音')]
-  }
-  if (isButtonArt(kind)) return button(kind, '按钮')
-  if (kind === 'progress') return [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']]
-  if (kind === 'cover') return [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']]
-  return [['source', '图层图片']]
-})
+const slots = computed(() => imageSlots(props.layout, props.item))
 const slot = computed(() => slots.value[index.value]?.[0] ?? slots.value[0]?.[0])
 const key = computed(() => slot.value === 'source' ? props.item?.source : slot.value)
 const image = computed(() => key.value && props.assets[key.value])

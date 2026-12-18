@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
-import { LAYOUT_PARTS, DECORATIONS, canAnimate, hasSeparateMute, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
-import { dragBox, dragCanvas, editSection, layoutDocument, placePart, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
+import { LAYOUT_PARTS, DECORATIONS, canAnimate, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
+import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
@@ -61,6 +62,15 @@ const preview = computed<ExternalSkin>(() => ({ ...base, assets: assets.value, l
 const items = computed(() => [...(layout.value?.items ?? [])].reverse().sort((a, b) => b.zIndex - a.zIndex))
 const item = computed(() => layout.value?.items.find(p => p.key === selected.value))
 const images = computed(() => DECORATIONS.filter(key => assets.value[key]))
+const sizes = shallowRef<ArtworkSizes>({})
+const dpr = ref(window.devicePixelRatio)
+const check2x = ref(false)
+function updateDpr() { dpr.value = window.devicePixelRatio }
+onMounted(() => window.addEventListener('resize', updateDpr))
+onUnmounted(() => window.removeEventListener('resize', updateDpr))
+const quality = computed(() => layout.value
+  ? checkArtwork(layout.value, sizes.value, settings.skinFactor, check2x.value ? 2 : dpr.value) : [])
+const lowCount = computed(() => quality.value.filter(q => q.low).length)
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
   (kind !== 'image' || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
 const hidden = computed(() => [...(doc.value?.sections.keys() ?? [])].filter(key =>
@@ -332,6 +342,16 @@ defineExpose({ requestClose })
           :aria-pressed="selected === p.key" @click="selected = p.key">
           <b>{{ names[p.kind] }}{{ p.key.slice(p.kind.length) }}</b><span>{{ p.zIndex }}</span>
         </button>
+        <details v-if="quality.length" class="quality">
+          <summary>素材检查 · {{ lowCount ? lowCount + ' 项偏小' : '尺寸足够' }}</summary>
+          <p>皮肤 {{ settings.skinScale }}% · 屏幕 {{ +dpr.toFixed(2) }}×</p>
+          <label><input v-model="check2x" type="checkbox" />模拟 2× 屏幕</label>
+          <button v-for="q in quality" :key="q.layer + ':' + q.key" :class="{ low: q.low }"
+            @click="selected = q.layer">
+            {{ q.key }}.png<br />{{ q.image.width }} × {{ q.image.height }} px<br />
+            {{ q.low ? '偏小' : '足够' }} · 需 {{ q.w }} × {{ q.h }}
+          </button>
+        </details>
       </aside>
       <main>
         <div class="bar">
@@ -353,7 +373,8 @@ defineExpose({ requestClose })
             @pointerup="finish()" @pointercancel="finish(true)" @lostpointercapture="finish(true)"
             @click.capture.prevent.stop @dragstart.prevent>
             <div class="drawing" aria-hidden="true">
-              <SkinView :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"/>
+              <SkinView :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"
+                @artwork-sizes="sizes = $event" />
             </div>
             <div v-if="snap" class="grid" :style="{ backgroundSize: (800 / layout.width) + '% ' + (800 / layout.height) + '%' }"></div>
             <div class="selection" :class="{ 'canvas-selection': !item }" :style="selection">
@@ -372,8 +393,8 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
-        <SkinImagePicker :key="selected" :item="item" :assets="assets" :edits="edits" :split="layout.split"
-          :split-volume="hasSeparateMute(layout)" @choose="chooseImage"
+        <SkinImagePicker :key="selected" :item="item" :assets="assets" :edits="edits" :layout="layout"
+          @choose="chooseImage"
           @error="message = $event" @reading="reading = $event" />
         <div class="fields">
           <template v-if="item">
@@ -446,6 +467,10 @@ aside { min-width: 0; padding: 14px; overflow: auto; overscroll-behavior: contai
 .layers b { font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .layers button[aria-pressed=true] b { font-weight: 600; }
 .add { width: 100%; margin: 12px 0 6px; }
+.quality { margin-top: 12px; border-top: 1px solid var(--mp-border); padding-top: 12px; font-size: 12px; }
+.quality summary { cursor: pointer; font-weight: 600; }
+.quality button { display: block; height: auto; overflow-wrap: anywhere; line-height: 1.5; padding: 6px; }
+.quality .low { color: var(--mp-danger); }
 main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--mp-page); }
 .bar, .readout { flex-wrap: wrap; padding: 10px 12px; }
 .bar button { margin-left: auto; }

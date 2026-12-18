@@ -269,4 +269,19 @@ async function checkSkinControls(page, check) {
     return [button.title, hit(11) === button, hit(13) === find('.queue-dock [data-part="settings"] button')]
   `)
   check('点击小按钮外缘生效，间隙按中线分给相邻按钮', hits.join() === '静音,true,true', hits)
+  const rect = await run(`
+    settings.open = true
+    await tick()
+    find('.edit-layout').click()
+    await tick()
+    await tick()
+    const { left, top, width } = find('.design').getBoundingClientRect()
+    const quality = find('.quality')
+    const normal = quality.textContent
+    quality.querySelector('input').click()
+    await tick()
+    return { left, top, scale: width/360, normal, high: quality.textContent }
+  `)
+  check('高清检查可切换模拟双倍屏', rect.normal.includes('足够') && rect.high.includes('偏小') && rect.high.includes('32 × 32'), rect)
+  await run(`find('.layout-editor .back').click(); settings.hide()`)
 }
