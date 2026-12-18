@@ -184,7 +184,10 @@ function caption(item: SkinPart) {
 .piece :deep(button[data-expanded-hit]::after) {
   content: ''; position: absolute; inset: var(--mp-hit-inset);
 }
-.hotspot > .visual { opacity: 0 !important; }
+.hotspot > .visual {
+  opacity: 0 !important;
+  transform: none !important; rotate: none !important; scale: none !important; translate: none !important;
+}
 .hotspot:has(:focus-visible) { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
 .hotspot :deep(button) { border-radius: 0; transform: none !important; }
 .hotspot .mp-progress input, .hotspot :deep(.mp-volume .mp-volume-range) { height: 100%; }

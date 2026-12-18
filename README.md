@@ -14,7 +14,7 @@
 | [播放](docs/playback.md) | AudioPlayer、播放分层、`stream://`、B站 / YouTube、封面缓存、播放器布局与下载 |
 | [搜索](docs/search.md) | 搜索流程、搜索模式圆点、UI 诊断、站点注册表 |
 | [歌单](docs/playlists.md) | 多播放列表、独立播放队列、导入导出 |
-| [皮肤](docs/skins.md) | 内置与外部皮肤、[L3 拖拽布局与画布缩放](docs/skin-layout.md#可视化布局编辑器)、[给组件换图](docs/skin-layout.md#给组件换图)、[小按钮点击范围](docs/skin-layout.md#小按钮点击范围)、[高清素材检查](docs/skin-layout.md#高清素材检查)、[自动按钮反馈](docs/skin-layout.md#状态图片与转速)、[L4.1 皮肤 CSS 编辑器](docs/skin-css.md#在播放器里编辑)、[L4.2 音乐响应](docs/skin-css.md#音乐响应)、[声浪](examples/skins/声浪/skin.css)与[潮汐](examples/skins/潮汐/skin.css)示例、功能注册 |
+| [皮肤](docs/skins.md) | 内置与外部皮肤、[L3 拖拽布局与画布缩放](docs/skin-layout.md#可视化布局编辑器)、[给组件换图](docs/skin-layout.md#给组件换图)、[小按钮点击范围](docs/skin-layout.md#小按钮点击范围)、[高清素材检查](docs/skin-layout.md#高清素材检查)、[框选透明热区](docs/skin-layout.md#框选透明热区)、[自动按钮反馈](docs/skin-layout.md#状态图片与转速)、[L4.1 皮肤 CSS 编辑器](docs/skin-css.md#在播放器里编辑)、[L4.2 音乐响应](docs/skin-css.md#音乐响应)、[声浪](examples/skins/声浪/skin.css)与[潮汐](examples/skins/潮汐/skin.css)示例、功能注册 |
 | [打包](docs/packaging.md) | 便携包、外部工具、目标机器要求 |
 | [数据与设置](docs/data-directory.md) | 数据目录优先级、迁移、设置面板 |
 | [开发与验证](docs/development.md) | 验证命令、踩坑记录入口 |

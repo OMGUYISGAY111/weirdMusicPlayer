@@ -275,6 +275,10 @@ async function checkSkinControls(page, check) {
     find('.edit-layout').click()
     await tick()
     await tick()
+    const select = find('[aria-label="框选透明热区"]')
+    select.value = 'mute'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
     const { left, top, width } = find('.design').getBoundingClientRect()
     const quality = find('.quality')
     const normal = quality.textContent
@@ -283,5 +287,50 @@ async function checkSkinControls(page, check) {
     return { left, top, scale: width/360, normal, high: quality.textContent }
   `)
   check('高清检查可切换模拟双倍屏', rect.normal.includes('足够') && rect.high.includes('偏小') && rect.high.includes('32 × 32'), rect)
-  await run(`find('.layout-editor .back').click(); settings.hide()`)
+  const draw = (type, x, y) => mouse(type, rect.left + x * rect.scale, rect.top + y * rect.scale)
+  await draw('mousePressed', 240, 70)
+  await draw('mouseMoved', 200, 30)
+  await draw('mouseReleased', 200, 30)
+  const history = await run(`
+    const hotspot = '.design .hotspot[data-part="mute"]'
+    const drawn = !!find(hotspot) && !find('.quality').textContent.includes('volume.png')
+    find('.layout-editor .undo').click()
+    await tick()
+    const restored = !find(hotspot) && find('.quality').textContent.includes('volume.png')
+    find('.layout-editor .redo').click()
+    await tick()
+    const select = find('[aria-label="框选透明热区"]')
+    select.value = 'volume'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+    return drawn && restored && !!find(hotspot)
+  `)
+  await draw('mousePressed', 60, 68)
+  await draw('mouseMoved', 180, 96)
+  await draw('mouseReleased', 180, 96)
+  const saved = await run(`
+    const hotspot = '.design .hotspot[data-part="mute"]'
+    find('.save-layout').click()
+    await tick()
+    find('.edit-layout').click()
+    await tick()
+    find('[data-layer="mute"]').click()
+    await tick()
+    const reopened = !!find(hotspot) && find('.hot-toggle input').checked
+    find('.layout-editor .back').click()
+    settings.hide()
+    await tick()
+    const btn = find('${mute}')
+    btn.focus()
+    return [reopened, getComputedStyle(btn.closest('.visual')).opacity, document.activeElement === btn]
+  `)
+  check('反向框选热区，撤销重做、保存重开后仍透明且能聚焦', history && saved.join() === 'true,0,true', saved)
+  const target = await page.box(mute)
+  await page.clickAt(target.cx - 17, target.cy - 17)
+  check('透明矩形角落可操作原静音按钮', await run(`return find('${mute}').title === '取消静音'`))
+  const slider = '.queue-dock .hotspot .mp-volume-range'
+  const range = await page.box(slider)
+  await page.clickAt(range.cx - 30, range.cy - 9)
+  const volume = await run(`return find('${slider}').valueAsNumber`)
+  check('音量热区整块支持水平调节', volume > .15 && volume < .35, volume)
 }

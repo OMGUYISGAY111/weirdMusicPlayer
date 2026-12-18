@@ -85,6 +85,20 @@ function readLayout(ini) {
   return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
 }
 
+test('透明热区沿用现有控件和边界校验，关闭后恢复按钮图片', () => {
+  const base = '[Window]\nWidth=300\nHeight=100\n[Play]\nHotspot=true\n[Volume]\nHotspot=1\nX=60\n[Progress]\nHotspot=1\nY=60'
+  const doc = layoutDocument(base)
+  assert.deepEqual(readLayout(base).issues, [])
+  assert.ok(doc.layout.items.every(p => p.hotspot))
+  const sizes = { play: { width: 24, height: 24 } }
+  assert.deepEqual(checkArtwork(doc.layout, sizes, 1, 1), [])
+  const visible = layoutDocument(editSection(doc, 'play', { Hotspot: 0 }))
+  assert.equal(checkArtwork(visible.layout, sizes, 1, 1)[0].w, 48)
+  assert.throws(() => layoutDocument(base + '\n[Title]\nHotspot=1'), /hotspot/)
+  assert.throws(() => layoutDocument(base + '\n[Next]\nHotspot=yes'), /hotspot/)
+  assert.throws(() => layoutDocument(base + '\n[Next]\nHotspot=1\nX=290'), /超出画布/)
+})
+
 test('高清检查跟随倍率和像素比，区分背景裁切、按钮等比缩放、滑块下限和共享图', () => {
   const { layout } = layoutDocument('[Window]\nWidth=300\nHeight=100\n[Play]\nWidth=60\nHeight=40\n[Progress]\nHeight=4\n[Shape.a]\nSource=art-1\n[Shape.b]\nWidth=80\nSource=art-1')
   const sizes = { background: { width: 300, height: 300 }, 'pause-hover': { width: 40, height: 40 },

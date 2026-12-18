@@ -76,6 +76,7 @@
 | 48 | 图层换图 | `renderer/src/skins/layoutEdit.ts` 的 `imageSlots` 从 `buttonKeys` 和图层类型派生图片用途，`skins/artwork.ts` 的 `decodeArtwork` 负责解码，`host/SkinLibrary.cs` 的 `ReadEdits` 校验图片变更 | 复用扫描名单和布局保存 | ✅ 已收编 |
 | 49 | 自由布局按钮点击补偿 | `renderer/src/skins/LayoutPlayer.vue` 的 `BUTTON_TARGET` 和 `fitButtonTargets` 按显示尺寸与相邻控件间距计算 | 1 处计算 | ✅ 已收编 |
 | 50 | 高清素材检查 | `renderer/src/skins/layoutEdit.ts` 的 `checkArtwork` 复用 `imageSlots`、`SkinView.vue` 的解码尺寸和 `layout.ts` 的 `PROGRESS_THUMB` | 1 处估算 | ✅ 已收编 |
+| 51 | 透明热区 | `renderer/src/skins/layout.ts` 的 `canHotspot` 和 `parseLayout` 校验控件，`SkinLayoutEditor.vue` 框选并回写原区块，`LayoutPlayer.vue` 隐藏视觉层 | 复用原按钮和滑杆 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -165,6 +166,8 @@ Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'byte\[\]> ReadEd
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const BUTTON_TARGET','function fitButtonTargets'
 # 50 高清素材检查
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function imageSlots','function checkArtwork','const PROGRESS_THUMB'
+# 51 透明热区
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function canHotspot',"flag\('hotspot'",'const hotspotKind'
 ```
 
 ### 重构的完成定义

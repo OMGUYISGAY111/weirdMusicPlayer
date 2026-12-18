@@ -5,7 +5,7 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
-import { LAYOUT_PARTS, DECORATIONS, canAnimate, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { LAYOUT_PARTS, DECORATIONS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
 import { checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
@@ -75,8 +75,16 @@ const available = computed(() => LAYOUT_PARTS.filter(kind =>
   (kind !== 'image' || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
 const hidden = computed(() => [...(doc.value?.sections.keys() ?? [])].filter(key =>
   !['skin', 'window', 'colors'].includes(key) && !items.value.some(p => p.key === key)))
+const hotspotKind = ref<SkinPart['kind'] | ''>('')
+const drawing = ref<{ id: number; x: number; y: number; endX: number; endY: number }>()
+const drawnBox = computed(() => {
+  const d = drawing.value
+  if (!d) return
+  return { x: Math.min(d.x, d.endX), y: Math.min(d.y, d.endY),
+    width: Math.abs(d.endX - d.x), height: Math.abs(d.endY - d.y) }
+})
 const selection = computed(() => {
-  const p = item.value, canvas = layout.value
+  const p = drawnBox.value ?? item.value, canvas = layout.value
   if (!p || !canvas) return
   return { left: p.x / canvas.width * 100 + '%', top: p.y / canvas.height * 100 + '%',
     width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
@@ -84,7 +92,7 @@ const selection = computed(() => {
 const imageCount = computed(() => Object.keys(edits.value).length)
 const dirty = computed(() => doc.value && (doc.value.text !== initial || imageCount.value > 0))
 const canSave = computed(() => doc.value && !reading.value && (doc.value.text !== original || imageCount.value) && !!folder.value.trim() &&
-  host.canSaveSkinLayout && !catalog.scanning && !saving.value && !drag.value)
+  host.canSaveSkinLayout && !catalog.scanning && !saving.value && !drag.value && !drawing.value)
 onMounted(() => dialog.value?.focus())
 // 让画布上的按钮、滑杆和面板不进入 Tab 顺序，保留外层图层的指针命中。
 watch([frame, () => items.value.map(p => p.key).join('\n')], () => {
@@ -112,7 +120,7 @@ function change(text: string, key = selected.value, pictures = edits.value) {
   }
 }
 function history(redo = false) {
-  if (drag.value || saving.value || !doc.value) return
+  if (drag.value || drawing.value || saving.value || !doc.value) return
   const snapshot = (redo ? future : past).value.pop()
   if (!snapshot) return
   const destination = redo ? past : future
@@ -213,7 +221,7 @@ function keepAnchor(anchor: Anchor) {
   })
 }
 function zoomAt(event: WheelEvent) {
-  if (!event.deltaY || drag.value || !frame.value || !layout.value) return
+  if (!event.deltaY || drag.value || drawing.value || !frame.value || !layout.value) return
   const rect = frame.value.getBoundingClientRect()
   const current = rect.width / layout.value.width
   const ticks = event.deltaY / (event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 : 100)
@@ -231,8 +239,22 @@ function chooseZoom(event: Event) {
   const r = board.value.getBoundingClientRect()
   keepAnchor({ x: .5, y: .5, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })
 }
+function point(event: PointerEvent) {
+  const rect = frame.value!.getBoundingClientRect()
+  const step = snap.value && !event.altKey ? 8 : 1
+  const limit = (position: number, max: number) => Math.max(0, Math.min(max, Math.round(position * max / step) * step))
+  return { x: limit((event.clientX - rect.left) / rect.width, layout.value!.width),
+    y: limit((event.clientY - rect.top) / rect.height, layout.value!.height) }
+}
 function begin(event: PointerEvent) {
-  if (event.button !== 0 || saving.value || drag.value || !frame.value || !doc.value) return
+  if (event.button !== 0 || saving.value || drag.value || drawing.value || !frame.value || !doc.value) return
+  if (hotspotKind.value) {
+    frame.value.focus({ preventScroll: true })
+    frame.value.setPointerCapture(event.pointerId)
+    const { x, y } = point(event)
+    drawing.value = { id: event.pointerId, x, y, endX: x, endY: y }
+    return
+  }
   const target = event.target as HTMLElement
   const handle = target.dataset.handle as Handle | undefined
   if (!handle) selected.value = target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window'
@@ -248,6 +270,12 @@ function begin(event: PointerEvent) {
   if (!item.value) keepAnchor(drag.value.anchor)
 }
 function move(event: PointerEvent) {
+  if (drawing.value?.id === event.pointerId) {
+    const { x, y } = point(event)
+    drawing.value.endX = x
+    drawing.value.endY = y
+    return
+  }
   const d = drag.value
   if (!d || d.id !== event.pointerId) return
   const dx = (event.clientX - d.x) * d.factor, dy = (event.clientY - d.y) * d.factor
@@ -260,7 +288,21 @@ function move(event: PointerEvent) {
     message.value = ''
   } catch (error) { message.value = errorText(error) }
 }
-function finish(cancel = false) {
+function finish(cancel = false, event?: PointerEvent) {
+  if (event && event.pointerId !== (drawing.value ?? drag.value)?.id) return
+  if (drawing.value) {
+    if (event && !cancel) move(event)
+    const box = drawnBox.value!, kind = hotspotKind.value, id = drawing.value.id
+    drawing.value = undefined
+    if (frame.value?.hasPointerCapture(id)) frame.value.releasePointerCapture(id)
+    if (cancel || !kind) return
+    if (box.width < 1 || box.height < 1) { message.value = '请拖出有宽高的热区。'; return }
+    change(editSection(doc.value!, kind, {
+      X: box.x, Y: box.y, Width: box.width, Height: box.height, Hotspot: 1, Visible: 1, Opacity: 1, Rotation: 0,
+    }), kind)
+    if (!rejected.value) hotspotKind.value = ''
+    return
+  }
   const d = drag.value
   if (!d) return
   drag.value = undefined
@@ -287,7 +329,7 @@ function keydown(event: KeyboardEvent) {
     return
   }
   const p = item.value
-  if (!p || drag.value) return
+  if (!p || drag.value || drawing.value) return
   if (key === 'delete') { event.preventDefault(); hide(); return }
   const step = event.shiftKey ? 10 : 1
   const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0
@@ -311,6 +353,7 @@ async function save() {
 }
 function requestClose() {
   if (saving.value || reading.value) return
+  if (hotspotKind.value) { finish(true); hotspotKind.value = ''; return }
   if (drag.value) return finish(true)
   if (dirty.value) discard.value = !discard.value
   else emit('close')
@@ -340,7 +383,7 @@ defineExpose({ requestClose })
         <button data-layer="window" :aria-pressed="selected === 'window'" @click="selected = 'window'">画布<span>W × H</span></button>
         <button v-for="p in items" :key="p.key" :data-layer="p.key" :title="p.key"
           :aria-pressed="selected === p.key" @click="selected = p.key">
-          <b>{{ names[p.kind] }}{{ p.key.slice(p.kind.length) }}</b><span>{{ p.zIndex }}</span>
+          <b>{{ names[p.kind] }}{{ p.key.slice(p.kind.length) }}</b><span>{{ p.hotspot ? '热区' : p.zIndex }}</span>
         </button>
         <details v-if="quality.length" class="quality">
           <summary>素材检查 · {{ lowCount ? lowCount + ' 项偏小' : '尺寸足够' }}</summary>
@@ -361,30 +404,37 @@ defineExpose({ requestClose })
             <option v-for="scale in zoomSteps" :key="scale" :value="scale">{{ scale * 100 }}%</option>
           </select>
           <label><input v-model="snap" type="checkbox" />吸附 8 px</label>
+          <select v-model="hotspotKind" aria-label="框选透明热区" :disabled="!!drag || !!drawing">
+            <option value="">框选热区…</option>
+            <option v-for="kind in LAYOUT_PARTS.filter(canHotspot)" :key="kind" :value="kind">
+              {{ names[kind] }}{{ doc.sections.has(kind) ? ' · 重画' : '' }}
+            </option>
+          </select>
           <label v-if="base.css"><input v-model="visibleCss" type="checkbox" />CSS</label>
           <button :aria-pressed="state.playing" @click="state.playing = !state.playing">{{ state.playing ? '暂停模拟' : '模拟播放' }}</button>
         </div>
         <div ref="board" class="artboard" :class="{ free: viewScale }" @wheel.prevent.stop="zoomAt"
           @pointerdown.self="selected = 'window'">
-          <div ref="frame" class="design" tabindex="0" aria-label="布局画布"
+          <div ref="frame" class="design" :class="{ marking: hotspotKind }" tabindex="0" aria-label="布局画布"
             :style="viewScale ? { width: layout.width * viewScale + 'px', height: layout.height * viewScale + 'px' }
               : { aspectRatio: layout.width / layout.height, width: 'min(100cqw, ' + (100 * layout.width / layout.height) + 'cqh)' }"
             @pointerdown.capture.prevent="begin" @pointermove="move"
-            @pointerup="finish()" @pointercancel="finish(true)" @lostpointercapture="finish(true)"
+            @pointerup="finish(false, $event)" @pointercancel="finish(true, $event)" @lostpointercapture="finish(true, $event)"
             @click.capture.prevent.stop @dragstart.prevent>
             <div class="drawing" aria-hidden="true">
               <SkinView :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"
                 @artwork-sizes="sizes = $event" />
             </div>
             <div v-if="snap" class="grid" :style="{ backgroundSize: (800 / layout.width) + '% ' + (800 / layout.height) + '%' }"></div>
-            <div class="selection" :class="{ 'canvas-selection': !item }" :style="selection">
-              <i v-for="handle in handles" :key="handle" :data-handle="handle" :style="{ cursor: handle + '-resize' }"></i>
+            <div v-if="!hotspotKind || drawing" class="selection" :class="{ 'canvas-selection': !item && !drawing }" :style="selection">
+              <i v-for="handle in drawing ? [] : handles" :key="handle" :data-handle="handle" :style="{ cursor: handle + '-resize' }"></i>
             </div>
           </div>
         </div>
         <div class="readout">
           <span>画布 {{ layout.width }} × {{ layout.height }}</span>
-          <span v-if="item">X {{ item.x }}　Y {{ item.y }}　{{ item.width }} × {{ item.height }}</span>
+          <span v-if="hotspotKind">在画布拖出「{{ names[hotspotKind] }}」热区 · Esc 取消</span>
+          <span v-else-if="item">X {{ item.x }}　Y {{ item.y }}　{{ item.width }} × {{ item.height }}</span>
           <span v-else>拖动外框调整大小 · 滚轮缩放视图</span>
         </div>
       </main>
@@ -393,6 +443,11 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
+        <label v-if="item && canHotspot(item.kind)" class="hot-toggle">
+          <input type="checkbox" :checked="item.hotspot"
+            @change="change(editSection(doc, selected, { Hotspot: item.hotspot ? 0 : 1 }))" />透明热区
+        </label>
+        <p v-if="item?.hotspot">虚线仅供编辑，实际播放时保留操作和键盘焦点。{{ item.kind === 'volume' ? '横向拖动调节音量，静音需另画热区。' : '' }}</p>
         <SkinImagePicker :key="selected" :item="item" :assets="assets" :edits="edits" :layout="layout"
           @choose="chooseImage"
           @error="message = $event" @reading="reading = $event" />
@@ -471,6 +526,7 @@ aside { min-width: 0; padding: 14px; overflow: auto; overscroll-behavior: contai
 .quality summary { cursor: pointer; font-weight: 600; }
 .quality button { display: block; height: auto; overflow-wrap: anywhere; line-height: 1.5; padding: 6px; }
 .quality .low { color: var(--mp-danger); }
+.hot-toggle { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
 main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--mp-page); }
 .bar, .readout { flex-wrap: wrap; padding: 10px 12px; }
 .bar button { margin-left: auto; }
@@ -487,6 +543,11 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
 .drawing :deep(.layout-player) { width: 100%; height: 100%; transform: none !important; scale: none !important; rotate: none !important; translate: none !important; }
 .drawing :deep(.piece) { pointer-events: auto; cursor: move; }
 .drawing :deep(.piece:hover) { outline: 1px dashed var(--mp-accent); }
+.drawing :deep(.piece.hotspot), .marking .selection {
+  outline: 1px dashed var(--mp-accent); background: color-mix(in srgb, var(--mp-accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px var(--mp-panel);
+}
+.marking, .marking :deep(.piece) { cursor: crosshair; }
 .drawing :deep(.piece *) { pointer-events: none !important; }
 .grid { pointer-events: none; background-image: linear-gradient(#6482c638 1px, transparent 1px), linear-gradient(90deg,#6482c638 1px,transparent 1px); }
 .selection { position: absolute; outline: 2px solid #3173ef; pointer-events: none; }
