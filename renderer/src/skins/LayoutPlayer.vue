@@ -55,9 +55,15 @@ watch([canvas, () => layout], ([root], _, cleanup) => {
 }, { flush: 'post' })
 // 容器宽度是唯一缩放基准。命中区、圆角和文字都使用同一套设计坐标。
 const units = (value: number) => `${value / layout.width * 100}cqw`
+const mask = computed(() => layout.alphaClip ? art.value.background : undefined)
 const canvasStyle = computed(() => ({
-  backgroundColor: layout.split ? 'transparent' : layout.background ?? 'var(--mp-bg)',
-  borderRadius: units(layout.split ? 0 : layout.radius ?? 14),
+  '--mp-thumb-min': PROGRESS_THUMB.min + 'px',
+  '--mp-thumb-ratio': PROGRESS_THUMB.ratio,
+  backgroundSize: mask.value ? '100% 100%' : undefined,
+  backgroundImage: mask.value ? 'var(--mp-art-background)' : undefined,
+  boxShadow: mask.value ? 'none' : undefined,
+  backgroundColor: layout.split || mask.value ? 'transparent' : layout.background ?? 'var(--mp-bg)',
+  borderRadius: units(layout.split || mask.value ? 0 : layout.radius ?? 14),
 }))
 function placement(item: SkinPart): CSSProperties {
   const motion = item.motion
@@ -115,11 +121,12 @@ function caption(item: SkinPart) {
 
 <template>
   <div class="layout-player" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
-    <div ref="canvas" class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :style="canvasStyle">
+    <div ref="canvas" class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <div v-for="{ item, style, text } in placed" :key="item.key" class="piece" :data-part="item.key"
         :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
         v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
-        :data-desktop-surface="item.kind === 'surface' ? '' : undefined" :style="style">
+        :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
+        :data-desktop-mask="layout.alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
         <div class="visual">
           <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
             :player="player" :part="item.kind" />
@@ -209,7 +216,7 @@ function caption(item: SkinPart) {
 .mp-progress-fill, .mp-progress-buffered { position: absolute; height: 100%; background: var(--mp-accent); }
 .mp-progress-buffered { opacity: .28; }
 .mp-progress-thumb {
-  position: absolute; width: max(calc(v-bind('PROGRESS_THUMB.min') * 1px), calc(var(--mp-control-size) * v-bind('PROGRESS_THUMB.ratio')));
+  position: absolute; width: max(var(--mp-thumb-min), calc(var(--mp-control-size) * var(--mp-thumb-ratio)));
   aspect-ratio: 1; border-radius: 50%; background: var(--mp-accent); transform: translateX(-50%);
 }
 .mp-progress input { position: absolute; width: 100%; height: max(100%, 22px); padding: 0; border: 0; margin: 0; opacity: 0; cursor: pointer; }

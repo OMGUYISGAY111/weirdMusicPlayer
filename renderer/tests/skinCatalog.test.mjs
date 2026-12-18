@@ -449,3 +449,13 @@ test('运行时定义只能使用内置模板，保持原有插槽与桌面表�
     assert.ok(html.includes(text), text)
   }
 })
+
+test('Alpha 背景与独立表面取并集，缺图给出提示，旧布局仍沿用独立表面', () => {
+  const ini = '[Window]\nWidth=300\nHeight=100\nAlphaClip=true\n[Play]\n[Surface.panel]\nX=120'
+  const { layout } = layoutDocument(ini)
+  assert.equal(layout.alphaClip, true)
+  assert.equal(layout.split, false)
+  assert.match(readLayout(ini).issues[0], /background\.png/)
+  assert.throws(() => layoutDocument(ini.replace('true', 'yes')), /alphaclip/)
+  assert.throws(() => layoutDocument(ini.replace('true', 'false')), /独立表面/)
+})

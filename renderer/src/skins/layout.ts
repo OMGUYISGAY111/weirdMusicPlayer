@@ -63,6 +63,7 @@ export interface SkinPart extends Box {
 export interface SkinLayout extends Box {
   items: SkinPart[]
   split: boolean
+  alphaClip: boolean
 }
 export function hasSeparateMute(layout: SkinLayout) {
   return layout.items.some(item => item.kind === 'mute')
@@ -141,6 +142,7 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
   }
 
   const canvas = fields('window').box()
+  const alphaClip = fields('window').flag('alphaclip', false)
   const items: SkinPart[] = []
   for (const name of sections.keys()) {
     if (['skin', 'colors', 'window'].includes(name)) continue
@@ -187,7 +189,7 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
   const surfaces = items.filter(item => item.kind === 'surface')
   if (surfaces.length > 12) throw new Error(`${sections.get(surfaces[12].key)!.at()} 独立表面最多 12 块`)
-  if (surfaces.length) {
+  if (surfaces.length && !alphaClip) {
     for (const item of items) {
       if (!surfaces.some(s => item.x >= s.x && item.y >= s.y &&
         item.x + item.width <= s.x + s.width && item.y + item.height <= s.y + s.height)) {
@@ -195,5 +197,5 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
       }
     }
   }
-  return { ...canvas, items, split: surfaces.length > 0 }
+  return { ...canvas, items, alphaClip, split: !alphaClip && surfaces.length > 0 }
 }

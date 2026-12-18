@@ -108,6 +108,7 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
       const layout = parseLayout(sections)
       if (layout) {
         definition.layout = layout
+        if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
         for (const item of layout.items) {
           if (item.source && !assets[item.source]) {
             warn(`${sections.get(item.key)!.at('source')} 找不到可用的 ${item.source}.png`)

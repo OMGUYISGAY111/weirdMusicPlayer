@@ -1,5 +1,8 @@
 using System.Drawing.Drawing2D;
 using System.Text.Json;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 
 namespace MusicPlayer.Host;
 
@@ -7,7 +10,7 @@ namespace MusicPlayer.Host;
 internal sealed class DesktopWindow
 {
     private sealed record Saved(Rectangle Bounds, Size Minimum, FormBorderStyle Border, FormWindowState State, bool TopMost);
-    private sealed record Part(int X, int Y, int Width, int Height, int RadiusX, int RadiusY);
+    private sealed record Part(int X, int Y, int Width, int Height, int RadiusX, int RadiusY, string? Mask);
     private sealed record Layout(int Width, int Height, bool Pinned, Part[] Parts);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly Form _form;
@@ -18,9 +21,14 @@ internal sealed class DesktopWindow
     private int _transparentTop;
     internal bool Active => _saved != null;
 
-    internal DesktopWindow(Form form)
+    private readonly SkinLibrary _skins;
+    private sealed record Mask(Size Size, Rectangle[]? Runs);
+    private readonly ConditionalWeakTable<byte[], Mask> _masks = new();
+
+    internal DesktopWindow(Form form, SkinLibrary skins)
     {
         _form = form;
+        _skins = skins;
         _drag.Tick += (_, _) =>
         {
             if ((Control.MouseButtons & MouseButtons.Left) == 0 || !Active)
@@ -74,7 +82,7 @@ internal sealed class DesktopWindow
         shape.MakeEmpty();
         foreach (var part in layout.Parts)
         {
-            using var path = Outline(part);
+            using var path = MaskOutline(part) ?? Outline(part);
             shape.Union(path);
         }
         shape.Intersect(new Rectangle(0, 0, layout.Width, layout.Height));
@@ -98,6 +106,64 @@ internal sealed class DesktopWindow
         _form.Region = shape.Clone();
         if (_form.TopMost != layout.Pinned) _form.TopMost = layout.Pinned;
         return true;
+    }
+
+    // 缓存原图的水平不透明段。缩放时统一舍入相邻边，避免出现像素缝隙。
+    private GraphicsPath? MaskOutline(Part part)
+    {
+        if (part.Mask == null || _skins.FindImage(part.Mask) is not { } bytes) return null;
+        var mask = _masks.GetValue(bytes, static png =>
+        {
+            try
+            {
+                using var stream = new MemoryStream(png, false);
+                using var image = new Bitmap(stream);
+                return new Mask(image.Size, AlphaRuns(image));
+            }
+            catch (Exception e) when (e is ArgumentException or ExternalException or OutOfMemoryException)
+            {
+                return new Mask(Size.Empty, null);
+            }
+        });
+        if (mask.Runs == null) return null;
+        int X(int x) => part.X + (int)Math.Round((double)x * part.Width / mask.Size.Width);
+        int Y(int y) => part.Y + (int)Math.Round((double)y * part.Height / mask.Size.Height);
+        var path = new GraphicsPath(FillMode.Winding);
+        foreach (var run in mask.Runs)
+        {
+            var rect = Rectangle.FromLTRB(X(run.Left), Y(run.Top), X(run.Right), Y(run.Bottom));
+            if (rect.Width > 0 && rect.Height > 0) path.AddRectangle(rect);
+        }
+        if (path.PointCount > 0) return path;
+        path.Dispose();
+        return null;
+    }
+
+    private static Rectangle[]? AlphaRuns(Bitmap image)
+    {
+        var rect = new Rectangle(Point.Empty, image.Size);
+        var data = image.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var rows = new List<Rectangle>();
+            var row = new byte[rect.Width * 4];
+            for (int y = 0; y < rect.Height; y++)
+            {
+                Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, row.Length);
+                int x = 0;
+                while (x < rect.Width)
+                {
+                    while (x < rect.Width && row[x * 4 + 3] < 128) x++;
+                    int start = x;
+                    while (x < rect.Width && row[x * 4 + 3] >= 128) x++;
+                    if (x > start) rows.Add(new Rectangle(start, y, x - start, 1));
+                    // 高噪声遮罩避免生成超大 GDI 区域。
+                    if (rows.Count > 16384) return null;
+                }
+            }
+            return rows.Count == 0 ? null : rows.ToArray();
+        }
+        finally { image.UnlockBits(data); }
     }
 
     private static GraphicsPath Outline(Part part)

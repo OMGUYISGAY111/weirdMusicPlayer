@@ -460,6 +460,9 @@ defineExpose({ requestClose })
           <label v-for="key in (['width', 'height'] as const)" :key="key">{{ key === 'width' ? '宽度' : '高度' }}
             <input type="number" :name="key" :value="(item ?? layout)[key]" @change="update(key, $event)" />
           </label>
+          <label v-if="!item">按背景裁切<select :value="Number(layout.alphaClip)" @change="update('alphaClip', $event)">
+            <option value="0">关闭</option><option value="1">开启</option>
+          </select></label>
           <label>圆角<input type="number" name="radius" :value="(item ?? layout).radius" placeholder="默认" @change="update('radius', $event)" /></label>
           <label>背景<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
           <template v-if="item">

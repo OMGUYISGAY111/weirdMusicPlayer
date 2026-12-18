@@ -27,7 +27,7 @@ internal sealed class MainForm : Form
             Math.Min(1180, Math.Max(760, workArea.Width - 80)),
             Math.Min(780, Math.Max(520, workArea.Height - 80)));
         MinimumSize = new Size(720, 480);
-        Desktop = new DesktopWindow(this);
+        Desktop = new DesktopWindow(this, options.Skins);
 
         _browser = new ChromiumWebBrowser(target.Url, requestContext: null)
         {

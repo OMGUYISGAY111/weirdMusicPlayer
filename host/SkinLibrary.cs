@@ -257,9 +257,11 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         && BinaryPrimitives.ReadUInt32BigEndian(bytes[16..]) is > 0 and <= 4096
         && BinaryPrimitives.ReadUInt32BigEndian(bytes[20..]) is > 0 and <= 4096;
 
+    internal byte[]? FindImage(string url) => _images.GetValueOrDefault(url);
+
     public IResourceHandler Create(IBrowser browser, IFrame frame, string schemeName, IRequest request)
     {
-        if (!_images.TryGetValue(request.Url, out var bytes))
+        if (FindImage(request.Url) is not { } bytes)
             return ResourceHandler.ForErrorMessage("Not found", HttpStatusCode.NotFound);
         // CSS mask 按匿名跨源图片加载。只提供本次扫描已收录的 PNG。
         var handler = new ResourceHandler("image/png", new MemoryStream(bytes, writable: false), true);

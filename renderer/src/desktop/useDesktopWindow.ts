@@ -14,6 +14,7 @@ function surface(el: Element, scale: number) {
   const y = Math.round(rect.top * scale)
   return {
     x, y, width: Math.round(rect.right * scale) - x, height: Math.round(rect.bottom * scale) - y,
+    mask: el.getAttribute('data-desktop-mask') ?? undefined,
     radiusX: radius(rx, rect.width), radiusY: radius(ry, rect.height),
   }
 }
@@ -115,7 +116,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     }
 
     const changes = new MutationObserver(schedule)
-    changes.observe(root, { childList: true, subtree: true })
+    changes.observe(root, { childList: true, subtree: true, attributeFilter: ['data-desktop-mask', 'data-desktop-surface'] })
     changes.observe(document.body, { childList: true })
     const off = watch(() => [settings.activeSkin, settings.skinFactor, settings.pinned, settings.open], schedule, { flush: 'post' })
     window.addEventListener('resize', schedule)

@@ -292,7 +292,7 @@ B站优先 AAC-LC 192K，当前 CEF 不支持时按需转码；YouTube 优先 We
 - 按住工具条左侧的六点手柄或状态文字拖动。图钉切换置顶，最小化可收进任务栏。**退出桌面模式** 恢复进入前的布局、窗口大小、位置和最大化状态。**关闭播放器** 会退出应用。退出桌面模式会清除置顶选择。
 - 播放失败时，桌面工具条用红字显示错误，悬停可查看完整提示和重试信息。皮肤内不再另起一行，重试期间工具条和播放键保持原位。
 - 当前窗口切换为无边框，沿用同一个 Chromium 实例、播放控制器、队列和搜索状态。换肤时可见轮廓跟随皮肤尺寸。播放器固定在浏览器底部，上方预留面板空间。展开和收起面板只调整可见区域，浏览器尺寸保持不变。预留的透明部分可以越过屏幕顶边。仅当可见内容放不下时窗口临时下移，收起后回到原位置。
-- [useDesktopWindow.ts](../renderer/src/desktop/useDesktopWindow.ts) 把可见区域换算为物理像素，[DesktopWindow.cs](../host/DesktopWindow.cs) 将圆角矩形合并成 Windows 窗口区域。轮廓外可透视并点击下层窗口，边缘为硬裁切，不支持逐像素半透明阴影。
+- [useDesktopWindow.ts](../renderer/src/desktop/useDesktopWindow.ts) 把可见区域换算为物理像素，[DesktopWindow.cs](../host/DesktopWindow.cs) 将圆角矩形和可选的 [PNG 轮廓](skin-layout.md#png-异形裁切)合并成 Windows 窗口区域。轮廓外可透视并点击下层窗口，边缘为硬裁切，不支持逐像素半透明阴影。
 
 桌面模式的真实 CEF 回归命令见[开发与验证](development.md#桌面模式)。
 
