@@ -94,6 +94,7 @@
 | 51 | 透明热区 | `renderer/src/skins/layout.ts` 的 `canHotspot` 和 `parseLayout` 校验控件，`SkinLayoutEditor.vue` 框选并回写原区块，`LayoutPlayer.vue` 隐藏视觉层 | 复用原按钮和滑杆 | ✅ 已收编 |
 | 52 | 桌面测试临时目录 | `tools/playback-check/DesktopChecks.cs` 的 `Run` 创建和回收本次独立配置 | 1 处管理 | ✅ 已收编 |
 | 53 | PNG 异形裁切 | `host/DesktopWindow.cs` 的 `AlphaRuns` 读取 `SkinLibrary.FindImage` 快照，沿用桌面表面坐标 | 1 处实现 | ✅ 已收编 |
+| 54 | 音乐可视化 | `layout.ts` 的 `VISUALIZERS` 登记效果，`MusicVisualizer.vue` 读取 `useSkinCss` 分发的音乐变量 | 1 处实现 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -189,6 +190,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem tools/playback-check -File -Filter *.cs | Select-String -Pattern 'MusicPlayerDesktopCheck','profile\.Delete\('
 # 53 PNG 异形裁切
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'Rectangle\[\]\? AlphaRuns','byte\[\]\? FindImage'
+# 54 音乐可视化
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const VISUALIZERS','<MusicVisualizer','function useSkinCss'
 ```
 
 ### 重构的完成定义

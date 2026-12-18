@@ -18,6 +18,7 @@ const state = computed(() => {
 const scope = useSkinCss(
   () => props.cssEnabled ? props.draftCss ?? (props.skin.kind === 'external' ? props.skin.css : undefined) : undefined,
   () => state.value !== 'playing' || props.player.silent ? null : props.draftCss !== undefined ? 'preview' : props.player.music,
+  () => props.skin.kind === 'external' && !!props.skin.layout?.items.some(p => p.kind === 'visualizer'),
 )
 // 保持单根透传，桌面模式直接测量皮肤表面。
 const view = computed(() => {

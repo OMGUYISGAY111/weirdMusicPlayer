@@ -8,9 +8,10 @@ export const PROGRESS_THUMB = { min: 10, ratio: 1.6 } as const
 
 // 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
 const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'more'] as const satisfies readonly (FeatureId | 'more')[]
+export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
 export const LAYOUT_PARTS = [
   'play', 'previous', 'next', 'cover', 'title', 'artist', 'currenttime', 'duration', 'time',
-  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', ...features,
+  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', 'visualizer', ...features,
 ] as const
 type Part = typeof LAYOUT_PARTS[number]
 export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'surface'].includes(kind) }
@@ -43,6 +44,7 @@ interface Box {
   background?: string
 }
 export interface SkinPart extends Box {
+  effect?: keyof typeof VISUALIZERS
   key: string
   kind: Part
   x: number
@@ -168,7 +170,7 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
     const src = f.values.get('source')?.toLowerCase().replace(/\.png$/, '')
     const hotspot = f.flag('hotspot', false)
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
-    const source = canHotspot(kind) ? undefined : DECORATIONS.find(asset => asset === src)
+    const source = canHotspot(kind) || kind === 'visualizer' ? undefined : DECORATIONS.find(asset => asset === src)
     if (kind === 'image' && !source) f.invalid('source')
     const rotation = f.number('rotation', -360, 360, 0)
     if (kind === 'surface' && rotation) f.invalid('rotation')
@@ -179,7 +181,11 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
     const opacity = f.number('opacity', 0, 1, 1)
     const motion = f.motion(kind, box)
     if (!opacity && !motion?.playingOpacity) continue
+    const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined
+    const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
+    if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
     items.push({
+      effect,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
       text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),

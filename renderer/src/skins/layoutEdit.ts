@@ -144,7 +144,7 @@ function button(name: ButtonArt, label: string): [Slot, string][] {
   return [[keys.normal, label + ' · 常态'], [keys.hover, label + ' · 悬停'], [keys.pressed, label + ' · 按下']]
 }
 export function imageSlots(layout: SkinLayout, item?: SkinPart): [Slot, string][] {
-  if (item?.hotspot) return []
+  if (item?.hotspot || item?.kind === 'visualizer') return []
   const kind = item?.kind
   if (!kind) return layout.split ? [] : [['background', '画布背景']]
   if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]

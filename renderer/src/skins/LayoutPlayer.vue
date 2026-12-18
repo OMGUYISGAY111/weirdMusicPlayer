@@ -9,6 +9,7 @@ import { PROGRESS_THUMB, hasSeparateMute, isLayoutFeature, type SkinLayout, type
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
+import MusicVisualizer from './MusicVisualizer.vue'
 
 const { layout, player } = defineProps<{ layout: SkinLayout; player: SkinPlayer }>()
 const art = useArtwork()
@@ -130,6 +131,7 @@ function caption(item: SkinPart) {
         <div class="visual">
           <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
             :player="player" :part="item.kind" />
+          <MusicVisualizer v-else-if="item.effect" :effect="item.effect" />
           <img v-else-if="item.source && art[item.source]" class="decoration"
             :src="art[item.source]" alt="" draggable="false" />
           <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">

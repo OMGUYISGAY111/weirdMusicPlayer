@@ -135,17 +135,17 @@ function bindMusic(signal: NonNullable<Signal>, publish: (levels?: MusicLevels) 
 }
 
 let sequence = 0
-export function useSkinCss(source: () => string | undefined, signal: () => Signal) {
+export function useSkinCss(source: () => string | undefined, signal: () => Signal, visualizer: () => boolean) {
   const scope = shallowRef<string>()
   const publish = shallowRef<(levels?: MusicLevels) => void>()
   const id = 'mpCss' + ++sequence
-  watch(source, (css, _, cleanup) => {
+  watch([source, visualizer], ([css, show], _, cleanup) => {
     scope.value = undefined
     publish.value = undefined
-    if (!css || typeof document === 'undefined') return
+    if ((!css && !show) || typeof document === 'undefined') return
     const sheet = new CSSStyleSheet()
-    sheet.replaceSync(css.replaceAll(placeholder, id))
-    const used = musicChannels(css)
+    if (css) sheet.replaceSync(css.replaceAll(placeholder, id))
+    const used = show ? MUSIC_CHANNELS : musicChannels(css ?? '')
     if (used.length) {
       // 独立作用域规则直接更新变量，避免每帧重绘 Vue 组件树。
       const index = sheet.insertRule(root.replace(placeholder, id) + '{}', sheet.cssRules.length)

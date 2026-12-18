@@ -459,3 +459,10 @@ test('Alpha 背景与独立表面取并集，缺图给出提示，旧布局仍�
   assert.throws(() => layoutDocument(ini.replace('true', 'yes')), /alphaclip/)
   assert.throws(() => layoutDocument(ini.replace('true', 'false')), /独立表面/)
 })
+
+test('可视化默认律动条，可改为旋涡，错误效果有行号', () => {
+  const ini = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Visualizer]\nX=60'
+  assert.equal(layoutDocument(ini).layout.items[1].effect, 'bars')
+  assert.equal(layoutDocument(ini + '\nEffect=Vortex').layout.items[1].effect, 'vortex')
+  assert.throws(() => layoutDocument(ini + '\nEffect=bad'), /第 7 行 .*bars/)
+})
