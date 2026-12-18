@@ -74,6 +74,7 @@
 | 46 | 皮肤音乐响应 | `renderer/src/playback/music.ts` 的 `MUSIC_CHANNELS`、`musicSource` 和 `createMeter` 定义信号与分析，`skins/skinCss.ts` 从生效规则派生所需变量 | 1 处分析 | ✅ 已收编 |
 | 47 | 皮肤布局编辑 | `renderer/src/skins/layoutEdit.ts` 的 `dragBox`、`dragCanvas` 计算控件与画布边界，`editSection` 按 `readSections` 行号回写，`components/SkinLayoutEditor.vue` 维护编辑视图倍率和草稿历史 | 复用 `LAYOUT_PARTS`、`parseLayout` 和模拟播放 | ✅ 已收编 |
 | 48 | 图层换图 | `renderer/src/components/SkinImagePicker.vue` 从 `buttonKeys` 和图层类型派生图片用途，`skins/artwork.ts` 的 `decodeArtwork` 负责解码，`host/SkinLibrary.cs` 的 `ReadEdits` 校验图片变更 | 复用扫描名单和布局保存 | ✅ 已收编 |
+| 49 | 自由布局按钮点击补偿 | `renderer/src/skins/LayoutPlayer.vue` 的 `BUTTON_TARGET` 和 `fitButtonTargets` 按显示尺寸与相邻控件间距计算 | 1 处计算 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -159,6 +160,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 48 图层换图
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function chooseImage\(','function decodeArtwork\(','function buttonKeys\('
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'byte\[\]> ReadEdits\(','string SaveSkinLayoutWithImages\('
+# 49 自由布局按钮点击补偿
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const BUTTON_TARGET','function fitButtonTargets'
 ```
 
 ### 重构的完成定义

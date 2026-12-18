@@ -16,6 +16,7 @@ const { time, ratio, bufferedSegments, seek } = useProgress(player)
 const splitVolume = computed(() => hasSeparateMute(layout))
 const progress = computed(() => `${ratio.value * 100}%`)
 const canvas = ref<HTMLElement>()
+const BUTTON_TARGET = 36
 
 // 按实际 CSS 像素计算，滑杆的透明输入区也算障碍。每对控件在间距较大的轴上各取一半。
 function fitButtonTargets(root: HTMLElement) {
@@ -23,9 +24,9 @@ function fitButtonTargets(root: HTMLElement) {
     el, rect: el.getBoundingClientRect(),
   })).filter(t => t.rect.width && t.rect.height)
   for (const { el, rect: r } of targets) {
-    if (!(el instanceof HTMLButtonElement) || el.closest('.hotspot, .rotated')) continue
-    let left = Math.max(0, (36 - r.width) / 2), right = left
-    let top = Math.max(0, (36 - r.height) / 2), bottom = top
+    if (!(el instanceof HTMLButtonElement)) continue
+    let left = Math.max(0, (BUTTON_TARGET - r.width) / 2), right = left
+    let top = Math.max(0, (BUTTON_TARGET - r.height) / 2), bottom = top
     for (const { rect: other } of targets) {
       if (other === r) continue
       const dx = Math.max(other.left - r.right, r.left - other.right)
@@ -41,7 +42,9 @@ function fitButtonTargets(root: HTMLElement) {
       else top = Math.min(top, dy / 2)
     }
     const inset = [top, right, bottom, left]
-    el.style.setProperty('--mp-hit-inset', inset.some(Boolean) ? inset.map(n => -n + 'px').join(' ') : '')
+    const expand = inset.some(Boolean) && !el.closest('.hotspot, .rotated')
+    el.toggleAttribute('data-expanded-hit', expand)
+    el.style.setProperty('--mp-hit-inset', expand ? inset.map(n => -n + 'px').join(' ') : '')
   }
 }
 watch([canvas, () => layout], ([root], _, cleanup) => {
@@ -177,8 +180,8 @@ function caption(item: SkinPart) {
 .piece :deep(button) { width: 100%; height: 100%; }
 .piece :deep(button), .piece :deep(input) { pointer-events: auto; }
 .piece :deep(button) { border-radius: var(--mp-control-radius, 50%); }
-.piece :deep(button[style*="--mp-hit-inset"]) { position: relative; transform: none !important; }
-.piece :deep(button[style*="--mp-hit-inset"]::after) {
+.piece :deep(button[data-expanded-hit]) { position: relative; transform: none !important; }
+.piece :deep(button[data-expanded-hit]::after) {
   content: ''; position: absolute; inset: var(--mp-hit-inset);
 }
 .hotspot > .visual { opacity: 0 !important; }

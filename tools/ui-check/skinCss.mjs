@@ -262,5 +262,11 @@ async function checkSkinControls(page, check) {
   await mouse('mouseReleased', cx + 60, cy)
   check('作者的状态图优先，不附加滤镜', customHover === 'mp-art-hover,none' && customPressed === 'mp-art-pressed,none',
     { customHover, customPressed })
-  await page.clickAt(cx, cy)
+  await page.clickAt(cx - 14, cy)
+  const hits = await run(`
+    const button = find('${mute}')
+    const hit = dx => document.elementFromPoint(${cx} + dx, ${cy})?.closest('button')
+    return [button.title, hit(11) === button, hit(13) === find('.queue-dock [data-part="settings"] button')]
+  `)
+  check('点击小按钮外缘生效，间隙按中线分给相邻按钮', hits.join() === '静音,true,true', hits)
 }
