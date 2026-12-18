@@ -12,6 +12,8 @@ import type { Skin, ExternalSkin } from '@/skins/types'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
 import { useSkinPreview } from '@/skins/useSkinPreview'
+import { EVENTS, actionOptions, canBind, fixedClick, groupsFor } from '@/skins/interactions'
+import { HOLD_MS } from '@/skins/gestures'
 
 const { skin } = defineProps<{ skin: Skin }>()
 const emit = defineEmits<{ close: [] }>()
@@ -62,6 +64,8 @@ const assets = computed(() => ({ ...base.assets, ...edits.value }))
 const preview = computed<ExternalSkin>(() => ({ ...base, assets: assets.value, layout: layout.value }))
 const items = computed(() => [...(layout.value?.items ?? [])].reverse().sort((a, b) => b.zIndex - a.zIndex))
 const item = computed(() => layout.value?.items.find(p => p.key === selected.value))
+const actions = computed(() => actionOptions(items.value))
+const groups = computed(() => groupsFor(items.value))
 const images = computed(() => DECORATIONS.filter(key => assets.value[key]))
 const sizes = shallowRef<ArtworkSizes>({})
 const dpr = ref(window.devicePixelRatio)
@@ -164,7 +168,7 @@ function update(key: string, event: Event) {
     change(placePart(current, part, { ...part, [key]: Number(value) }))
   } else change(editSection(current, selected.value, { [key]: value }))
   if (doc.value === current) {
-    const source = part ?? current.layout
+    const source = Object.hasOwn(EVENTS, key) ? part?.bindings ?? {} : part ?? current.layout
     input.value = String(Reflect.get(source, key) ?? '')
   }
 }
@@ -444,6 +448,18 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
+        <details v-if="item && canBind(item.kind)" class="interaction">
+          <summary>交互 <span>{{ item.bindings ? '已配置 ' + Object.keys(item.bindings).length + ' 项' : '默认操作' }}</span></summary>
+          <label v-for="(label, event) in EVENTS" :key="event" :title="actions.find(a => a.key === item?.bindings?.[event])?.label">
+            {{ label }}
+            <select :name="event" :value="item.bindings?.[event] ?? ''" :disabled="fixedClick(item.kind, event)"
+              @change="update(event, $event)">
+              <option value="">{{ fixedClick(item.kind, event) ? '播放 / 暂停' : '默认操作' }}</option>
+              <option v-for="action in actions" :key="action.key" :value="action.key">{{ action.label }}</option>
+            </select>
+          </label>
+          <p>长按 {{ HOLD_MS }} 毫秒触发一次。保存并应用后，在播放器上试用。</p>
+        </details>
         <label v-if="item && canHotspot(item.kind)" class="hot-toggle">
           <input type="checkbox" :checked="item.hotspot"
             @change="change(editSection(doc, selected, { Hotspot: item.hotspot ? 0 : 1 }))" />透明热区
@@ -475,7 +491,7 @@ defineExpose({ requestClose })
             </select></label>
             <label v-if="item.kind !== 'play' && item.kind !== 'toggle'">分组<select :value="item.group ?? ''" @change="update('group', $event)">
               <option value="">常显</option>
-              <option v-for="p in layout.items.filter(p => p.kind === 'toggle' && !p.group)" :key="p.key" :value="p.target">{{ p.key }}</option>
+              <option v-for="group in groups" :key="group" :value="group">{{ group }}</option>
             </select></label>
             <label>层级<input type="number" name="zindex" :value="item.zIndex" @change="update('zIndex', $event)" /></label>
             <label>不透明度<input type="number" name="opacity" step=".05" :value="item.opacity" @change="update('opacity', $event)" /></label>
@@ -575,6 +591,12 @@ i[data-handle*=s] { top: 100%; }
 i[data-handle*=e] { left: 100%; }
 i[data-handle*=w] { left: 0; }
 .inspect { border-left: 1px solid var(--mp-border); }
+.interaction { margin-bottom: 14px; padding-block: 9px; border-block: 1px solid var(--mp-border); }
+.interaction summary { font-weight: 600; cursor: pointer; }
+.interaction summary span { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--mp-dim); }
+.interaction label { display: grid; gap: 4px; margin-top: 8px; font-size: 12px; }
+.interaction select { width: 100%; text-overflow: ellipsis; }
+.interaction p { margin: 8px 0 0; font-size: 12px; color: var(--mp-dim); }
 .hide { height: 26px; padding: 1px 8px; }
 code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }

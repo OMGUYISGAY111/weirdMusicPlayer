@@ -43,14 +43,21 @@ export function canBind(kind: SkinPart['kind']) {
     'visualizer', 'play', 'next', 'previous', 'stop', 'mute', 'mode'].includes(kind)
 }
 
+export function groupsFor(items: SkinPart[]) {
+  return [...new Set(items.flatMap(p => [p.target, p.group]).filter((key): key is string => !!key))]
+}
+
 export function actionOptions(items: SkinPart[]) {
   const options = (Object.keys(actions) as (keyof typeof actions)[]).map(key =>
     ({ key: key as Action, label: actions[key][0] }))
-  const groups = new Set(items.map(p => p.target || p.group))
-  for (const group of groups) {
-    if (group) options.push({ key: `${groupPrefix}${group}`, label: '开合分组 · ' + group })
+  for (const group of groupsFor(items)) {
+    options.push({ key: `${groupPrefix}${group}`, label: '开合分组 · ' + group })
   }
   return options
+}
+
+export function fixedClick(kind: SkinPart['kind'], event: Gesture) {
+  return kind === 'play' && event === 'OnClick'
 }
 
 export function opensGroup(part: SkinPart, group: string) {
@@ -67,7 +74,7 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       const value = section.get(key)
       if (!value) continue
       const action = allowed.get(value.toLowerCase())
-      if (!canBind(item.kind) || !action || (item.kind === 'play' && event === 'OnClick' && action !== 'PlayPause')) {
+      if (!canBind(item.kind) || !action || (fixedClick(item.kind, event) && action !== 'PlayPause')) {
         const message = `${section.at(key)} 不支持 ${event}=${value}`
         if (!warn) throw new Error(message)
         warn(message + '，已忽略')

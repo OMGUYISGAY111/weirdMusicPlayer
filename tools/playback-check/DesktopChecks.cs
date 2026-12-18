@@ -930,6 +930,39 @@ internal static class DesktopChecks
         await MouseClick(".piece[data-part=next]", hold: 700);
         await Wait("part('title').textContent === beforeHold && Math.abs(+part('progress').querySelector('input').value - 5) < .1 && !!document.querySelector('.layout-player[data-state=paused]')");
         Check(true, "轻触单击展开、双击仅切换静音、滚轮双向调音量、长按快进且松开不切歌");
+        await Menu("settings");
+        await Click(".edit-layout");
+        await Click(".layers [data-layer=play]");
+        await Click(".interaction summary");
+        await Wait("document.querySelector('.interaction [name=OnClick]').disabled");
+        await Click(".layers [data-layer=cover]");
+        await Js("""
+            window.bindingField = key => document.querySelector('.interaction [name=' + key + ']')
+            window.bindGesture = (key, value) => {
+              const field = bindingField(key)
+              field.value = value
+              field.dispatchEvent(new Event('change', {bubbles:true}))
+            }
+            """);
+        await Wait("bindingField('OnClick').value === 'ToggleGroup:info' && bindingField('OnDoubleClick').value === 'ToggleMute' && !document.querySelector('.design [data-interactive]')");
+        await Js("bindGesture('OnClick', '')");
+        await Wait("bindingField('OnClick').value === 'ToggleGroup:info' && document.querySelector('.save-layout').disabled");
+        await Js("bindGesture('OnDoubleClick', 'SeekBackward')");
+        await Click(".layout-editor .undo");
+        await Wait("bindingField('OnDoubleClick').value === 'ToggleMute'");
+        await Click(".layout-editor .redo");
+        await Wait("bindingField('OnDoubleClick').value === 'SeekBackward'");
+        await Capture("layout-interactions");
+        await Click(".save-layout");
+        await Wait("!document.querySelector('.layout-editor')");
+        await Click(".edit-layout");
+        await Click(".layers [data-layer=cover]");
+        await Wait("bindingField('OnDoubleClick').value === 'SeekBackward' && bindingField('OnWheelUp').value === 'VolumeUp'");
+        await Click(".layout-editor .back");
+        await Click(".settings-close");
+        await MouseClick(cover, clicks: 2);
+        await Wait("+part('progress').querySelector('input').value < .1 && !!part('cover').closest('[data-muted=false]')");
+        Check(true, "布局交互可撤销重做、保存重开并实际响应，保留播放键与唯一分组入口");
         await LoadDemo("夜航唱片");
         await Wait("Math.abs(angle('arm') + 4) < .1 && getComputedStyle(part('shape.light')).opacity === '0'");
         await Capture("vinyl-rest");
