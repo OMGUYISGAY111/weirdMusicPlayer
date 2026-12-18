@@ -46,6 +46,9 @@ button:enabled:active:not(:has(> .mp-art-pressed)) > :is(.mp-art-normal, .mp-art
   }
 }
 button:disabled > .mp-art-normal { filter: grayscale(1); }
+button:enabled[aria-expanded=true]:not(:hover, :active) > .mp-art-normal {
+  filter: drop-shadow(0 0 3px var(--mp-accent));
+}
 .mp-play:is(:has(> .mp-art-normal), :enabled:hover:has(> .mp-art-hover), :enabled:active:has(> .mp-art-pressed)) {
   background: transparent;
   box-shadow: none;

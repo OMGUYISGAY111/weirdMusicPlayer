@@ -208,4 +208,59 @@ export async function checkSkinCss(page, check) {
   check('保护未保存草稿，按实际目录保存并保留原始注释', editor.guarded && editor.stored, editor)
   check('布局添加文本、编辑层级、拒绝越界并隐藏恢复图层', editor.validated && editor.removed && editor.restored, editor)
   check('布局草稿独立，保存时只写原文件夹的 INI', editor.protectedLayout && editor.applied, editor)
+
+  await checkSkinControls(page, check)
+}
+
+async function checkSkinControls(page, check) {
+  const run = code => page.evaluate(`(async () => {
+    const { useSettingsStore } = await import('/src/stores/settings.ts')
+    const settings = useSettingsStore()
+    const find = selector => document.querySelector(selector)
+    const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    ${code}
+  })()`)
+  const ini = '[Window]\nWidth=360\nHeight=100\n[Play]\n[Mute]\nX=100\nY=40\nWidth=16\nHeight=16\n[Settings]\nX=124\nY=40\nWidth=16\nHeight=16'
+  await run(`
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    const { parseSkinFolders } = await import('/src/skins/external.ts')
+    const folder = { name: 'targets', ini: ${JSON.stringify(ini)}, assets: {} }
+    window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
+    window.hostApi.saveSkinLayout = async (_name, _create, _before, text) => { folder.ini = text; return '' }
+    const { definitions } = parseSkinFolders({ folders: [folder], warnings: [] })
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 16
+    canvas.getContext('2d').fillRect(0, 0, 16, 16)
+    definitions[0].assets.volume = canvas.toDataURL()
+    definitions[0].assets.settings = definitions[0].assets['settings-hover'] =
+      definitions[0].assets['settings-pressed'] = canvas.toDataURL()
+    await useSkinCatalog().refresh(async () => definitions)
+    settings.selectSkin(definitions[0].id)
+    await tick()
+    await tick()
+  `)
+  const mute = '.queue-dock [data-part="mute"] button'
+  const { cx, cy } = await page.box(mute)
+  const mouse = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left',
+    buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+  const filter = () => run(`return getComputedStyle(find('${mute} img')).filter`)
+  await mouse('mouseMoved', cx, cy)
+  const hover = await filter()
+  await mouse('mousePressed', cx, cy)
+  const pressed = await filter()
+  await mouse('mouseReleased', cx, cy)
+  check('普通图自动补悬停与按下效果', hover.includes('brightness(1.16)') && pressed.includes('brightness(0.82)'), { hover, pressed })
+  const custom = () => run(`
+    const img = [...find('.queue-dock [data-part="settings"]').querySelectorAll('img')].find(el => el.offsetWidth)
+    return [img.className, getComputedStyle(img).filter].join()
+  `)
+  await mouse('mouseMoved', cx + 24, cy)
+  const customHover = await custom()
+  await mouse('mousePressed', cx + 24, cy)
+  const customPressed = await custom()
+  await mouse('mouseMoved', cx + 60, cy)
+  await mouse('mouseReleased', cx + 60, cy)
+  check('作者的状态图优先，不附加滤镜', customHover === 'mp-art-hover,none' && customPressed === 'mp-art-pressed,none',
+    { customHover, customPressed })
+  await page.clickAt(cx, cy)
 }

@@ -139,7 +139,9 @@ Y = 24
 | 播放 | `play.png` | `play-hover.png` | `play-pressed.png` |
 | 暂停 | `pause.png` | `pause-hover.png` | `pause-pressed.png` |
 
-同样的命名适用于 `previous`、`next`、`volume`、`mute`、`mode`、`search`、`queue`、`library`、`settings`、`more`。只对皮肤上对应的按钮生效。沿用模板时也能使用，例如随身听的切歌按钮。按下图优先，缺图时依次使用当前悬停图、普通图、默认图标。损坏的图会被跳过。禁用按钮保持普通外观。
+同样的命名适用于 `previous`、`next`、`volume`、`mute`、`mode`、`search`、`queue`、`library`、`settings`、`more`。模板和自由布局共用这套规则。只给普通图也能获得悬停提亮、按下变暗、禁用去色和面板展开时的高亮。按下时还会略微缩小图片，系统开启减少动态效果时省略缩放。所有效果实时绘制，不写入额外 PNG。
+
+作者提供的对应状态图优先。缺少按下图时，对当前悬停图或普通图补按下效果。损坏的图会被跳过，缺少普通图时保留默认图标。播放与暂停、有声与静音仍分别选图。
 
 要让装饰图跟随播放旋转，在它自己的段落里添加 `SpinRPM`。下面的唱片每 7.5 秒转一圈。
 
