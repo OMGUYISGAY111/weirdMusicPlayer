@@ -122,11 +122,11 @@ internal static class DesktopChecks
                   const el = document.querySelector('{{selector}}')
                   const r = el.getBoundingClientRect()
                   const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2)
-                  if (!el.contains(document.elementFromPoint(x, y))) return ''
+                  if (!el.contains(document.elementFromPoint(x, y))) throw new Error([el.outerHTML, x,y,document.elementFromPoint(x,y)?.outerHTML.slice(0,350),getComputedStyle(el).pointerEvents].join(' '))
                   return [x,y].join(',')
                 })()
                 """);
-            if (hit.Result is not string point || point.Length == 0) throw new Exception($"无法命中 {selector}");
+            if (hit.Result is not string point || point.Length == 0) throw new Exception($"无法命中 {selector} {hit.Message}");
             var coords = point.Split(',').Select(int.Parse).ToArray();
             var input = browser.GetBrowser().GetHost();
             input.SendMouseMoveEvent(coords[0], coords[1], false, CefEventFlags.None);
@@ -686,12 +686,13 @@ internal static class DesktopChecks
               el.dispatchEvent(new Event('input', {bubbles:true}))
             }
             """);
-        async Task LoadDemo(string name, bool hasDecoration = true)
+        async Task LoadDemo(string name, bool hasDecoration = true, string? source = null)
         {
             var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), name)).FullName;
-            foreach (var file in Directory.GetFiles(Path.Combine("examples", "skins", name)))
+            foreach (var file in Directory.GetFiles(source ?? Path.Combine("examples", "skins", name)))
                 File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
-            await Menu("settings");
+            if (await Js("!!document.querySelector('.settings-btn')")) await Click(".settings-btn");
+            else await Menu("settings");
             await Click(".refresh-skins");
             await Wait($"[...document.querySelectorAll('{skinPicker} button')].some(b => b.textContent === '{name}')");
             await Js($"[...document.querySelectorAll('{skinPicker} button')].find(b => b.textContent === '{name}').click()");
@@ -703,7 +704,7 @@ internal static class DesktopChecks
         {
             var rect = (await browser.EvaluateScriptAsync("""
                 (() => {
-                  const el = document.querySelector('.css-editor, .layout-editor') ?? document.querySelector('.queue-dock .player-frame').firstElementChild
+                  const el = document.querySelector('.css-editor, .layout-editor, .queue-dock [data-desktop-mask].layout-canvas') ?? document.querySelector('.queue-dock .player-frame').firstElementChild
                   const r = el.getBoundingClientRect()
                   return [r.left,r.top,r.width,r.height,devicePixelRatio].join(',')
                 })()
@@ -712,6 +713,95 @@ internal static class DesktopChecks
                 { X = rect[0], Y = rect[1], Width = rect[2], Height = rect[3], Scale = 1 / rect[4] });
             Directory.CreateDirectory("artifacts/ui-check");
             File.WriteAllBytes($"artifacts/ui-check/{name}.png", result.Data);
+        }
+        // 可选原包验证，不把第三方素材放进仓库。
+        if (Environment.GetEnvironmentVariable("WMP_SKINS") is { Length: > 0 } imported)
+        {
+            foreach (var (folderName, label, effect) in new[] {
+                ("WMP Da Vinci", "Da Vinci · 达芬奇", "bars"),
+                ("WMP Headspace", "Headspace · 绿色人头", "vortex") })
+            {
+                await LoadDemo(label, false, Path.Combine(imported, folderName));
+                await Wait($"!!document.querySelector('[data-desktop-mask] .{effect}')");
+                await MouseClick(".mp-play");
+                await Wait("parseFloat(getComputedStyle(part('visualizer')).getPropertyValue('--mp-energy')) > .1");
+                await Capture(effect);
+                await Menu("desktop");
+                await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+                await Visible(".mp-play");
+                await Visible(".more-btn");
+                await Task.Delay(300);
+                async Task<bool> InRegion(double x, double y)
+                {
+                    var r = await browser.EvaluateScriptAsync($$"""
+                        (() => {
+                          const b = document.querySelector('.layout-canvas').getBoundingClientRect()
+                          return [b.left + b.width * {{x.ToString(System.Globalization.CultureInfo.InvariantCulture)}},
+                                  b.top + b.height * {{y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]
+                            .map(v => Math.round(v * devicePixelRatio)).join(',')
+                        })()
+                        """);
+                    var point = r.Result.ToString()!.Split(',').Select(int.Parse).ToArray();
+                    return form.Region!.IsVisible(point[0], point[1]);
+                }
+                Check(!await InRegion(.08, .12) && await InRegion(.55, .55), label + " 透明角穿透，屏幕在原生区域内");
+                var beforeScale = form.Width;
+                browser.SetZoomLevel(.5);
+                await Wait("true", () => form.Width > beforeScale);
+                await Visible(".mp-play");
+                Check(!await InRegion(.08, .12) && await InRegion(.55, .55), label + " 缩放后保留异形区域");
+                browser.SetZoomLevel(0);
+                await Wait("true", () => form.Width == beforeScale);
+                if (effect == "vortex")
+                {
+                    const string left = "[data-part=\"toggle.handleaudio\"] button";
+                    const string right = "[data-part=\"toggle.handletrack\"] button";
+                    const string fx = "[data-part=\"toggle.fx\"] button";
+                    async Task CaptureState(string state, bool audio, bool track)
+                    {
+                        await Task.Delay(260);
+                        Check(await InRegion(.1, .4) == audio && await InRegion(.9, .4) == track,
+                            "Headspace 原生区域 " + state);
+                        await Visible(left);
+                        await Visible(right);
+                        if (audio) await Visible(".mp-volume-range");
+                        if (track) await Visible(".embedded-queue select");
+                        await Capture(state);
+                        await MouseClick(fx);
+                        await Wait("!!part('effects')");
+                        await Capture(state + "-fx");
+                        await MouseClick(".effect-selector button:last-child");
+                        await Wait("!!document.querySelector('.layout-player .bars')");
+                        await MouseClick(".effect-selector button:first-child");
+                        await Wait("!!document.querySelector('.layout-player .vortex')");
+                        await MouseClick("[data-part=\"toggle.dismiss\"] button");
+                        await Wait("!part('effects')");
+                    }
+                    await CaptureState("headspace", false, false);
+                    await MouseClick(left);
+                    await CaptureState("left", true, false);
+                    await MouseClick(right);
+                    await CaptureState("drawers", true, true);
+                    await MouseClick(".mp-volume-range");
+                    await Wait("Math.abs(document.querySelector('.mp-volume-range').value - .5) < .08");
+                    await MouseClick(".embedded-tracks button:not(.current)");
+                    await Wait("document.querySelector('.embedded-tracks .current')?.textContent.includes('林间晨光')");
+                    Check(true, "内嵌队列切换歌曲，原生音量滑杆响应鼠标");
+                    await MouseClick("[data-part=\"toggle.closeaudio\"] button");
+                    await CaptureState("right", false, true);
+                    await MouseClick("[data-part=\"toggle.track\"] button");
+                    await Wait("!part('queue')");
+                    await MouseClick("[data-part=stop] button");
+                    await Wait("!!document.querySelector('.layout-player[data-state=paused]') && +part('progress').querySelector('input').value < .1");
+                    await MouseClick(".mp-play");
+                    await Wait("!!document.querySelector('.layout-player[data-state=playing]')");
+                }
+                await MouseClick(".mp-play");
+                await Wait("!!document.querySelector('.layout-player[data-state=paused]')");
+                await Click(".desktop-bar [aria-label=退出桌面模式]");
+                await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
+            }
+            return;
         }
         await LoadDemo("潮汐", hasDecoration: false);
         const string tideVisible = """

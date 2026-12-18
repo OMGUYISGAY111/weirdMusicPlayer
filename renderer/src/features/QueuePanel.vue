@@ -3,7 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import { usePlaylistStore } from '@/stores/playlist'
 import { statusView } from '@/playlist/presentation'
 
+import type { SkinPlayer } from '@/skins/usePlayer'
+import { formatTimecode } from '@/lib/format'
+
+const props = defineProps<{ embedded?: SkinPlayer; preview?: boolean }>()
+const list = ref('')
 const playlist = usePlaylistStore()
+const selected = computed(() => playlist.playlists.find(p => p.id === list.value))
 const rootEl = ref<HTMLElement | null>(null)
 const items = computed(() => playlist.state.items)
 const currentId = computed(() => playlist.state.currentId)
@@ -16,6 +22,12 @@ onMounted(() => {
 
 /** 点当前曲目 = 暂停 / 继续，点别的曲目 = 在队列里切过去（队列顺序不变） */
 function onPick(id: string): void {
+  if (props.preview) return
+  if (selected.value) {
+    void playlist.playFrom(selected.value.id, id)
+    list.value = ''
+    return
+  }
   if (id === currentId.value) {
     void playlist.playback.toggle()
     return
@@ -36,7 +48,20 @@ function currentLabel(id: string): string {
 </script>
 
 <template>
-  <div ref="rootEl" class="queue-panel">
+  <div v-if="embedded" ref="rootEl" class="embedded-queue">
+    <select v-model="list" aria-label="播放列表">
+      <option value="">Now Playing</option>
+      <option v-for="p in playlist.playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
+    </select>
+    <div class="embedded-tracks">
+      <button v-for="track in selected?.items ?? items" :key="track.id" type="button" class="queue-row"
+        :class="{ current: !selected && track.id === currentId }" :title="track.title" @click="onPick(track.id)">
+        <span>{{ track.title }}</span>
+        <time v-if="track.id === currentId && embedded.hasDuration">{{ formatTimecode(embedded.duration) }}</time>
+      </button>
+    </div>
+  </div>
+  <div v-else ref="rootEl" class="queue-panel">
     <header class="queue-head">
       <span class="queue-name">{{ playlist.queueName }}</span>
       <span class="queue-count">{{ items.length }} 首</span>
@@ -91,6 +116,16 @@ function currentLabel(id: string): string {
 </template>
 
 <style scoped>
+.embedded-queue { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: auto; }
+.embedded-queue select { width: 100%; font: inherit; color: #111; background: white; padding: 0; border: 1px solid #777; }
+.embedded-tracks { min-height: 0; overflow: auto; scrollbar-width: thin; }
+.embedded-tracks .queue-row {
+  display: flex; justify-content: space-between; gap: 3px; border-radius: 0; cursor: pointer;
+  color: inherit; background: transparent; border: none; font: inherit; padding: 0 2px; text-align: left;
+  width: 100%; height: auto; min-height: 0;
+}
+.embedded-tracks .queue-row:is(.current, :hover) { background: #081409; color: #9df792; }
+.embedded-tracks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-panel { min-height: 0; display: flex; flex-direction: column; gap: 2px; }
 .queue-head {
   display: flex;

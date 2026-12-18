@@ -5,20 +5,33 @@ import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
 import { formatTimecode } from '@/lib/format'
 import { useArtwork } from './artwork'
-import { PROGRESS_THUMB, hasSeparateMute, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { host } from '@/bridge/host'
+import { VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
 import MusicVisualizer from './MusicVisualizer.vue'
 
-const { layout, player, editing } = defineProps<{ layout: SkinLayout; player: SkinPlayer; editing?: boolean }>()
+const { layout, player, editing, preview } = defineProps<{
+  layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
+}>()
+const effects = Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]
+const selectedEffect = ref<SkinPart['effect']>()
+const effect = computed(() => selectedEffect.value ?? layout.items.find(p => p.effect)?.effect ?? effects[0])
+function cycle(step: number) {
+  selectedEffect.value = effects[(effects.indexOf(effect.value) + step + effects.length) % effects.length]
+}
+function stop() {
+  player.pause()
+  player.seekTo(0)
+}
 const expanded = ref(new Set<string>())
 function toggle(key: string) {
   const groups = expanded.value
   if (groups.has(key)) groups.delete(key)
   else groups.add(key)
 }
-watch(() => layout, () => expanded.value.clear())
+watch(() => layout, () => { expanded.value.clear(); selectedEffect.value = undefined })
 const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
 const splitVolume = computed(() => hasSeparateMute(layout))
@@ -28,11 +41,11 @@ const BUTTON_TARGET = 36
 
 // 按实际 CSS 像素计算，滑杆的透明输入区也算障碍。每对控件在间距较大的轴上各取一半。
 function fitButtonTargets(root: HTMLElement) {
-  const targets = Array.from(root.querySelectorAll<HTMLElement>('button, input'), el => ({
+  const targets = Array.from(root.querySelectorAll<HTMLElement>('button:not(.embedded-queue button), input, select'), el => ({
     el, rect: el.getBoundingClientRect(),
   })).filter(t => t.rect.width && t.rect.height)
   for (const { el, rect: r } of targets) {
-    if (!(el instanceof HTMLButtonElement)) continue
+    if (!(el instanceof HTMLButtonElement) || el.closest('.embedded-queue, .effect-selector')) continue
     let left = Math.max(0, (BUTTON_TARGET - r.width) / 2), right = left
     let top = Math.max(0, (BUTTON_TARGET - r.height) / 2), bottom = top
     for (const { rect: other } of targets) {
@@ -154,11 +167,24 @@ function caption(item: SkinPart) {
           <div class="visual">
             <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
               :player="player" :part="item.kind" />
-            <MusicVisualizer v-else-if="item.effect" :effect="item.effect" />
+            <MusicVisualizer v-else-if="item.effect" :effect="effect" />
+            <div v-else-if="item.kind === 'effects'" class="effect-selector">
+              <button aria-label="上一个效果" type="button" @click="cycle(-1)">‹</button>
+              <span>{{ VISUALIZERS[effect] }}</span>
+              <button aria-label="下一个效果" type="button" @click="cycle(1)">›</button>
+            </div>
+            <button v-else-if="item.kind === 'stop'" class="group-switch" type="button" title="停止" aria-label="停止" @click="stop">■</button>
+            <button v-else-if="item.kind === 'minimize'" class="group-switch" type="button" title="最小化" aria-label="最小化"
+              :disabled="preview" @click="host.minimize()">−</button>
+            <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
+              :disabled="preview" @click="host.closeWindow()">×</button>
+            <FeatureSlot v-else-if="item.inline" v-slot="{ feature }" name="queue">
+              <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" />
+            </FeatureSlot>
             <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
               :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" @click="toggle(item.target!)">
               <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" />
-              <template v-else>{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
+              <template v-else-if="!item.hotspot">{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
             </button>
             <img v-else-if="item.source && art[item.source]" class="decoration"
               :src="art[item.source]" alt="" draggable="false" />
@@ -201,6 +227,9 @@ function caption(item: SkinPart) {
 }
 .layout-canvas { position: absolute; inset: 0; overflow: hidden; color: var(--mp-text); }
 [data-desktop-surface] { box-shadow: var(--mp-shadow); }
+[data-desktop-mask] { box-shadow: none; }
+.effect-selector { width: 100%; height: 100%; display: grid; grid-template-columns: 15% 1fr 15%; align-items: center; text-align: center; }
+.effect-selector button { background: transparent; color: inherit; border: none; padding: 0; cursor: pointer; }
 .group-switch { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .group-switch .decoration { inset: 0; }
 .drawer-leave-active { pointer-events: none; }
@@ -227,12 +256,14 @@ function caption(item: SkinPart) {
 .visual > :is(.decoration, .mp-cover, .mp-controls, .mp-volume, .mp-progress),
 .piece :deep(button) { width: 100%; height: 100%; }
 .piece :deep(button), .piece :deep(input) { pointer-events: auto; }
+.piece:has(.embedded-queue) :deep(button) { height: auto; border-radius: 0; }
 .piece :deep(button) { border-radius: var(--mp-control-radius, 50%); }
 .piece :deep(button[data-expanded-hit]) { position: relative; transform: none !important; }
 .piece :deep(button[data-expanded-hit]::after) {
   content: ''; position: absolute; inset: var(--mp-hit-inset);
 }
 .hotspot > .visual {
+  overflow: clip;
   opacity: 0 !important;
   transform: none !important; rotate: none !important; scale: none !important; translate: none !important;
 }

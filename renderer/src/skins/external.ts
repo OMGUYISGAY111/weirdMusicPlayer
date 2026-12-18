@@ -7,7 +7,7 @@ import { BUTTON_ASSETS } from './artwork'
 
 export const ASSET_KEYS = [
   ...BUTTON_ASSETS,
-  'background', 'cover-mask', 'progress-track', 'progress-fill', 'progress-thumb', ...DECORATIONS,
+  'background', 'cover-mask', 'volume-track', 'volume-thumb', 'progress-track', 'progress-fill', 'progress-thumb', ...DECORATIONS,
 ] as const
 export type SkinAssets = Partial<Record<typeof ASSET_KEYS[number], string>>
 

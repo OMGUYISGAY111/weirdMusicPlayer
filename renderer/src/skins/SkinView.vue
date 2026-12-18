@@ -80,7 +80,7 @@ const skinStyle = computed(() => {
   <component :is="view" :key="skin.id" :player="player"
     :data-mp-css="scope" :data-state="state" :data-muted="String(player.silent)" :data-desktop="String(!!desktop)"
     :class="{ skin: !!scope, 'is-playing': player.playing }"
-    v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout, editing: props.editing } : {}"
+    v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout, editing: props.editing, preview: props.draftCss !== undefined } : {}"
     :style="skinStyle" :data-skin-accent="colors?.Accent" :data-skin-assets="Object.keys(artwork).join(' ') || undefined">
     <template v-if="$slots.mode" #mode><slot name="mode" /></template>
     <template v-if="$slots.actions" #actions><slot name="actions" /></template>
@@ -124,5 +124,14 @@ const skinStyle = computed(() => {
   background: var(--mp-art-progress-thumb) center / contain no-repeat;
   border: 0;
   border-radius: 0;
+}
+.layout-player[data-skin-assets~="volume-track"] [data-part="volume"] .mp-volume-range {
+  background: var(--mp-art-volume-track) center / 100% 100% no-repeat !important;
+  height: var(--mp-control-size);
+}
+.layout-player[data-skin-assets~="volume-thumb"] [data-part="volume"] .mp-volume-range::-webkit-slider-thumb {
+  width: var(--mp-control-size); height: var(--mp-control-size);
+  border: 0; border-radius: 0; box-shadow: none;
+  background: var(--mp-art-volume-thumb) center / contain no-repeat;
 }
 </style>

@@ -144,13 +144,14 @@ function button(name: ButtonArt, label: string): [Slot, string][] {
   return [[keys.normal, label + ' · 常态'], [keys.hover, label + ' · 悬停'], [keys.pressed, label + ' · 按下']]
 }
 export function imageSlots(layout: SkinLayout, item?: SkinPart): [Slot, string][] {
-  if (item?.hotspot || item?.kind === 'visualizer') return []
+  if (item?.hotspot || item?.inline || (item && ['visualizer', 'effects', 'stop', 'minimize', 'close'].includes(item.kind))) return []
   const kind = item?.kind
   if (!kind) return layout.split ? [] : [['background', '画布背景']]
   if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
   if (kind === 'mute' || kind === 'volume') {
-    if (kind === 'volume' && hasSeparateMute(layout)) return []
-    return [...button('volume', '音量'), ...button('mute', '静音')]
+    const slots: [Slot, string][] = kind === 'volume' ? [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块']] : []
+    if (kind === 'volume' && hasSeparateMute(layout)) return slots
+    return [...slots, ...button('volume', '音量'), ...button('mute', '静音')]
   }
   if (isButtonArt(kind)) return button(kind, '按钮')
   if (kind === 'progress') return [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']]
@@ -166,7 +167,8 @@ export function checkArtwork(layout: SkinLayout, sizes: ArtworkSizes, factor: nu
     if (!image || !key || (item?.source && key === 'cover-mask')) return []
     const box = item ?? layout
     let width = box.width * factor, height = box.height * factor
-    if (item?.kind === 'volume' || item?.kind === 'mute') width = Math.min(width, height)
+    if (key === 'volume-thumb') width = height
+    else if (key !== 'volume-track' && (item?.kind === 'volume' || item?.kind === 'mute')) width = Math.min(width, height)
     if (key === 'progress-thumb') width = height = Math.max(PROGRESS_THUMB.min, Math.min(width, height) * PROGRESS_THUMB.ratio)
     if (key === 'background' || key === 'progress-thumb' || (item && isButtonArt(item.kind))) {
       const fit = key === 'background' ? Math.max : Math.min

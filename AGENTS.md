@@ -96,6 +96,7 @@
 | 53 | PNG 异形裁切 | `host/DesktopWindow.cs` 的 `AlphaRuns` 读取 `SkinLibrary.FindImage` 快照，沿用桌面表面坐标 | 1 处实现 | ✅ 已收编 |
 | 54 | 音乐可视化 | `layout.ts` 的 `VISUALIZERS` 登记效果，`MusicVisualizer.vue` 读取 `useSkinCss` 分发的音乐变量 | 1 处实现 | ✅ 已收编 |
 | 55 | 图层分组与抽屉 | `layout.ts` 校验 Group、Target 和收起位置，`LayoutPlayer.vue` 管理单个皮肤实例的开合 | 1 处实现 | ✅ 已收编 |
+| 56 | WMP 皮肤导入 | `tools/import-wmp.py` 的 `convert` 只读取 BMP，生成常规布局和图片。内嵌队列复用 `QueuePanel.vue` 的选曲逻辑 | 1 处实现 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -195,6 +196,8 @@ Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'Rectangle\[\]\? 
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const VISUALIZERS','<MusicVisualizer','function useSkinCss'
 # 55 图层分组与抽屉
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function isClosed\(item','const expanded = ref\(new Set','function switchArt'
+# 56 WMP 皮肤导入
+Get-ChildItem tools -File -Filter *.py | Select-String -Pattern 'def convert\(','def headspace\(','def davinci\('
 ```
 
 ### 重构的完成定义

@@ -23,6 +23,7 @@ const names = {
   cover: '封面', play: '播放', previous: '上一首', next: '下一首', title: '标题', artist: '歌手',
   currenttime: '当前时间', duration: '总时长', time: '时间', progress: '进度', mute: '静音',
   loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', surface: '独立表面', visualizer: '音乐可视化', toggle: '分组开关',
+  effects: '效果选择', stop: '停止', minimize: '最小化', close: '关闭窗口',
   volume: '音量', mode: '播放模式', search: '搜索', queue: '队列', library: '歌单', settings: '设置', more: '更多',
 } satisfies Record<SkinPart['kind'], string>
 const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
@@ -466,6 +467,9 @@ defineExpose({ requestClose })
           <label>圆角<input type="number" name="radius" :value="(item ?? layout).radius" placeholder="默认" @change="update('radius', $event)" /></label>
           <label>背景<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
           <template v-if="item">
+            <label v-if="item.kind === 'queue'">显示<select :value="Number(item.inline)" @change="update('inline', $event)">
+              <option value="0">按钮</option><option value="1">内嵌队列</option>
+            </select></label>
             <label v-if="item.kind === 'visualizer'">效果<select :value="item.effect" @change="update('effect', $event)">
               <option v-for="(label, id) in VISUALIZERS" :key="id" :value="id">{{ label }}</option>
             </select></label>

@@ -11,7 +11,7 @@ const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'm
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
 export const LAYOUT_PARTS = [
   'play', 'previous', 'next', 'cover', 'title', 'artist', 'currenttime', 'duration', 'time',
-  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', 'visualizer', 'toggle', ...features,
+  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', 'visualizer', 'toggle', 'effects', 'stop', 'minimize', 'close', ...features,
 ] as const
 type Part = typeof LAYOUT_PARTS[number]
 export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'surface', 'toggle'].includes(kind) }
@@ -19,7 +19,7 @@ export function textPart(kind: Part) {
   return ['title', 'artist', 'label', 'time', 'currenttime', 'duration', 'error', 'loading'].includes(kind)
 }
 export function canAnimate(kind: Part) { return kind === 'image' || kind === 'cover' || kind === 'shape' }
-export function canHotspot(kind: Part) { return kind === 'toggle' || isButtonArt(kind) || kind === 'progress' }
+export function canHotspot(kind: Part) { return ['toggle', 'stop', 'minimize', 'close', 'progress'].includes(kind) || isButtonArt(kind) }
 export function isLayoutFeature(kind: Part): kind is typeof features[number] {
   return features.some(name => name === kind)
 }
@@ -44,6 +44,7 @@ interface Box {
   background?: string
 }
 export interface SkinPart extends Box {
+  inline?: boolean
   group?: string
   target?: string
   closed?: { x: number; y: number }
@@ -202,6 +203,7 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
     items.push({
+      inline: kind === 'queue' && f.flag('inline', false),
       group, target, closed, closedSource, effect,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
       text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),

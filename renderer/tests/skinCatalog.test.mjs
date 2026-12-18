@@ -477,3 +477,11 @@ test('图层开关可共用目标，滑动表面收起坐标受画布限制', ()
   assert.throws(() => layoutDocument(ini.replace('ClosedX=70', 'ClosedX=280')), /closedx/)
   assert.throws(() => layoutDocument(ini.replace('[Play]', '[Play]\nGroup=left')), /始终可见/)
 })
+
+test('WMP 抽屉可放内嵌队列，停止和效果切换沿用布局检查', () => {
+  const ini = '[Window]\nWidth=760\nHeight=394\n[Play]\n[Queue]\nInline=1\n[Stop]\nHotspot=1\n[Effects]'
+  const { items } = layoutDocument(ini).layout
+  assert.equal(items[1].inline, true)
+  assert.equal(items[2].hotspot, true)
+  assert.throws(() => layoutDocument(ini.replace('Inline=1', 'Inline=bad')), /inline/)
+})
