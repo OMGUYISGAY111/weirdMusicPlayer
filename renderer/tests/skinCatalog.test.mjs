@@ -22,6 +22,20 @@ const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
 const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 
+const { runActions } = await vite.ssrLoadModule('/src/skins/interactions.ts')
+const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
+test('组合动作按序执行，只有打开或切换才能提供分组入口', () => {
+  const doc = layoutDocument(combo + 'OpenGroup:info, NextEffect, closegroup:INFO')
+  const calls = []
+  runActions(doc.layout.items.at(-1).bindings.OnClick, {
+    toggle: (...args) => calls.push(args), nextEffect: () => calls.push('effect'),
+  })
+  assert.deepEqual(calls, [['info', true], 'effect', ['info', false]])
+  assert.throws(() => layoutDocument(combo + 'CloseGroup:info'), /Toggle.info/)
+  assert.throws(() => layoutDocument(combo + 'OpenGroup:info,unknown'), /OnClick/)
+  assert.throws(() => layoutDocument(combo + 'OpenGroup:info' + ',Next'.repeat(8)), /OnClick/)
+})
+
 const key = 'music-player.skin.v1'
 const vinyl = { id: 'external:vinyl', label: '黑胶', desktopWidth: 560, base: 'aqua' }
 const url = 'skin://images/' + 'a'.repeat(64)
@@ -88,7 +102,7 @@ function readLayout(ini) {
 test('交互绑定沿用 INI 覆盖和撤销语义，封面也能作为分组开关', () => {
   const base = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Cover]\nOnClick=Next\nONCLICK=togglegroup:INFO\nOnWheelUp=volumeup'
   const doc = layoutDocument(base + '\n[Artist]\nGroup=info')
-  assert.deepEqual(doc.layout.items[1].bindings, { OnClick: 'ToggleGroup:info', OnWheelUp: 'VolumeUp' })
+  assert.deepEqual(doc.layout.items[1].bindings, { OnClick: ['ToggleGroup:info'], OnWheelUp: ['VolumeUp'] })
   assert.throws(() => layoutDocument(editSection(doc, 'cover', { OnClick: '' })), /Toggle.info/)
   const standalone = layoutDocument(base + '\n[Toggle.info]')
   assert.equal(layoutDocument(editSection(standalone, 'cover', { OnClick: '', OnWheelUp: '' })).layout.items[1].bindings, undefined)
@@ -100,13 +114,13 @@ test('未知动作、脚本、组合动作和受保护控件逐条忽略，保�
   assert.equal(layoutDocument(base).layout.items[0].bindings, undefined)
   for (const entry of ['OnClick=Next', '[More]\nOnClick=Stop', '[Progress]\nOnWheelUp=Next',
     '[Cover]\nOnClick=ToggleGroup:missing', '[Cover]\nOnClick=constructor', '[Cover]\nOnClick=host.closeWindow()',
-    '[Cover]\nOnClick=Next,Stop', '[Cover]\nOnClick=__proto__']) {
+    '[Cover]\nOnClick=Next,,Stop', '[Cover]\nOnClick=__proto__']) {
     const ini = base + entry + '\n[Next]\nOnLongPress=SeekForward'
     const { definitions, issues } = readLayout(ini)
     assert.equal(issues.length, 1)
     assert.match(issues[0], /第 [56] 行 .*不支持/)
     assert.equal(definitions[0].layout.items.at(-2).bindings, undefined)
-    assert.equal(definitions[0].layout.items.at(-1).bindings.OnLongPress, 'SeekForward')
+    assert.deepEqual(definitions[0].layout.items.at(-1).bindings.OnLongPress, ['SeekForward'])
     assert.throws(() => layoutDocument(ini), /不支持/)
   }
 })

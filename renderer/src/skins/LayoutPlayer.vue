@@ -13,7 +13,7 @@ import { useProgress } from './useProgress'
 import MusicVisualizer from './MusicVisualizer.vue'
 import { useFeatures } from '@/features/context'
 import { gestureDirective } from './gestures'
-import { runAction } from './interactions'
+import { runActions } from './interactions'
 
 const { layout, player, editing, preview } = defineProps<{
   layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
@@ -29,14 +29,14 @@ function stop() {
   player.seekTo(0)
 }
 const expanded = ref(new Set<string>())
-function toggle(key: string) {
+function toggle(key: string, open?: boolean) {
   const groups = expanded.value
-  if (groups.has(key)) groups.delete(key)
-  else groups.add(key)
+  if (open ?? !groups.has(key)) groups.add(key)
+  else groups.delete(key)
 }
 watch(() => layout, () => { expanded.value.clear(); selectedEffect.value = undefined })
 const features = useFeatures()
-const vGestures = gestureDirective(action => runAction(action, {
+const vGestures = gestureDirective(action => runActions(action, {
   player, stop, toggle, nextEffect: () => cycle(1),
   nextMode() {
     const mode = features.entries().mode

@@ -8,14 +8,14 @@ export const EVENTS = {
   OnWheelUp: '滚轮向上', OnWheelDown: '滚轮向下',
 }
 export type Gesture = keyof typeof EVENTS
-export type Bindings = Partial<Record<Gesture, Action>>
+export type Bindings = Partial<Record<Gesture, Action[]>>
 
 interface Controls {
   player: SkinPlayer
   nextMode(): void
   stop(): void
   nextEffect(): void
-  toggle(group: string): void
+  toggle(group: string, open?: boolean): void
 }
 const actions = {
   PlayPause: ['播放 / 暂停', ({ player }) => { if (player.canPlay) void player.onPlayButton() }],
@@ -31,11 +31,23 @@ const actions = {
   NextEffect: ['切换可视化效果', ctx => ctx.nextEffect()],
 } satisfies Record<string, [string, (ctx: Controls) => void]>
 
+export const MAX_ACTIONS = 8
 const groupPrefix = 'ToggleGroup:'
-type Action = keyof typeof actions | `${typeof groupPrefix}${string}`
-export function runAction(action: Action, ctx: Controls) {
-  if (action.startsWith(groupPrefix)) ctx.toggle(action.slice(groupPrefix.length))
-  else actions[action as keyof typeof actions][1](ctx)
+const groupActions = {
+  [groupPrefix]: ['开合分组', undefined],
+  'OpenGroup:': ['展开分组', true],
+  'CloseGroup:': ['收起分组', false],
+} as const
+type GroupPrefix = keyof typeof groupActions
+type Action = keyof typeof actions | `${GroupPrefix}${string}`
+const prefixes = Object.keys(groupActions) as GroupPrefix[]
+
+export function runActions(sequence: Action[], ctx: Controls) {
+  for (const action of sequence) {
+    const prefix = prefixes.find(key => action.startsWith(key))
+    if (prefix) ctx.toggle(action.slice(prefix.length), groupActions[prefix][1])
+    else actions[action as keyof typeof actions][1](ctx)
+  }
 }
 
 export function canBind(kind: SkinPart['kind']) {
@@ -51,7 +63,8 @@ export function actionOptions(items: SkinPart[]) {
   const options = (Object.keys(actions) as (keyof typeof actions)[]).map(key =>
     ({ key: key as Action, label: actions[key][0] }))
   for (const group of groupsFor(items)) {
-    options.push({ key: `${groupPrefix}${group}`, label: '开合分组 · ' + group })
+    for (const prefix of prefixes)
+      options.push({ key: `${prefix}${group}`, label: groupActions[prefix][0] + ' · ' + group })
   }
   return options
 }
@@ -61,7 +74,8 @@ export function fixedClick(kind: SkinPart['kind'], event: Gesture) {
 }
 
 export function opensGroup(part: SkinPart, group: string) {
-  return part.target === group || Object.values(part.bindings ?? {}).includes(`${groupPrefix}${group}`)
+  return part.target === group || Object.values(part.bindings ?? {}).some(sequence =>
+    sequence.some(action => prefixes.some(prefix => groupActions[prefix][1] !== false && action === prefix + group)))
 }
 
 // 扫描时逐条降级，编辑器则在写入前提示具体行号。
@@ -73,15 +87,16 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       const key = event.toLowerCase()
       const value = section.get(key)
       if (!value) continue
-      const action = allowed.get(value.toLowerCase())
-      if (!canBind(item.kind) || !action || (fixedClick(item.kind, event) && action !== 'PlayPause')) {
+      const sequence = value.split(',').map(token => allowed.get(token.trim().toLowerCase()))
+      if (!canBind(item.kind) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||
+          (fixedClick(item.kind, event) && (sequence.length !== 1 || sequence[0] !== 'PlayPause'))) {
         const message = `${section.at(key)} 不支持 ${event}=${value}`
         if (!warn) throw new Error(message)
         warn(message + '，已忽略')
         continue
       }
       item.bindings ??= {}
-      item.bindings[event] = action
+      item.bindings[event] = sequence
     }
   }
 }

@@ -450,11 +450,12 @@ defineExpose({ requestClose })
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <details v-if="item && canBind(item.kind)" class="interaction">
           <summary>交互 <span>{{ item.bindings ? '已配置 ' + Object.keys(item.bindings).length + ' 项' : '默认操作' }}</span></summary>
-          <label v-for="(label, event) in EVENTS" :key="event" :title="actions.find(a => a.key === item?.bindings?.[event])?.label">
+          <label v-for="(label, event) in EVENTS" :key="event" :title="actions.find(a => a.key === item?.bindings?.[event]?.[0])?.label">
             {{ label }}
-            <select :name="event" :value="item.bindings?.[event] ?? ''" :disabled="fixedClick(item.kind, event)"
+            <select :name="event" :value="item.bindings?.[event]?.join(',') ?? ''" :disabled="fixedClick(item.kind, event)"
               @change="update(event, $event)">
               <option value="">{{ fixedClick(item.kind, event) ? '播放 / 暂停' : '默认操作' }}</option>
+              <option v-if="(item.bindings?.[event]?.length ?? 0) > 1" :value="item.bindings?.[event]?.join(',')">组合动作</option>
               <option v-for="action in actions" :key="action.key" :value="action.key">{{ action.label }}</option>
             </select>
           </label>
