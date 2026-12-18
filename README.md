@@ -17,7 +17,7 @@
 | [皮肤](docs/skins.md) | 内置与外部皮肤、[L3 拖拽布局与画布缩放](docs/skin-layout.md#可视化布局编辑器)、[给组件换图](docs/skin-layout.md#给组件换图)、[小按钮点击范围](docs/skin-layout.md#小按钮点击范围)、[高清素材检查](docs/skin-layout.md#高清素材检查)、[框选透明热区](docs/skin-layout.md#框选透明热区)、[自动按钮反馈](docs/skin-layout.md#状态图片与转速)、[L4.1 皮肤 CSS 编辑器](docs/skin-css.md#在播放器里编辑)、[L4.2 音乐响应](docs/skin-css.md#音乐响应)、[声浪](examples/skins/声浪/skin.css)与[潮汐](examples/skins/潮汐/skin.css)示例、功能注册 |
 | [打包](docs/packaging.md) | 便携包、外部工具、目标机器要求 |
 | [数据与设置](docs/data-directory.md) | 数据目录优先级、迁移、设置面板 |
-| [开发与验证](docs/development.md) | 验证命令、踩坑记录入口 |
+| [开发与验证](docs/development.md) | 验证命令、桌面测试临时数据清理、踩坑记录入口 |
 | [其他](docs/misc.md) | 尚未归入专题的章节兜底 |
 
 拆分前的全文保存在 [README.original.md](README.original.md)。

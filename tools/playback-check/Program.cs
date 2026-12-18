@@ -11,6 +11,7 @@ internal static class PlaybackCheck
     private static int Main(string[] args)
     {
         if (args is ["desktop"]) return DesktopChecks.Run();
+        if (args is ["desktop-worker", var desktopProfile]) return DesktopChecks.RunWithProfile(desktopProfile);
         var sources = MediaSourceRegistry.CreateDefault();
         var key = args.FirstOrDefault() == "bili" ? BilibiliSource.Id : args.FirstOrDefault();
         var remote = sources.All.Any(site => site.Key == key);

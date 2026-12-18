@@ -79,6 +79,7 @@
 | 49 | 自由布局按钮点击补偿 | `renderer/src/skins/LayoutPlayer.vue` 的 `BUTTON_TARGET` 和 `fitButtonTargets` 按显示尺寸与相邻控件间距计算 | 1 处计算 | ✅ 已收编 |
 | 50 | 高清素材检查 | `renderer/src/skins/layoutEdit.ts` 的 `checkArtwork` 复用 `imageSlots`、`SkinView.vue` 的解码尺寸和 `layout.ts` 的 `PROGRESS_THUMB` | 1 处估算 | ✅ 已收编 |
 | 51 | 透明热区 | `renderer/src/skins/layout.ts` 的 `canHotspot` 和 `parseLayout` 校验控件，`SkinLayoutEditor.vue` 框选并回写原区块，`LayoutPlayer.vue` 隐藏视觉层 | 复用原按钮和滑杆 | ✅ 已收编 |
+| 52 | 桌面测试临时目录 | `tools/playback-check/DesktopChecks.cs` 的 `Run` 创建和回收本次独立配置 | 1 处管理 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -170,6 +171,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function imageSlots','function checkArtwork','const PROGRESS_THUMB'
 # 51 透明热区
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function canHotspot',"flag\('hotspot'",'const hotspotKind'
+# 52 桌面测试临时目录
+Get-ChildItem tools/playback-check -File -Filter *.cs | Select-String -Pattern 'MusicPlayerDesktopCheck','profile\.Delete\('
 ```
 
 ### 重构的完成定义

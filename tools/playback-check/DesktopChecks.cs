@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using CefSharp;
 using CefSharp.WinForms;
@@ -13,9 +14,43 @@ internal static class DesktopChecks
 
     internal static int Run()
     {
+        // CEF 在 Shutdown 返回后仍可能持有日志和数据库，等宿主进程退出再删除。
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(DesktopChecks).Assembly.Location);
+        var profile = Directory.CreateTempSubdirectory("MusicPlayerDesktopCheck-");
+        try
+        {
+            start.ArgumentList.Add("desktop-worker");
+            start.ArgumentList.Add(profile.FullName);
+            using var worker = Process.Start(start) ?? throw new InvalidOperationException("无法启动桌面测试");
+            worker.WaitForExit();
+            return worker.ExitCode;
+        }
+        finally
+        {
+            // CEF 子进程退出后，Windows 可能还短暂占用缓存文件。
+            for (var attempt = 0; ; attempt++)
+            {
+                try { profile.Delete(recursive: true); break; }
+                catch (DirectoryNotFoundException) { break; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt >= 5)
+                    {
+                        Console.Error.WriteLine($"桌面测试临时目录未清理：{profile.FullName}，{e.Message}");
+                        break;
+                    }
+                    Thread.Sleep(200);
+                }
+            }
+        }
+    }
+
+    internal static int RunWithProfile(string profile)
+    {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
-        var profile = Path.Combine(Path.GetTempPath(), "MusicPlayerDesktopCheck", Guid.NewGuid().ToString("N"));
         var options = StartupOptions.Parse(["--user-data", profile, "--web-root", Path.GetFullPath("renderer/dist")]);
         PlaybackLog.Initialize(profile);
         PlayerSettings.Initialize(profile);
