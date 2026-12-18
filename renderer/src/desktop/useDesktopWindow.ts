@@ -103,6 +103,9 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       syncObservers([root, skin, ...elements, ...(dialog ? [dialog] : [])])
       if (preview) dialog.style.setProperty('--preview-room', Math.floor(skin.getBoundingClientRect().top) + 'px')
       const visible = dialog ? [dialog, ...(preview ? elements.filter(el => skin.contains(el)) : [])] : elements
+      // CSS 平移不改变尺寸，ResizeObserver 无法感知中间帧。
+      if (visible.some(el => el.hasAttribute('data-slide') &&
+        el.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === 'translate'))) schedule()
       const parts = visible.map(el => surface(el, scale)).filter(p => p.width && p.height)
       const layout = JSON.stringify({
         width: Math.ceil(width * scale),
@@ -116,7 +119,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     }
 
     const changes = new MutationObserver(schedule)
-    changes.observe(root, { childList: true, subtree: true, attributeFilter: ['data-desktop-mask', 'data-desktop-surface'] })
+    changes.observe(root, { childList: true, subtree: true, attributeFilter: ['data-desktop-mask', 'data-desktop-surface', 'data-slide'] })
     changes.observe(document.body, { childList: true })
     const off = watch(() => [settings.activeSkin, settings.skinFactor, settings.pinned, settings.open], schedule, { flush: 'post' })
     window.addEventListener('resize', schedule)

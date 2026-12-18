@@ -466,3 +466,14 @@ test('可视化默认律动条，可改为旋涡，错误效果有行号', () =>
   assert.equal(layoutDocument(ini + '\nEffect=Vortex').layout.items[1].effect, 'vortex')
   assert.throws(() => layoutDocument(ini + '\nEffect=bad'), /第 7 行 .*bars/)
 })
+
+test('图层开关可共用目标，滑动表面收起坐标受画布限制', () => {
+  const ini = '[Window]\nWidth=300\nHeight=100\nAlphaClip=1\n[Play]\n[Toggle.Left]\nX=50\n[Surface.panel]\nX=120\nGroup=LEFT\nClosedX=70\n[Toggle.close]\nTarget=Left\nGroup=Left'
+  const { items } = layoutDocument(ini).layout
+  assert.equal(items[1].target, items[2].group)
+  assert.equal(items[3].target, items[1].target)
+  assert.deepEqual(items[2].closed, { x: 70, y: 0 })
+  assert.throws(() => layoutDocument(ini.replace('LEFT', 'right')), /Toggle.right/)
+  assert.throws(() => layoutDocument(ini.replace('ClosedX=70', 'ClosedX=280')), /closedx/)
+  assert.throws(() => layoutDocument(ini.replace('[Play]', '[Play]\nGroup=left')), /始终可见/)
+})

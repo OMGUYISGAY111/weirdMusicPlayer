@@ -11,7 +11,14 @@ import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
 import MusicVisualizer from './MusicVisualizer.vue'
 
-const { layout, player } = defineProps<{ layout: SkinLayout; player: SkinPlayer }>()
+const { layout, player, editing } = defineProps<{ layout: SkinLayout; player: SkinPlayer; editing?: boolean }>()
+const expanded = ref(new Set<string>())
+function toggle(key: string) {
+  const groups = expanded.value
+  if (groups.has(key)) groups.delete(key)
+  else groups.add(key)
+}
+watch(() => layout, () => expanded.value.clear())
 const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
 const splitVolume = computed(() => hasSeparateMute(layout))
@@ -103,9 +110,23 @@ function pose(item: SkinPart): CSSProperties {
 const placed = computed(() => layout.items.map(item => {
   const base = placement(item)
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
-  const style = computed(() => ({ ...base, ...pose(item) }))
+  const style = computed(() => ({
+    ...base, ...pose(item),
+    translate: item.closed && isClosed(item)
+      ? units(item.closed.x - item.x) + ' ' + units(item.closed.y - item.y) : undefined,
+  }))
   return { item, get style() { return style.value }, get text() { return caption(item) } }
 }))
+function isClosed(item: SkinPart) {
+  return !editing && !!item.group && !expanded.value.has(item.group)
+}
+function switchArt(item: SkinPart) {
+  const key = isClosed(item) && item.closedSource || item.source
+  return key && art.value[key]
+}
+const visible = computed(() => placed.value.filter(({ item }) =>
+  item.closed || !isClosed(item)))
+watch(visible, () => { if (canvas.value) fitButtonTargets(canvas.value) }, { flush: 'post' })
 function caption(item: SkinPart) {
   switch (item.kind) {
     case 'title': return player.displayTitle
@@ -123,40 +144,48 @@ function caption(item: SkinPart) {
 <template>
   <div class="layout-player" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
     <div ref="canvas" class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
-      <div v-for="{ item, style, text } in placed" :key="item.key" class="piece" :data-part="item.key"
-        :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
-        v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
-        :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
-        :data-desktop-mask="layout.alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
-        <div class="visual">
-          <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
-            :player="player" :part="item.kind" />
-          <MusicVisualizer v-else-if="item.effect" :effect="item.effect" />
-          <img v-else-if="item.source && art[item.source]" class="decoration"
-            :src="art[item.source]" alt="" draggable="false" />
-          <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">
-            <span>♫</span>
-            <CoverImage v-if="player.cover" :src="player.cover" />
-          </div>
-          <div v-else-if="item.kind === 'progress'" class="mp-progress">
-            <div class="mp-progress-track">
-              <div v-for="(segment, i) in bufferedSegments" :key="i" class="mp-progress-buffered" :style="segment" />
-              <div class="mp-progress-fill" :style="{ width: progress }" />
+      <TransitionGroup name="drawer" @after-leave="canvas && fitButtonTargets(canvas)" @before-leave="el => el.setAttribute('inert', '')">
+        <div v-for="{ item, style, text } in visible" :key="item.key" class="piece" :data-part="item.key"
+          :data-slide="item.closed ? String(isClosed(item)) : undefined"
+          :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
+          v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
+          :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
+          :data-desktop-mask="layout.alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
+          <div class="visual">
+            <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
+              :player="player" :part="item.kind" />
+            <MusicVisualizer v-else-if="item.effect" :effect="item.effect" />
+            <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
+              :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" @click="toggle(item.target!)">
+              <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" />
+              <template v-else>{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
+            </button>
+            <img v-else-if="item.source && art[item.source]" class="decoration"
+              :src="art[item.source]" alt="" draggable="false" />
+            <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">
+              <span>♫</span>
+              <CoverImage v-if="player.cover" :src="player.cover" />
             </div>
-            <span v-if="player.hasDuration" class="mp-progress-thumb" :style="{ left: progress }" />
-            <input type="range" aria-label="播放进度" :aria-valuetext="time"
-              min="0" :max="player.hasDuration ? player.duration : 0" step="0.1"
-              :value="player.currentTime" :disabled="!player.hasDuration" @input="seek" />
+            <div v-else-if="item.kind === 'progress'" class="mp-progress">
+              <div class="mp-progress-track">
+                <div v-for="(segment, i) in bufferedSegments" :key="i" class="mp-progress-buffered" :style="segment" />
+                <div class="mp-progress-fill" :style="{ width: progress }" />
+              </div>
+              <span v-if="player.hasDuration" class="mp-progress-thumb" :style="{ left: progress }" />
+              <input type="range" aria-label="播放进度" :aria-valuetext="time"
+                min="0" :max="player.hasDuration ? player.duration : 0" step="0.1"
+                :value="player.currentTime" :disabled="!player.hasDuration" @input="seek" />
+            </div>
+            <FeatureSlot v-else-if="item.kind === 'volume'" name="volume">
+              <VolumeControl :player="player" :in-menu="false" :part="splitVolume || item.hotspot ? 'range' : undefined" />
+            </FeatureSlot>
+            <VolumeControl v-else-if="item.kind === 'mute'" :player="player" :in-menu="false" part="mute" />
+            <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
+            <span v-else-if="text" class="caption" :title="text"
+              :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
           </div>
-          <FeatureSlot v-else-if="item.kind === 'volume'" name="volume">
-            <VolumeControl :player="player" :in-menu="false" :part="splitVolume || item.hotspot ? 'range' : undefined" />
-          </FeatureSlot>
-          <VolumeControl v-else-if="item.kind === 'mute'" :player="player" :in-menu="false" part="mute" />
-          <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
-          <span v-else-if="text" class="caption" :title="text"
-            :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
         </div>
-      </div>
+      </TransitionGroup>
     </div>
   </div>
 </template>
@@ -172,6 +201,16 @@ function caption(item: SkinPart) {
 }
 .layout-canvas { position: absolute; inset: 0; overflow: hidden; color: var(--mp-text); }
 [data-desktop-surface] { box-shadow: var(--mp-shadow); }
+.group-switch { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.group-switch .decoration { inset: 0; }
+.drawer-leave-active { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .piece[data-slide] { transition: translate 120ms linear; }
+  .piece.drawer-enter-active, .piece.drawer-leave-active { transition: filter 120ms ease; }
+  .drawer-enter-from, .drawer-leave-to { filter: opacity(0); }
+  :is(.drawer-enter-active, .drawer-leave-active) > .visual { transition: translate 120ms ease; }
+  :is(.drawer-enter-from, .drawer-leave-to) > .visual { translate: 0 1.5cqw; }
+}
 .piece { position: absolute; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .piece.has-transition {

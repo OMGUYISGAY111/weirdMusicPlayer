@@ -95,6 +95,7 @@
 | 52 | 桌面测试临时目录 | `tools/playback-check/DesktopChecks.cs` 的 `Run` 创建和回收本次独立配置 | 1 处管理 | ✅ 已收编 |
 | 53 | PNG 异形裁切 | `host/DesktopWindow.cs` 的 `AlphaRuns` 读取 `SkinLibrary.FindImage` 快照，沿用桌面表面坐标 | 1 处实现 | ✅ 已收编 |
 | 54 | 音乐可视化 | `layout.ts` 的 `VISUALIZERS` 登记效果，`MusicVisualizer.vue` 读取 `useSkinCss` 分发的音乐变量 | 1 处实现 | ✅ 已收编 |
+| 55 | 图层分组与抽屉 | `layout.ts` 校验 Group、Target 和收起位置，`LayoutPlayer.vue` 管理单个皮肤实例的开合 | 1 处实现 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -192,6 +193,8 @@ Get-ChildItem tools/playback-check -File -Filter *.cs | Select-String -Pattern '
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'Rectangle\[\]\? AlphaRuns','byte\[\]\? FindImage'
 # 54 音乐可视化
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const VISUALIZERS','<MusicVisualizer','function useSkinCss'
+# 55 图层分组与抽屉
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function isClosed\(item','const expanded = ref\(new Set','function switchArt'
 ```
 
 ### 重构的完成定义

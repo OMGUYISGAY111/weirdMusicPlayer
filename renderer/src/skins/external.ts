@@ -110,8 +110,9 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
         definition.layout = layout
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
         for (const item of layout.items) {
-          if (item.source && !assets[item.source]) {
-            warn(`${sections.get(item.key)!.at('source')} 找不到可用的 ${item.source}.png`)
+          for (const field of ['source', 'closedSource'] as const) {
+            const key = item[field]
+            if (key && !assets[key]) warn(`${sections.get(item.key)!.at(field.toLowerCase())} 找不到可用的 ${key}.png`)
           }
         }
       }

@@ -11,15 +11,15 @@ const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'm
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
 export const LAYOUT_PARTS = [
   'play', 'previous', 'next', 'cover', 'title', 'artist', 'currenttime', 'duration', 'time',
-  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', 'visualizer', ...features,
+  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', 'visualizer', 'toggle', ...features,
 ] as const
 type Part = typeof LAYOUT_PARTS[number]
-export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'surface'].includes(kind) }
+export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'surface', 'toggle'].includes(kind) }
 export function textPart(kind: Part) {
   return ['title', 'artist', 'label', 'time', 'currenttime', 'duration', 'error', 'loading'].includes(kind)
 }
 export function canAnimate(kind: Part) { return kind === 'image' || kind === 'cover' || kind === 'shape' }
-export function canHotspot(kind: Part) { return isButtonArt(kind) || kind === 'progress' }
+export function canHotspot(kind: Part) { return kind === 'toggle' || isButtonArt(kind) || kind === 'progress' }
 export function isLayoutFeature(kind: Part): kind is typeof features[number] {
   return features.some(name => name === kind)
 }
@@ -44,6 +44,10 @@ interface Box {
   background?: string
 }
 export interface SkinPart extends Box {
+  group?: string
+  target?: string
+  closed?: { x: number; y: number }
+  closedSource?: Decoration
   effect?: keyof typeof VISUALIZERS
   key: string
   kind: Part
@@ -170,7 +174,7 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
     const src = f.values.get('source')?.toLowerCase().replace(/\.png$/, '')
     const hotspot = f.flag('hotspot', false)
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
-    const source = canHotspot(kind) || kind === 'visualizer' ? undefined : DECORATIONS.find(asset => asset === src)
+    const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : DECORATIONS.find(asset => asset === src)
     if (kind === 'image' && !source) f.invalid('source')
     const rotation = f.number('rotation', -360, 360, 0)
     if (kind === 'surface' && rotation) f.invalid('rotation')
@@ -181,11 +185,24 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
     const opacity = f.number('opacity', 0, 1, 1)
     const motion = f.motion(kind, box)
     if (!opacity && !motion?.playingOpacity) continue
+    const group = f.values.get('group')?.toLowerCase()
+    const target = kind === 'toggle' ? f.values.get('target')?.toLowerCase() ?? name.slice(kind.length + 1) : undefined
+    if (target === '') f.invalid('group', '开关需要组名，例如 [Toggle.left]')
+    if (group && kind === 'play') f.invalid('group', '播放必须始终可见')
+    const sliding = f.values.get('closedx') !== undefined || f.values.get('closedy') !== undefined
+    if (sliding && (!alphaClip || !group)) f.invalid('group', '滑动图层需指定 Group 并开启 AlphaClip')
+    const closed = sliding ? {
+      x: f.number('closedx', 0, canvas.width - box.width, x),
+      y: f.number('closedy', 0, canvas.height - box.height, y),
+    } : undefined
+    const alternate = target && f.values.get('closedsource')?.toLowerCase().replace(/\.png$/, '')
+    const closedSource = DECORATIONS.find(asset => asset === alternate)
+    if (alternate && !closedSource) f.invalid('closedsource')
     const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
     items.push({
-      effect,
+      group, target, closed, closedSource, effect,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
       text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),
@@ -193,11 +210,15 @@ export function parseLayout(sections: IniSections): SkinLayout | undefined {
   }
   if (!items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
+  for (const item of items) {
+    if (item.group && !items.some(p => p.target === item.group && (!p.group || p.closed)))
+      fields(item.key).invalid('group', '缺少开关 [Toggle.' + item.group + ']')
+  }
   const surfaces = items.filter(item => item.kind === 'surface')
   if (surfaces.length > 12) throw new Error(`${sections.get(surfaces[12].key)!.at()} 独立表面最多 12 块`)
   if (surfaces.length && !alphaClip) {
     for (const item of items) {
-      if (!surfaces.some(s => item.x >= s.x && item.y >= s.y &&
+      if (!surfaces.some(s => (!s.group || s.group === item.group) && item.x >= s.x && item.y >= s.y &&
         item.x + item.width <= s.x + s.width && item.y + item.height <= s.y + s.height)) {
         throw new Error(`${sections.get(item.key)!.at()} 必须放在一个独立表面内`)
       }

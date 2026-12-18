@@ -22,7 +22,7 @@ state.playing = false
 const names = {
   cover: '封面', play: '播放', previous: '上一首', next: '下一首', title: '标题', artist: '歌手',
   currenttime: '当前时间', duration: '总时长', time: '时间', progress: '进度', mute: '静音',
-  loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', surface: '独立表面', visualizer: '音乐可视化',
+  loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', surface: '独立表面', visualizer: '音乐可视化', toggle: '分组开关',
   volume: '音量', mode: '播放模式', search: '搜索', queue: '队列', library: '歌单', settings: '设置', more: '更多',
 } satisfies Record<SkinPart['kind'], string>
 const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
@@ -406,7 +406,7 @@ defineExpose({ requestClose })
           <label><input v-model="snap" type="checkbox" />吸附 8 px</label>
           <select v-model="hotspotKind" aria-label="框选透明热区" :disabled="!!drag || !!drawing">
             <option value="">框选热区…</option>
-            <option v-for="kind in LAYOUT_PARTS.filter(canHotspot)" :key="kind" :value="kind">
+            <option v-for="kind in LAYOUT_PARTS.filter(kind => canHotspot(kind) && kind !== 'toggle')" :key="kind" :value="kind">
               {{ names[kind] }}{{ doc.sections.has(kind) ? ' · 重画' : '' }}
             </option>
           </select>
@@ -422,7 +422,7 @@ defineExpose({ requestClose })
             @pointerup="finish(false, $event)" @pointercancel="finish(true, $event)" @lostpointercapture="finish(true, $event)"
             @click.capture.prevent.stop @dragstart.prevent>
             <div class="drawing" aria-hidden="true">
-              <SkinView :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"
+              <SkinView editing :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"
                 @artwork-sizes="sizes = $event" />
             </div>
             <div v-if="snap" class="grid" :style="{ backgroundSize: (800 / layout.width) + '% ' + (800 / layout.height) + '%' }"></div>
@@ -469,13 +469,17 @@ defineExpose({ requestClose })
             <label v-if="item.kind === 'visualizer'">效果<select :value="item.effect" @change="update('effect', $event)">
               <option v-for="(label, id) in VISUALIZERS" :key="id" :value="id">{{ label }}</option>
             </select></label>
+            <label v-if="item.kind !== 'play' && item.kind !== 'toggle'">分组<select :value="item.group ?? ''" @change="update('group', $event)">
+              <option value="">常显</option>
+              <option v-for="p in layout.items.filter(p => p.kind === 'toggle' && !p.group)" :key="p.key" :value="p.target">{{ p.key }}</option>
+            </select></label>
             <label>层级<input type="number" name="zindex" :value="item.zIndex" @change="update('zIndex', $event)" /></label>
             <label>不透明度<input type="number" name="opacity" step=".05" :value="item.opacity" @change="update('opacity', $event)" /></label>
             <label v-if="item.kind !== 'surface'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
             <label v-if="canAnimate(item.kind)">转速 RPM<input type="number" name="spinrpm" :value="item.spinRPM" @change="update('spinRPM', $event)" /></label>
             <label v-if="textPart(item.kind)">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
             <label>颜色<input type="color" name="color" :value="item.color ?? '#222222'" @change="update('color', $event)" /></label>
-            <label v-if="item.kind === 'label'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
+            <label v-if="item.kind === 'label' || item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
           </template>
         </div>
         <p>{{ item ? '拖动图层移动，拖动选框调整大小。方向键微调，按住 Shift 每次移动 10 px。' : '拖动手柄调整画布宽高。缩小时会停在最外侧图层的边界。' }}</p>
