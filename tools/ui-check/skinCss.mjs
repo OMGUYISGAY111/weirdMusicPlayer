@@ -187,6 +187,8 @@ export async function checkSkinCss(page, check) {
       find('.layout-editor footer').textContent.includes('超出画布') &&
       !find('.queue-dock [data-part="label.1"]')
     await click('.inspect .hide')
+    // TransitionGroup 在退场结束后才移除图层。
+    for (let i = 0; find('.design [data-part="label.1"]') && i < 30; i++) await tick()
     const removed = !find('.design [data-part="label.1"]')
     await change('.add', 'label.1')
     const restored = find('.design [data-part="label.1"]').textContent.includes('布局测试')
@@ -333,4 +335,52 @@ async function checkSkinControls(page, check) {
   await page.clickAt(range.cx - 30, range.cy - 9)
   const volume = await run(`return find('${slider}').valueAsNumber`)
   check('音量热区整块支持水平调节', volume > .15 && volume < .35, volume)
+
+  const sequence = `[Window]
+Width=360
+Height=100
+[Play]
+[Cover]
+X=60
+OnClick=OpenGroup:first,WaitDrawer,OpenGroup:second
+OnClickWhen=NotPlaying
+[Label.first]
+Text=第一组
+Group=first
+X=110
+Width=90
+[Label.second]
+Text=第二组
+Group=second
+X=210
+Width=90
+VisibleWhen=NotPlaying
+[Toggle.first]
+X=310`
+  const ordered = await run(`
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    const folder = { name: 'sequence', ini: ${JSON.stringify(sequence)}, assets: {} }
+    window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
+    window.hostApi.saveSkinLayout = async (_name, _create, _before, text) => { folder.ini = text; return '' }
+    await useSkinCatalog().scan()
+    settings.selectSkin('external:sequence')
+    await tick()
+    const canvas = find('.queue-dock .layout-canvas')
+    const second = () => canvas.querySelector('[data-group=second]')
+    const click = () => canvas.querySelector('[data-part=cover]').click()
+    const reverse = () => canvas.querySelector('[data-part="toggle.first"] button').click()
+    click()
+    await Promise.resolve()
+    reverse()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    if (second()) return '反向操作未取消'
+    let firstTransition
+    canvas.addEventListener('transitionrun', event => {
+      if (event.target.dataset.group === 'first') firstTransition = event.target.getAnimations()[0]
+    })
+    click()
+    for (let i = 0; !second() && i < 40; i++) await tick()
+    return !!second() && (firstTransition?.playState === 'finished' || matchMedia('(prefers-reduced-motion: reduce)').matches)
+  `)
+  check('反向开合取消串联，正常展开时第二组等第一组动画结束', ordered === true, ordered)
 }

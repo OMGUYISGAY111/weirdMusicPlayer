@@ -263,6 +263,10 @@ Easing = EaseInOut
 
 `[Effects]` 可在同一画布中切换效果。`[Queue]` 加上 `Inline=1` 时，使用队列面板的内嵌显示方式。音量的 `volume-track.png` 和 `volume-thumb.png` 可分别替换轨道和滑块。`[Stop]` 暂停并回到开头，`[Minimize]` 和 `[Close]` 对应窗口操作，在编辑预览中禁用。布局实例见 [WMP 导入](wmp.md)。
 
+## 抽屉动画串联
+
+用 `OnClick=CloseGroup:queue,WaitDrawer,OpenGroup:info` 先收起队列，再展开信息面板。`WaitDrawer` 占一个动作位，必须紧跟分组动作，后面还要有动作。只等待该组的内置滑动或淡入淡出，减少动态效果时无需等固定时长。等待期间再次开合任意组、换肤或关闭播放器，会取消余下动作。每个手势最多 8 步，不触发新的手势。
+
 ## 内置状态条件
 
 例如在 [Cover] 中设置 OnClick=ToggleMute 和 OnClickWhen=Playing，只有播放中才会接管单击。每种事件可加 When 后缀，条件不满足时保留控件默认行为。VisibleWhen=Muted 可让提示图层仅在静音时出现。布局编辑时显示全部条件图层，播放键和桌面表面始终保留。

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type CSSProperties } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
@@ -29,15 +29,32 @@ function stop() {
   player.seekTo(0)
 }
 const expanded = ref(new Set<string>())
+let drawerRevision = 0
 function toggle(key: string, open?: boolean) {
+  drawerRevision++
   const groups = expanded.value
   if (open ?? !groups.has(key)) groups.add(key)
   else groups.delete(key)
 }
-watch(() => layout, () => { expanded.value.clear(); selectedEffect.value = undefined })
+watch(() => layout, () => { drawerRevision++; expanded.value.clear(); selectedEffect.value = undefined })
+onBeforeUnmount(() => { drawerRevision++ })
+
+async function waitDrawer(group: string) {
+  const revision = drawerRevision
+  await nextTick()
+  // TransitionGroup 在第二帧切换 enter/leave 类，滑动抽屉则直接过渡 translate。
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  if (revision !== drawerRevision || !canvas.value) return false
+  const transitions = [...canvas.value.querySelectorAll<HTMLElement>('.piece[data-group]')]
+    .filter(el => el.dataset.group === group)
+    .flatMap(el => el.getAnimations())
+    .filter(a => a instanceof CSSTransition && ['filter', 'translate'].includes(a.transitionProperty))
+  const results = await Promise.allSettled(transitions.map(a => a.finished))
+  return revision === drawerRevision && results.every(result => result.status === 'fulfilled')
+}
 const features = useFeatures()
 const vGestures = gestureDirective(action => runActions(action, {
-  player, stop, toggle, nextEffect: () => cycle(1),
+  player, stop, toggle, waitDrawer, nextEffect: () => cycle(1),
   nextMode() {
     const mode = features.entries().mode
     if (mode && 'run' in mode && !mode.disabled) void mode.run(player)
@@ -175,7 +192,7 @@ function caption(item: SkinPart) {
           v-gestures="bindings" :data-interactive="bindings ? '' : undefined"
           :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
           :aria-label="clickable ? text || item.key : undefined"
-          :data-slide="item.closed ? String(isClosed(item)) : undefined"
+          :data-group="item.group" :data-slide="item.closed ? String(isClosed(item)) : undefined"
           :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
           v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
           :data-desktop-surface="item.kind === 'surface' ? '' : undefined"

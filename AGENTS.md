@@ -99,6 +99,7 @@
 | 56 | WMP 皮肤导入 | `tools/import-wmp.py` 的 `convert` 只读取 BMP，生成常规布局和图片。内嵌队列复用 `QueuePanel.vue` 的选曲逻辑 | 1 处实现 | ✅ 已收编 |
 | 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions` 和 `actionOptions` 定义允许的绑定，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性和生效手势 | 1 处判定 | ✅ 已收编 |
+| 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`LayoutPlayer.vue` 的 `waitDrawer` 跟踪实例过渡 | 1 处执行 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -204,6 +205,8 @@ Get-ChildItem tools -File -Filter *.py | Select-String -Pattern 'def convert\(',
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const EVENTS =','function actionOptions\(','function readInteractions\(','function gestureDirective\(','const VOLUME_STEP =','const SEEK_SECONDS ='
 # 58 皮肤内置条件
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const CONDITIONS =','function matchesCondition\(','function activeBindings\('
+# 59 分组动作与动画串联
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const groupActions =','function runActions\(','const WAIT_DRAWER =','function waitDrawer\('
 ```
 
 ### 重构的完成定义

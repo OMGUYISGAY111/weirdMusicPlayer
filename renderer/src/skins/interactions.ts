@@ -8,7 +8,7 @@ export const EVENTS = {
   OnWheelUp: '滚轮向上', OnWheelDown: '滚轮向下',
 }
 export type Gesture = keyof typeof EVENTS
-export type Bindings = Partial<Record<Gesture, Action[]>>
+export type Bindings = Partial<Record<Gesture, Step[]>>
 
 export const CONDITIONS = {
   Playing: ['播放中', p => p.playing],
@@ -42,6 +42,7 @@ interface Controls {
   nextMode(): void
   stop(): void
   nextEffect(): void
+  waitDrawer(group: string): Promise<boolean>
   toggle(group: string, open?: boolean): void
 }
 const actions = {
@@ -59,21 +60,30 @@ const actions = {
 } satisfies Record<string, [string, (ctx: Controls) => void]>
 
 export const MAX_ACTIONS = 8
-const groupPrefix = 'ToggleGroup:'
 const groupActions = {
-  [groupPrefix]: ['开合分组', undefined],
+  'ToggleGroup:': ['开合分组', undefined],
   'OpenGroup:': ['展开分组', true],
   'CloseGroup:': ['收起分组', false],
 } as const
 type GroupPrefix = keyof typeof groupActions
 type Action = keyof typeof actions | `${GroupPrefix}${string}`
+export const WAIT_DRAWER = 'WaitDrawer'
+type Step = Action | typeof WAIT_DRAWER
 const prefixes = Object.keys(groupActions) as GroupPrefix[]
 
-export function runActions(sequence: Action[], ctx: Controls) {
-  for (const action of sequence) {
-    const prefix = prefixes.find(key => action.startsWith(key))
-    if (prefix) ctx.toggle(action.slice(prefix.length), groupActions[prefix][1])
-    else actions[action as keyof typeof actions][1](ctx)
+export function groupPrefix(action: string) {
+  return prefixes.find(key => action.startsWith(key))
+}
+
+export async function runActions(sequence: Step[], ctx: Controls) {
+  for (const [index, action] of sequence.entries()) {
+    if (action === WAIT_DRAWER) continue
+    const prefix = groupPrefix(action)
+    if (prefix) {
+      const group = action.slice(prefix.length)
+      ctx.toggle(group, groupActions[prefix][1])
+      if (sequence[index + 1] === WAIT_DRAWER && !await ctx.waitDrawer(group)) return
+    } else actions[action as keyof typeof actions][1](ctx)
   }
 }
 
@@ -107,7 +117,8 @@ export function opensGroup(part: SkinPart, group: string) {
 
 // 扫描时逐条降级，编辑器则在写入前提示具体行号。
 export function readInteractions(items: SkinPart[], sections: IniSections, warn?: (message: string) => void) {
-  const allowed = new Map(actionOptions(items).map(({ key }) => [key.toLowerCase(), key]))
+  const allowed = new Map<string, Step>(actionOptions(items).map(({ key }) => [key.toLowerCase(), key]))
+  allowed.set(WAIT_DRAWER.toLowerCase(), WAIT_DRAWER)
   for (const item of items) {
     const section = sections.get(item.key)!
     function readCondition(key: string, supported: boolean) {
@@ -129,6 +140,8 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       if (!value || condition === false) continue
       const sequence = value.split(',').map(token => allowed.get(token.trim().toLowerCase()))
       if (!canBind(item.kind) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||
+          sequence.some((step, n) => step === WAIT_DRAWER &&
+            (!n || n === sequence.length - 1 || !groupPrefix(sequence[n - 1]!))) ||
           (fixedClick(item.kind, event) && (sequence.length !== 1 || sequence[0] !== 'PlayPause'))) {
         const message = `${section.at(key)} 不支持 ${event}=${value}`
         if (!warn) throw new Error(message)

@@ -36,6 +36,25 @@ test('组合动作按序执行，只有打开或切换才能提供分组入口',
   assert.throws(() => layoutDocument(combo + 'OpenGroup:info' + ',Next'.repeat(8)), /OnClick/)
 })
 
+test('串联等待前一组完成，取消后不执行剩余动作，拒绝孤立等待', async () => {
+  const sequence = layoutDocument(combo + 'OpenGroup:info, waitdrawer, NextEffect').layout.items.at(-1).bindings.OnClick
+  for (const completed of [true, false]) {
+    const calls = []
+    let finish
+    const task = runActions(sequence, {
+      toggle: group => calls.push(group),
+      waitDrawer: group => new Promise(resolve => { calls.push('wait:' + group); finish = resolve }),
+      nextEffect: () => calls.push('effect'),
+    })
+    assert.deepEqual(calls, ['info', 'wait:info'])
+    finish(completed)
+    await task
+    assert.equal(calls.includes('effect'), completed)
+  }
+  for (const value of ['WaitDrawer,OpenGroup:info', 'OpenGroup:info,WaitDrawer', 'Next,WaitDrawer,OpenGroup:info'])
+    assert.throws(() => layoutDocument(combo + value), /OnClick/)
+})
+
 test('条件按播放快照筛选手势，保留原绑定，播放键始终可见', () => {
   const ini = combo + 'OpenGroup:info\nOnClickWhen=playing\nVisibleWhen=Muted\nOnWheelUp=VolumeUp'
   const item = layoutDocument(ini).layout.items.at(-1)
@@ -120,7 +139,7 @@ test('交互绑定沿用 INI 覆盖和撤销语义，封面也能作为分组开
   assert.throws(() => layoutDocument(base + '\nGroup=info'), /Toggle.info/)
 })
 
-test('未知动作、脚本、组合动作和受保护控件逐条忽略，保留其他绑定与旧布局', () => {
+test('未知动作、脚本、无效组合和受保护控件逐条忽略，保留其他绑定与旧布局', () => {
   const base = '[Window]\nWidth=300\nHeight=100\n[Play]\n'
   assert.equal(layoutDocument(base).layout.items[0].bindings, undefined)
   for (const entry of ['OnClick=Next', '[More]\nOnClick=Stop', '[Progress]\nOnWheelUp=Next',
