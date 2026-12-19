@@ -28,9 +28,39 @@ function select(index: number) {
 }
 function shift(step: number) { select(current.value + step) }
 
+const turnDistance = 32
 const delta = ref(0)
 let drag: { id: number; start: number } | undefined
 let swiped = false
+
+const wheelGap = 160
+let wheelDistance = 0
+let lastWheelAt = 0
+let lastTurnAt = -Infinity
+let wheelDirection = 0
+function turnByWheel(e: WheelEvent) {
+  if (total.value < 2 || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
+  const amount = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+  if (!amount) return
+  e.preventDefault()
+  if (drag) return
+
+  // 触控板会连续发送小位移。停顿或反向后立即开始新一轮，惯性期间限制翻卡频率。
+  const direction = Math.sign(amount)
+  if (direction !== wheelDirection || e.timeStamp - lastWheelAt > wheelGap) {
+    wheelDirection = direction
+    wheelDistance = 0
+    lastTurnAt = -Infinity
+  }
+  lastWheelAt = e.timeStamp
+  if (e.timeStamp - lastTurnAt < wheelGap) return
+  wheelDistance += Math.abs(amount)
+  if (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL && wheelDistance < turnDistance) return
+  wheelDistance = 0
+  lastTurnAt = e.timeStamp
+  shift(direction)
+}
+
 function start(e: PointerEvent) {
   if (!e.isPrimary || e.button || total.value < 2) return
   swiped = false
@@ -50,7 +80,7 @@ function finish(e: PointerEvent) {
   drag = undefined
   const dx = delta.value
   delta.value = 0
-  if (e.type === 'pointerup' && Math.abs(dx) >= 32) shift(dx < 0 ? 1 : -1)
+  if (e.type === 'pointerup' && Math.abs(dx) >= turnDistance) shift(dx < 0 ? 1 : -1)
 }
 function choose(e: MouseEvent, offset: number) {
   if (!e.detail || !swiped) shift(offset)
@@ -70,7 +100,7 @@ function choose(e: MouseEvent, offset: number) {
         </select>
       </label>
     </div>
-    <div class="carousel" role="group" aria-label="播放器皮肤"
+    <div class="carousel" role="group" aria-label="播放器皮肤" @wheel="turnByWheel"
       @keydown.left.prevent="shift(-1)" @keydown.right.prevent="shift(1)"
       @keydown.home.prevent="select(0)" @keydown.end.prevent="select(total - 1)">
       <button type="button" class="arrow previous" aria-label="上一款皮肤" :disabled="total < 2" @click="shift(-1)">

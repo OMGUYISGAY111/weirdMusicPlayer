@@ -262,6 +262,12 @@ internal static class DesktopChecks
         await MouseClick(".skin-card .choose[aria-pressed=true]", 70);
         await Wait("document.querySelector('#skin-scale').value === '125'");
         Check(true, "卡片循环切换，拖动仅翻一张并保留原倍率");
+        await MouseClick(".skin-carousel .track", wheel: -120);
+        await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]').title === '经典简约'");
+        await MouseClick(".skin-carousel .track", wheel: 120);
+        await Wait("document.querySelector('#skin-scale').value === '125'");
+        Check(await Js("document.querySelector('.settings-body').scrollTop === 0"),
+            "卡片区滚轮向下循环到首款、向上回到末款，设置页保持原位");
         await Wait("getComputedStyle(document.querySelector('.mp-player')).backgroundImage.includes('skin://images/')");
         Check(await Js("!!document.querySelector('.mp-play svg')"), "单张背景生效，未提供按钮时保留默认图标");
         var hover = Path.Combine(folder, "play-hover.png");

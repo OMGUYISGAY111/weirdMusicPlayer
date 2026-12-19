@@ -540,6 +540,25 @@ X=310`
     await tick()
   `)
   check('通过名称可直达当前窗口之外的皮肤', await selected() === '轻触')
+  const wheel = await run(`
+    const track = find('.skin-carousel .track')
+    const send = (target, options) => target.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, ...options,
+    }))
+    const initial = settings.activeSkin.id
+    const free = send(track, { deltaY: 100, ctrlKey: true }) &&
+      send(find('.skin-carousel .heading'), { deltaY: 100 }) && settings.activeSkin.id === initial
+    const small = !send(track, { deltaX: 12, deltaY: -1 }) && settings.activeSkin.id === initial
+    for (let i = 0; i < 12; i++) send(track, { deltaX: 12, deltaY: -1 })
+    const next = settings.activeSkin.label
+    send(track, { deltaX: -48 })
+    const back = settings.activeSkin.id === initial
+    send(track, { deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_LINE })
+    return { free, small, next, back, line: settings.activeSkin.label }
+  `)
+  check('触控板横滑合并连续小位移，反向和按行滚动可立即翻卡',
+    wheel.small && wheel.next === 'Headphones · 竖向播放器' && wheel.back && wheel.line === wheel.next, wheel)
+  check('不拦截 Ctrl 滚轮和卡片区外的滚动', wheel.free, wheel)
   await page.send('Emulation.setDeviceMetricsOverride', { width: 440, height: 600, deviceScaleFactor: 1, mobile: false })
   const fits = await run(`
     await tick()
