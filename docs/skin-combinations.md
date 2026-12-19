@@ -20,3 +20,15 @@
 以唱臂为例，播放起点为 13°，进度偏移为 0° 到 20°。播放到一半时角度为 23°，暂停后回到 −4°。改变支点只改变旋转中心。若还要让整组滑入，用分组位移移动图层，让内部视觉层承担发光效果，避免两个配置同时写旋转。
 
 排查时先单独打开每个效果，再同时打开，最后依次关闭。角度异常看 LayoutPlayer.vue 的 pose，动作顺序看 interactions.ts，样式未生效看 skinCss.ts 的编译诊断。只有桌面出现的裁切差异再检查 DesktopWindow.cs。
+
+## 示例回归
+
+在仓库根目录运行 `node --test renderer/tests/skinCatalog.test.mjs` 检查配置、模拟播放和服务端渲染。再用 `pnpm dev:web` 启动前端，在另一个终端运行以下命令。Chrome 路径可按本机修改。
+
+```powershell
+node tools/ui-check/searchBar.mjs --skin-samples --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+```
+
+脚本使用独立浏览器配置。在同一播放条依次检查薄荷横条的双表面、夜航唱片的暂停角度、橘色磁带的双转速、轻触的封面开关、游标展开、声浪与潮汐换色，最后切回游标检查复位。缺少必需文件或解析出现诊断会失败。
+
+测试直接读取仓库样本，用内存中的图片替代宿主协议。真实音频响应、原生窗口穿透、连续拖动仍需分别使用桌面测试或交互测试验证。

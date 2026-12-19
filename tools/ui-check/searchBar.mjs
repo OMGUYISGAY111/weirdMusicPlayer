@@ -142,6 +142,7 @@ async function openPage() {
 
 async function run() {
   if (args.includes('--compact') && !CHROME) throw new Error('紧凑模式测试需要 --chrome 创建临时配置');
+  if (args.includes('--skin-samples') && !CHROME) throw new Error('示例测试需要 --chrome 创建临时配置');
   if (CHROME) {
     if (!existsSync(CHROME)) throw new Error(`找不到浏览器：${CHROME}`);
     profile = mkdtempSync(join(tmpdir(), 'musicplayer-ui-check-'));
@@ -160,6 +161,11 @@ async function run() {
 
   await waitForCdp();
   const page = await openPage();
+  if (args.includes('--skin-samples')) {
+    const { checkSkinSamples } = await import('./skinSamples.mjs');
+    try { await checkSkinSamples(page, check); } finally { page.close(); }
+    return;
+  }
   if (args.includes('--iris')) {
     const { checkIris } = await import('./iris.mjs');
     try { await checkIris(page, check); } finally { page.close(); }
