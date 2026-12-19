@@ -4,6 +4,7 @@ import { createMediaElementController } from '@/playback/mediaElementController'
 import { createDemoTone } from '@/playback/demoTone'
 import { SEEK_SECONDS, clamp01 } from '@/playback/levels'
 import { usePlayer } from '@/skins/usePlayer'
+import { useDrawerDrag } from '@/skins/useDrawerDrag'
 import { useProgress } from '@/skins/useProgress'
 import { formatTimecode } from '@/lib/format'
 
@@ -20,30 +21,15 @@ const expanded = ref(false)
 const irisForm = computed(() => expanded.value ? 'open' : player.playing ? 'play' : 'rest')
 const sleeping = computed(() => irisForm.value === 'rest')
 const magnification = computed(() => Math.min(1.2, width.value / 1002))
-const pull = ref<number>()
-const travel = computed(() => pull.value ?? Number(expanded.value))
+const drawer = useDrawerDrag((_, open) => { expanded.value = open ?? !expanded.value })
+const { dragging } = drawer
+const travel = computed(() => dragging.value?.progress ?? Number(expanded.value))
 const aperture = computed(() => player.playing ? 1 : clamp01(travel.value * 2))
-let grip: { id: number; y: number; start: number } | undefined
 // 机身以中心定位，拨片的屏幕行程要扣除机身向上移动的半个高度增量。
 const lift = 142
 const stroke = 168
 function grab(event: PointerEvent) {
-  if (event.button || !event.isPrimary || grip) return
-  const button = event.currentTarget as HTMLElement
-  button.setPointerCapture(event.pointerId)
-  grip = { id: event.pointerId, y: event.clientY, start: travel.value }
-}
-function slide(event: PointerEvent) {
-  if (grip?.id !== event.pointerId) return
-  const dy = event.clientY - grip.y
-  if (pull.value === undefined && Math.abs(dy) < 4) return
-  pull.value = clamp01(grip.start + dy / ((stroke - lift / 2) * magnification.value))
-}
-function release(event: PointerEvent) {
-  if (grip?.id !== event.pointerId) return
-  if (event.type === 'pointerup') expanded.value = pull.value === undefined ? !expanded.value : pull.value >= .5
-  pull.value = undefined
-  grip = undefined
+  drawer.begin(event, 'console', travel.value, 0, (stroke - lift / 2) * magnification.value)
 }
 const observer = new ResizeObserver(([entry]) => { width.value = entry!.contentRect.width })
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -99,10 +85,10 @@ onBeforeUnmount(() => {
     </header>
 
     <section ref="bench" class="bench" aria-label="机械播放器">
-      <div class="machine" :data-form="irisForm" :data-running="player.playing" :class="{ dragging: pull !== undefined }"
+      <div class="machine" :data-form="irisForm" :data-running="player.playing" :class="{ dragging: !!dragging }"
         :style="{ width: (340 + 480 * aperture + 140 * travel) + 'px', height: (340 + lift * travel) + 'px',
           '--mp-travel': travel, '--mp-aperture': aperture, transform: 'translate(-50%, -50%) scale(' + magnification + ')' }">
-        <div class="sled" :inert="!expanded || pull !== undefined">
+        <div class="sled" :inert="!expanded || !!dragging">
           <div class="post"></div><div class="post"></div>
           <div class="console">
             <i class="bolt"></i>
@@ -185,7 +171,7 @@ onBeforeUnmount(() => {
         </div>
         <button class="latch" :style="{ top: 300 + stroke * travel + 'px' }"
           :aria-label="expanded ? '收起控制台' : '展开控制台'" :aria-expanded="expanded"
-          @pointerdown="grab" @pointermove="slide" @pointerup="release" @pointercancel="release" @lostpointercapture="release"
+          @pointerdown="grab" v-on="drawer.events"
           @click="!$event.detail && (expanded = !expanded)">
           <svg viewBox="0 0 24 24"><path d="m5 10 7 6 7-6"/></svg>
         </button>

@@ -6,7 +6,8 @@ import VolumeControl from '@/features/VolumeControl.vue'
 import { formatTimecode } from '@/lib/format'
 import { useArtwork } from './artwork'
 import { host } from '@/bridge/host'
-import { VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { useDrawerDrag } from './useDrawerDrag'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
@@ -29,14 +30,18 @@ function stop() {
   player.seekTo(0)
 }
 const expanded = ref(new Set<string>())
+const drawer = useDrawerDrag(toggle)
+const { dragging } = drawer
 let drawerRevision = 0
 function toggle(key: string, open?: boolean) {
+  drawer.cancel()
   drawerRevision++
   const groups = expanded.value
   if (open ?? !groups.has(key)) groups.add(key)
   else groups.delete(key)
 }
-watch(() => layout, () => { drawerRevision++; expanded.value.clear(); selectedEffect.value = undefined })
+watch(() => layout, () => { drawer.cancel(); drawerRevision++; expanded.value.clear(); selectedEffect.value = undefined })
+watch(dragging, (drag, before) => { if (drag && !before) drawerRevision++ }, { flush: 'sync' })
 onBeforeUnmount(() => { drawerRevision++ })
 
 async function waitDrawer(group: string) {
@@ -48,7 +53,7 @@ async function waitDrawer(group: string) {
   const transitions = [...canvas.value.querySelectorAll<HTMLElement>('.piece[data-group]')]
     .filter(el => el.dataset.group === group)
     .flatMap(el => el.getAnimations())
-    .filter(a => a instanceof CSSTransition && ['filter', 'translate'].includes(a.transitionProperty))
+    .filter(a => a instanceof CSSTransition && ['filter', 'translate', DRAWER_PROGRESS].includes(a.transitionProperty))
   const results = await Promise.allSettled(transitions.map(a => a.finished))
   return revision === drawerRevision && results.every(result => result.status === 'fulfilled')
 }
@@ -66,6 +71,16 @@ const splitVolume = computed(() => hasSeparateMute(layout))
 const progress = computed(() => `${ratio.value * 100}%`)
 const canvas = ref<HTMLElement>()
 const BUTTON_TARGET = 36
+
+function grabDrawer(event: PointerEvent, item: SkinPart) {
+  if (!canvas.value || !item.closed || !item.target) return
+  const rect = canvas.value.getBoundingClientRect()
+  // 快速反向时从屏幕上的过渡位置接手，避免跳到上一动作的终点。
+  const value = getComputedStyle(event.currentTarget as HTMLElement).getPropertyValue(DRAWER_PROGRESS)
+  drawer.begin(event, item.target, Number(value),
+    (item.x - item.closed.x) * rect.width / layout.width,
+    (item.y - item.closed.y) * rect.height / layout.height)
+}
 
 // 按实际 CSS 像素计算，滑杆的透明输入区也算障碍。每对控件在间距较大的轴上各取一半。
 function fitButtonTargets(root: HTMLElement) {
@@ -151,14 +166,21 @@ function pose(item: SkinPart): CSSProperties {
 const placed = computed(() => layout.items.map(item => {
   const base = placement(item)
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
-  const style = computed(() => ({
-    ...base, ...pose(item),
-    translate: item.closed && isClosed(item)
-      ? units(item.closed.x - item.x) + ' ' + units(item.closed.y - item.y) : undefined,
-  }))
+  const style = computed(() => {
+    const amount = item.group && dragging.value?.group === item.group
+      ? dragging.value.progress : Number(!isClosed(item))
+    const closed = item.closed
+    return {
+      ...base, ...pose(item),
+      [DRAWER_PROGRESS]: item.group ? amount : undefined,
+      translate: closed ? units((closed.x - item.x) * (1 - amount)) + ' ' +
+        units((closed.y - item.y) * (1 - amount)) : undefined,
+    }
+  })
   const bindings = editing || preview ? undefined : activeBindings(item, player)
   const clickable = bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
-  return { item, bindings, clickable, get style() { return style.value }, get text() { return caption(item) } }
+  const handle = !editing && isDrawerHandle(item)
+  return { item, bindings, clickable, handle, get style() { return style.value }, get text() { return caption(item) } }
 }))
 function isClosed(item: SkinPart) {
   return !editing && !!item.group && !expanded.value.has(item.group)
@@ -188,11 +210,12 @@ function caption(item: SkinPart) {
   <div class="layout-player" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
     <div ref="canvas" class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <TransitionGroup name="drawer" @after-leave="canvas && fitButtonTargets(canvas)" @before-leave="el => el.setAttribute('inert', '')">
-        <div v-for="{ item, style, text, bindings, clickable } in visible" :key="item.key" class="piece" :data-part="item.key"
+        <div v-for="{ item, style, text, bindings, clickable, handle } in visible" :key="item.key" class="piece" :data-part="item.key"
           v-gestures="bindings" :data-interactive="bindings ? '' : undefined"
           :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
           :aria-label="clickable ? text || item.key : undefined"
-          :data-group="item.group" :data-slide="item.closed ? String(isClosed(item)) : undefined"
+          :data-group="item.group" :data-slide="item.closed ? style[DRAWER_PROGRESS] : undefined"
+          :data-pulling="dragging && dragging.group === item.group ? '' : undefined"
           :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
           v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
           :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
@@ -215,8 +238,10 @@ function caption(item: SkinPart) {
               <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" />
             </FeatureSlot>
             <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
-              :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" @click="toggle(item.target!)">
-              <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" />
+              :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" :class="{ handle }"
+              @pointerdown="handle && grabDrawer($event, item)" v-on="handle ? drawer.events : {}"
+              @click="(!handle || !$event.detail) && toggle(item.target!)">
+              <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" draggable="false" />
               <template v-else-if="!item.hotspot">{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
             </button>
             <img v-else-if="item.source && art[item.source]" class="decoration"
@@ -250,6 +275,7 @@ function caption(item: SkinPart) {
 </template>
 
 <style scoped>
+@property --mp-drawer { syntax: '<number>'; inherits: true; initial-value: 0; }
 .layout-player {
   container-type: inline-size;
   width: min(100%, calc(var(--mp-design-width) * var(--mp-skin-factor, 1)), calc(var(--mp-layout-limit, 60dvh) * var(--mp-aspect)));
@@ -265,9 +291,11 @@ function caption(item: SkinPart) {
 .effect-selector button { background: transparent; color: inherit; border: none; padding: 0; cursor: pointer; }
 .group-switch { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .group-switch .decoration { inset: 0; }
+.group-switch.handle { cursor: grab; touch-action: none; user-select: none; }
+.group-switch.handle:active { cursor: grabbing; }
 .drawer-leave-active { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .piece[data-slide] { transition: translate 120ms linear; }
+  .piece[data-slide] { transition: translate 120ms linear, --mp-drawer 120ms linear; }
   .piece.drawer-enter-active, .piece.drawer-leave-active { transition: filter 120ms ease; }
   .drawer-enter-from, .drawer-leave-to { filter: opacity(0); }
   :is(.drawer-enter-active, .drawer-leave-active) > .visual { transition: translate 120ms ease; }
@@ -280,6 +308,12 @@ function caption(item: SkinPart) {
     transition-duration: var(--mp-transition-duration);
     transition-timing-function: var(--mp-transition-easing);
   }
+  .piece.has-transition[data-slide] {
+    transition-property: transform, opacity, translate, --mp-drawer;
+    transition-duration: var(--mp-transition-duration), var(--mp-transition-duration), 120ms, 120ms;
+    transition-timing-function: var(--mp-transition-easing), var(--mp-transition-easing), linear, linear;
+  }
+  .piece[data-pulling] { transition: none !important; }
 }
 .visual {
   position: relative; width: 100%; height: 100%; display: grid;

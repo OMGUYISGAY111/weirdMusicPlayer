@@ -6,6 +6,7 @@ import { opensGroup, readInteractions, type Bindings, type Condition, type Gestu
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
 export const MAX_LAYOUT_SIZE = 4096
 export const PROGRESS_THUMB = { min: 10, ratio: 1.6 } as const
+export const DRAWER_PROGRESS = '--mp-drawer'
 
 // 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
 const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'more'] as const satisfies readonly (FeatureId | 'more')[]
@@ -85,6 +86,11 @@ export interface SkinLayout extends Box {
 }
 export function hasSeparateMute(layout: SkinLayout) {
   return layout.items.some(item => item.kind === 'mute')
+}
+
+export function isDrawerHandle(item: SkinPart) {
+  return !!item.target && item.target === item.group && !!item.closed &&
+    (item.closed.x !== item.x || item.closed.y !== item.y)
 }
 
 /** 配置中的数字是设计稿像素。只接受有限数、枚举和纯色，原始配置不拼进 CSS。 */
@@ -197,15 +203,17 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const opacity = f.number('opacity', 0, 1, 1)
     const motion = f.motion(kind, box)
     if (!opacity && !motion?.playingOpacity) continue
-    const group = f.values.get('group')?.toLowerCase()
     const target = kind === 'toggle' ? f.values.get('target')?.toLowerCase() ?? name.slice(kind.length + 1) : undefined
+    const closedX = f.values.get('closedx')
+    const closedY = f.values.get('closedy')
+    const sliding = !!(closedX || closedY)
+    const group = f.values.get('group')?.toLowerCase() || (sliding ? target : undefined)
     if (target === '') f.invalid('group', '开关需要组名，例如 [Toggle.left]')
     if (group && kind === 'play') f.invalid('group', '播放必须始终可见')
-    const sliding = f.values.get('closedx') !== undefined || f.values.get('closedy') !== undefined
-    if (sliding && (!alphaClip || !group)) f.invalid('group', '滑动图层需指定 Group 并开启 AlphaClip')
+    if (sliding && !group) f.invalid('group', '滑动图层需指定 Group')
     const closed = sliding ? {
-      x: f.number('closedx', 0, canvas.width - box.width, x),
-      y: f.number('closedy', 0, canvas.height - box.height, y),
+      x: closedX ? f.number('closedx', 0, canvas.width - box.width) : x,
+      y: closedY ? f.number('closedy', 0, canvas.height - box.height) : y,
     } : undefined
     const alternate = target && f.values.get('closedsource')?.toLowerCase().replace(/\.png$/, '')
     const closedSource = DECORATIONS.find(asset => asset === alternate)
@@ -233,6 +241,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   if (surfaces.length > 12) throw new Error(`${sections.get(surfaces[12].key)!.at()} 独立表面最多 12 块`)
   if (surfaces.length && !alphaClip) {
     for (const item of items) {
+      if (item.closed) fields(item.key).invalid('group', '使用独立表面时滑动图层需开启 AlphaClip')
       if (!surfaces.some(s => (!s.group || s.group === item.group) && item.x >= s.x && item.y >= s.y &&
         item.x + item.width <= s.x + s.width && item.y + item.height <= s.y + s.height)) {
         throw new Error(`${sections.get(item.key)!.at()} 必须放在一个独立表面内`)

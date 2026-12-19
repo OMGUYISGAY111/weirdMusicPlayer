@@ -85,12 +85,21 @@ L4.2 提供五个随音乐变化的 CSS 变量，取值均为 0 到 1。把 [声
 | `[data-muted="true"]` | 与喇叭图标一致，开启静音或音量为零时为 true |
 | `[data-desktop="true"]` | 桌面模式窗口启用时为 true |
 | `--mp-progress`、`--mp-volume` | 0 到 1，未知进度或静音时对应值为 0 |
+| `--mp-drawer` | 当前图层所属分组的行程，0 收起，1 展开。拖动时连续变化，与播放进度无关 |
 | `--mp-current-time`、`--mp-duration` | 当前时间及总时长，单位为秒 |
 | `--mp-scale` | 皮肤缩放倍率，默认 1 |
 
 根节点状态可组合，后面可接一个图层。支持逗号分组、`:hover`、`:active`、`:focus-within` 和 `::before`、`::after`。伪元素用 `content: ""`，自动绝对定位铺满且不拦截点击。建议在自由布局的视觉层使用。
 
 ## 样式范围
+
+[游标](../examples/skins/游标/skin.css) 让刻度盘跟随[抽屉拨片](skin-layout.md#可拖动抽屉)转动。刻度盘和拨片属于同一组，刻度盘的收起坐标与展开坐标相同，所以全程可见。
+
+```css
+[data-part="shape.ring"] {
+  rotate: calc(var(--mp-drawer) * 270deg);
+}
+```
 
 支持变换、透明度、颜色、渐变、圆角、阴影、滤镜、过渡及具名关键帧。名称用英文字母或下划线开头，后接字母、数字、下划线或连字符。各播放器的关键帧名称独立。图片使用已加载的素材变量，例如 `background-image: var(--mp-art-art-1)` 对应 `art-1.png`。
 

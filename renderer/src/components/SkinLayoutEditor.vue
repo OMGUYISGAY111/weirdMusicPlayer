@@ -196,6 +196,9 @@ function chooseImage(slot: keyof SkinAssets | 'source', data?: string, existing?
   else pictures[slot] = data
   change(text, selected.value, pictures)
 }
+function closedCoordinate(key: string) {
+  return doc.value?.sections.get(selected.value)?.entries.get(key.toLowerCase())?.value ?? ''
+}
 function update(key: string, event: Event) {
   const input = event.target as HTMLInputElement
   const value = input.value
@@ -205,7 +208,7 @@ function update(key: string, event: Event) {
     change(placePart(current, part, { ...part, [key]: Number(value) }))
   } else change(editSection(current, selected.value, { [key]: value }))
   if (doc.value === current) {
-    input.value = String(Reflect.get(part ?? current.layout, key) ?? '')
+    input.value = key.startsWith('Closed') ? closedCoordinate(key) : String(Reflect.get(part ?? current.layout, key) ?? '')
   }
 }
 function add(event: Event) {
@@ -557,6 +560,18 @@ defineExpose({ requestClose })
               <option value="">常显</option>
               <option v-for="group in groups" :key="group" :value="group">{{ group }}</option>
             </select></label>
+            <template v-if="item.target || item.group">
+              <p v-if="layout.split" class="full">独立表面的滑动需要先开启画布的「按背景裁切」。</p>
+              <template v-else>
+                <p class="full">{{ item.target && (!item.group || item.group === item.target)
+                  ? '开关控制「' + item.target + '」。填入不同的收起坐标，保存后可沿两点之间拖动。'
+                  : '填写收起位置可随分组滑动。留空的轴沿用展开坐标。' }}</p>
+                <label v-for="axis in ['X', 'Y']" :key="axis">收起 {{ axis }}
+                  <input type="number" :name="'Closed' + axis" :value="closedCoordinate('Closed' + axis)"
+                    :placeholder="String(axis === 'X' ? item.x : item.y)" @change="update('Closed' + axis, $event)" />
+                </label>
+              </template>
+            </template>
             <label>层级<input type="number" name="zindex" :value="item.zIndex" @change="update('zIndex', $event)" /></label>
             <label>不透明度<input type="number" name="opacity" step=".05" :value="item.opacity" @change="update('opacity', $event)" /></label>
             <label v-if="item.kind !== 'surface'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>

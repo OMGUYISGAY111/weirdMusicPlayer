@@ -103,8 +103,8 @@ function snapEdge(value: number, delta: number, step: number, min: number, max: 
 // 画布没有父容器。保持各图层的设计坐标，缩小到最外侧控件就停下。
 export function dragCanvas(doc: LayoutDocument, handle: Handle, dx: number, dy: number, step: number) {
   const { width, height, items } = doc.layout
-  const minWidth = Math.max(...items.map(p => p.x + p.width))
-  const minHeight = Math.max(...items.map(p => p.y + p.height))
+  const minWidth = Math.max(...items.map(p => Math.max(p.x, p.closed?.x ?? 0) + p.width))
+  const minHeight = Math.max(...items.map(p => Math.max(p.y, p.closed?.y ?? 0) + p.height))
   const w = snapEdge(width, handle.includes('w') ? -dx : handle.includes('e') ? dx : 0, step, minWidth, MAX_LAYOUT_SIZE)
   const h = snapEdge(height, handle.includes('n') ? -dy : handle.includes('s') ? dy : 0, step, minHeight, MAX_LAYOUT_SIZE)
   const changes: Changes = {}

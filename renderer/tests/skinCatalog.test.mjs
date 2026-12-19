@@ -26,7 +26,7 @@ const { runActions, activeBindings, matchesCondition } = await vite.ssrLoadModul
 const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
 test('速查表覆盖真实清单，并按当前图层、分组、素材和样式变化', async () => {
   const { referenceSections } = await vite.ssrLoadModule('/src/skins/reference.ts')
-  const { LAYOUT_PARTS } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const { LAYOUT_PARTS, DRAWER_PROGRESS } = await vite.ssrLoadModule('/src/skins/layout.ts')
   const { PLAYBACK_VARIABLES, CSS_PROPERTIES, CSS_FUNCTIONS, partSelector, musicVariable, artVariable } = await vite.ssrLoadModule('/src/skins/skinCss.ts')
   const { MUSIC_CHANNELS } = await vite.ssrLoadModule('/src/playback/music.ts')
   const { EVENTS, CONDITIONS, actionOptions } = await vite.ssrLoadModule('/src/skins/interactions.ts')
@@ -36,7 +36,7 @@ test('速查表覆盖真实清单，并按当前图层、分组、素材和样�
   for (const s of sections) assert.equal(new Set(s.rows.map(r => r.code)).size, s.rows.length, s.title)
   const codes = entries.map(row => row.code)
   for (const key of LAYOUT_PARTS) assert.ok(codes.some(code => code.split(/[.\]]/)[0] === '[' + key), key)
-  for (const key of [...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable), ...ASSET_KEYS.map(artVariable), '--mp-extra'])
+  for (const key of [DRAWER_PROGRESS, ...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable), ...ASSET_KEYS.map(artVariable), '--mp-extra'])
     assert.equal(codes.filter(code => code.startsWith('var(' + key + ')') || code.startsWith('var(' + key + ',')).length, 1, key)
   for (const key of [...Object.keys(CONDITIONS), ...actionOptions(items).map(a => a.key),
     ...Object.keys(EVENTS).flatMap(k => [k + '=', k + 'When=Playing']),
@@ -577,6 +577,34 @@ test('图层开关可共用目标，滑动表面收起坐标受画布限制', ()
   assert.throws(() => layoutDocument(ini.replace('LEFT', 'right')), /Toggle.right/)
   assert.throws(() => layoutDocument(ini.replace('ClosedX=70', 'ClosedX=280')), /closedx/)
   assert.throws(() => layoutDocument(ini.replace('[Play]', '[Play]\nGroup=left')), /始终可见/)
+})
+
+test('游标开关沿收起坐标拖动，同组静止装饰、普通开关和跨组开关不触发拖动', async () => {
+  const { isDrawerHandle } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const ini = readFileSync(new URL('../../examples/skins/游标/skin.ini', import.meta.url), 'utf8')
+  const doc = layoutDocument(ini)
+  const [handle] = doc.layout.items.filter(isDrawerHandle)
+  assert.equal(handle.key, 'toggle.mix')
+  assert.equal(handle.group, 'mix')
+  assert.deepEqual(handle.closed, { x: 392, y: handle.y })
+  assert.equal(doc.layout.items.filter(isDrawerHandle).length, 1)
+  const cleared = layoutDocument(editSection(doc, handle.key, { ClosedX: '' }))
+  assert.equal(cleared.layout.items.find(p => p.key === handle.key).group, undefined)
+  assert.equal(cleared.layout.items.some(isDrawerHandle), false)
+  const other = layoutDocument(ini + '\n[Toggle.side]\nTarget=side\nGroup=mix\nClosedX=20')
+  assert.equal(other.layout.items.some(p => p.key === 'toggle.side' && isDrawerHandle(p)), false)
+  assert.throws(() => layoutDocument(ini + '\n[Surface.case]\nWidth=700\nHeight=144'), /AlphaClip/)
+  assert.throws(() => layoutDocument(ini + '\n[Shape.bad]\nClosedY=10'), /Group/)
+})
+
+test('抽屉支持斜向和逆向行程，缩小画布时保护收起端点', () => {
+  const ini = '[Window]\nWidth=300\nHeight=180\n[Play]\n[Toggle.A]\nX=50\nY=20\nClosedX=220\nClosedY=120'
+  const doc = layoutDocument(ini)
+  const { layout } = layoutDocument(dragCanvas(doc, 'se', -300, -180, 1))
+  assert.equal(layout.width, 256)
+  assert.equal(layout.height, 156)
+  assert.deepEqual(layout.items[1].closed, { x: 220, y: 120 })
+  assert.throws(() => layoutDocument(ini.replace('120', '160')), /closedy/)
 })
 
 test('WMP 抽屉可放内嵌队列，停止和效果切换沿用布局检查', () => {

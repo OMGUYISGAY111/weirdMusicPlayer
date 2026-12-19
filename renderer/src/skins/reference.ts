@@ -3,7 +3,7 @@ import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
 import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
-  EASINGS, LAYOUT_PARTS, PART_NAMES, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
+  DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
 } from './layout'
 import {
   CSS_FILTERS, CSS_FUNCTIONS, CSS_PROPERTIES, CSS_PSEUDO_CLASSES, CSS_PSEUDO_ELEMENTS, PLAYBACK_VARIABLES,
@@ -23,7 +23,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
   const target = partSelector(selected) || partSelector('')
   const group = groups[0] ?? '组名'
   const known = new Set([
-    ...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable),
+    DRAWER_PROGRESS, ...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable),
     ...Object.values(COLOR_VARIABLES), ...ASSET_KEYS.map(artVariable),
   ])
   const sections = [
@@ -32,6 +32,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       note: '在属性值中使用 var()。音乐信号为 0–1，暂停、静音或开启减少动态效果时归零。配色和 PNG 见「配色与图片」。',
       rows: [
         ...Object.entries(PLAYBACK_VARIABLES).map(([key, { hint }]) => variable(key, hint)),
+        variable(DRAWER_PROGRESS, '当前图层的分组行程 · 0 收起，1 展开，拖动时连续变化。需设置收起坐标才能全程显示。', ', 0'),
         ...MUSIC_CHANNELS.map(key => variable(musicVariable(key), channels[key] + ' · 0–1', ', 0')),
         entry(`${target} { rotate: calc(var(--mp-progress) * 1turn); }`, '示例 · 当前图层随进度旋转一圈'),
         entry(`${target} { scale: calc(1 + var(--mp-bass, 0) * .15); }`, '示例 · 低音推动图层缩放'),
@@ -93,7 +94,8 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Inline=1', '队列 · 在画布内显示列表'),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),
         entry(`Group=${group}`, '把图层加入分组'),
-        entry('ClosedX=0\nClosedY=0', '收起位置 · 需要 Group 和 [Window] 下的 AlphaClip=1'),
+        entry(`[Toggle.${group}]\nX=120\nClosedX=20\nText=拖动`, '可拖动开关 · 未写 Group 时跟随自己的目标组'),
+        entry('ClosedX=0\nClosedY=0', '分组收起位置 · 有独立表面时还需 AlphaClip=1'),
         entry('SpinRPM=6', '随播放每分钟旋转 6 圈，负数反向'),
         entry('Bind=Progress\nRotationFrom=-30\nRotationTo=30', '旋转绑定 · 跟随进度，可改用 Volume'),
         entry('PlayingOpacity=1\nPlayingRotation=15\nTransition=300', '播放时的不透明度、角度与过渡毫秒数'),

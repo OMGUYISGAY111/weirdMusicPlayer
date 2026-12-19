@@ -368,6 +368,94 @@ async function checkSkinControls(page, check) {
   const volume = await run(`return find('${slider}').valueAsNumber`)
   check('音量热区整块支持水平调节', volume > .15 && volume < .35, volume)
 
+  const vernier = new URL('../../examples/skins/游标/', import.meta.url)
+  const drawer = { name: '游标', assets: {}, ini: readFileSync(new URL('skin.ini', vernier), 'utf8'),
+    css: readFileSync(new URL('skin.css', vernier), 'utf8') }
+  const track = await run(`
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    window.hostApi.listSkins = async () => JSON.stringify({ folders: [${JSON.stringify(drawer)}], warnings: [] })
+    await useSkinCatalog().scan()
+    settings.selectSkin('external:vernier')
+    settings.setSkinScale(80)
+    await tick()
+    const canvas = find('.queue-dock .layout-canvas')
+    const box = canvas.getBoundingClientRect()
+    return { distance: box.width * (578 - 392) / 700, messages: useSkinCatalog().messages }
+  `)
+  check('游标示例配置和 CSS 无诊断', !track.messages.length, track)
+  const handle = '.queue-dock [data-part="toggle.mix"] button'
+  const grip = await page.box(handle)
+  const pull = (type, amount) => mouse(type, grip.cx + amount * track.distance, grip.cy)
+  const snap = () => run(`await new Promise(resolve => setTimeout(resolve, 260))
+    return find('${handle}').getAttribute('aria-expanded') === 'true' && !!find('.queue-dock .mp-volume-range')`)
+  await pull('mousePressed', 0)
+  await pull('mouseMoved', .65)
+  const middle = await run(`
+    await tick()
+    const grip = find('${handle}').getBoundingClientRect()
+    const light = find('.queue-dock [data-part="shape.light"] .visual')
+    return { x: grip.left + grip.width / 2, progress: +getComputedStyle(light).getPropertyValue('--mp-drawer'),
+      scale: parseFloat(getComputedStyle(light).scale), hidden: !find('.queue-dock .mp-volume-range') }
+  `)
+  check('缩放后拨片跟手，同组刻度随行程变化，松手前不展开音量', middle.hidden &&
+    Math.abs(middle.x - grip.cx - track.distance * .65) < 2 && Math.abs(middle.progress - .65) < .02 &&
+    Math.abs(middle.scale - .65) < .02, middle)
+  await pull('mouseMoved', .2)
+  await pull('mouseReleased', .2)
+  check('过半后折返不会触发额外点击', !await snap() && Math.abs((await page.box(handle)).cx - grip.cx) < 1)
+  await pull('mousePressed', 0)
+  await pull('mouseMoved', .8)
+  await run(`window.dispatchEvent(new Event('blur'))`)
+  await pull('mouseReleased', .8)
+  check('失焦取消拖动并恢复收起位置', !await snap() && Math.abs((await page.box(handle)).cx - grip.cx) < 1)
+  await pull('mousePressed', 0)
+  await pull('mouseMoved', .76)
+  await pull('mouseReleased', .76)
+  check('拨片松手过半吸附展开', await snap())
+  const dial = await page.box('.queue-dock .mp-volume-range')
+  await page.clickAt(dial.cx, dial.cy)
+  const level = await run(`return find('.queue-dock .mp-volume-range').valueAsNumber`)
+  check('展开后可以操作音量条', Math.abs(level - .5) < .02, level)
+  if (process.argv.includes('--screenshots')) {
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    const clip = await run(`find('[data-ui-trace]')?.setAttribute('hidden', '')
+      const {x,y,width,height} = find('.queue-dock .layout-canvas').getBoundingClientRect()
+      return {x, y, width, height, scale: 1.5}`)
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip })
+    await run(`find('[data-ui-trace]')?.removeAttribute('hidden')`)
+    await mkdir('artifacts/ui-check', { recursive: true })
+    await writeFile('artifacts/ui-check/vernier.png', Buffer.from(data, 'base64'))
+  }
+  await page.clickAt(grip.cx + track.distance, grip.cy)
+  check('轻点拨片收起', !await snap())
+  await run(`find('${handle}').focus()`)
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', {
+    type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : '',
+  })
+  check('键盘仍能展开拨片', await snap())
+  const coordinates = await run(`
+    settings.open = true
+    await tick()
+    find('.edit-layout').click()
+    await tick()
+    find('[data-layer="toggle.mix"]').click()
+    await tick()
+    const x = find('[name="ClosedX"]')
+    const initial = x.value === '392' && find('[name="ClosedY"]').value === ''
+    x.value = '420'
+    x.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+    const changed = x.value === '420' && !find('.save-layout').disabled
+    find('.layout-editor .undo').click()
+    await tick()
+    const restored = find('[name="ClosedX"]').value === '392'
+    find('.layout-editor .back').click()
+    settings.hide()
+    await tick()
+    return initial && changed && restored
+  `)
+  check('布局编辑器可以修改和撤销拨片收起位置', coordinates)
+
   const sequence = `[Window]
 Width=360
 Height=100

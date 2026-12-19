@@ -1,0 +1,31 @@
+[data-part="shape.ring"] {
+  background-image: radial-gradient(circle, #21272a 57%, transparent 58%, transparent 65%, #191f21 66%),
+    repeating-conic-gradient(#d5d2c7 0deg 1deg, transparent 1deg 9deg);
+  box-shadow: 0 2px 3px #0006;
+  rotate: calc(var(--mp-drawer) * 270deg);
+}
+[data-part="shape.ring"]::after {
+  content: "";
+  background-image: radial-gradient(circle at 50% 6%, #ff702a 3%, transparent 4%);
+}
+[data-part="shape.bay"] {
+  background-image: linear-gradient(135deg, #353a39, #171c1d);
+  box-shadow: inset 0 3px 6px #0009, 0 1px 1px #fff;
+}
+[data-part="shape.scale"], [data-part="shape.light"] {
+  background-image: repeating-linear-gradient(90deg, transparent 0 2px, #272d2c 2px 8px);
+}
+[data-part="shape.light"] {
+  transform-origin: left;
+  scale: var(--mp-drawer) 1;
+}
+[data-part="toggle.mix"] {
+  background-image: linear-gradient(#fffef4, #babcb7);
+  box-shadow: inset 0 1px 1px white, 0 2px #888b87, 0 4px 6px #000a;
+}
+[data-part="label.hint"] {
+  opacity: calc(1 - var(--mp-drawer));
+}
+[data-part="volume"] {
+  background-color: transparent;
+}
