@@ -191,6 +191,7 @@ function pose(item: SkinPart): CSSProperties {
     transform: angle || motion ? `rotate(${angle}deg)` : undefined,
   }
 }
+const drawerGroups = computed(() => new Set(layout.items.filter(isDrawerHandle).map(item => item.group)))
 const placed = computed(() => layout.items.map(item => {
   const base = placement(item)
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
@@ -244,6 +245,7 @@ function caption(item: SkinPart) {
           :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
           :aria-label="clickable ? text || item.key : undefined"
           :data-group="item.group" :data-slide="item.closed ? style[DRAWER_PROGRESS] : undefined"
+          :data-drawer-content="!item.closed && item.group && drawerGroups.has(item.group) ? '' : undefined"
           :data-pulling="dragging && dragging.group === item.group ? '' : undefined"
           :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
           v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
@@ -325,7 +327,15 @@ function caption(item: SkinPart) {
 .group-switch.handle { cursor: grab; touch-action: none; user-select: none; }
 .group-switch.handle:active { cursor: grabbing; }
 .drawer-leave-active { pointer-events: none; }
+/* 只有展开坐标的内容不能跟随底板。保留节点，折返时沿用列表滚动位置。 */
+.piece[data-drawer-content]:is([data-pulling], .drawer-leave-active, .drawer-enter-from) {
+  visibility: hidden;
+}
 @media (prefers-reduced-motion: no-preference) {
+  /* 折返或失焦后，等底板吸附到展开位置再显示内容。 */
+  .piece[data-drawer-content]:not([data-pulling], .drawer-leave-active, .has-transition) {
+    transition: visibility 0s 120ms;
+  }
   .folding > .layout-canvas:not([data-pulling]) { transition: width 120ms linear, height 120ms linear; }
   .piece[data-slide] { transition: translate 120ms linear, --mp-drawer 120ms linear; }
   .piece.drawer-enter-active, .piece.drawer-leave-active { transition: filter 120ms ease; }

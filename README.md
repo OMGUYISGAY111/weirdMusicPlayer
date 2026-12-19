@@ -15,6 +15,7 @@
 | [播放](docs/playback.md) | AudioPlayer、播放分层、`stream://`、B站 / YouTube、封面缓存、播放器布局与下载 |
 | [搜索](docs/search.md) | 搜索流程、搜索模式圆点、UI 诊断、站点注册表 |
 | [歌单](docs/playlists.md) | 多播放列表、独立播放队列、导入导出 |
+| [Headspace 皮肤](docs/wmp.md#headspace) | 左右抽屉可独立拖动，固定位置的控件只在抽屉展开后显示 |
 | [IRIS 01 · 鸢尾机械播放器](docs/iris.md) | 独立交互实验，拉动拨片在休眠、播放和完全展开之间变形 |
 | [伸缩画布 · 游标](docs/skin-layout.md#伸缩画布) | 拖动拨片改变外框宽高，按钮保持原尺寸。可在布局编辑器选择分组和收起尺寸 |
 | [皮肤速查表](docs/skin-css.md#皮肤速查表) | CSS 和布局编辑器内搜索、复制变量和事件，按当前皮肤生成选择器与分组动作 |

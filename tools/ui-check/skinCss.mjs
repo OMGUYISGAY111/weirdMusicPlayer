@@ -368,6 +368,35 @@ async function checkSkinControls(page, check) {
   const volume = await run(`return find('${slider}').valueAsNumber`)
   check('音量热区整块支持水平调节', volume > .15 && volume < .35, volume)
 
+  if (process.env.WMP_SKINS) {
+    const headspace = readFileSync(process.env.WMP_SKINS + '/WMP Headspace/skin.ini', 'utf8')
+    await run(`
+      const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+      const folder = { name: 'headspace', assets: {}, ini: ${JSON.stringify(headspace)} }
+      window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
+      await useSkinCatalog().scan()
+      settings.selectSkin('external:headspace')
+      await tick()
+    `)
+    const ear = '.queue-dock [data-part="toggle.handletrack"] button'
+    const closed = await page.box(ear)
+    await page.clickAt(closed.cx, closed.cy)
+    const queueState = (delay = 0) => run(`
+      await new Promise(resolve => setTimeout(resolve, ${delay}))
+      await tick()
+      return ['.embedded-queue', '.embedded-queue select', '[data-part="toggle.closetrack"] button']
+        .map(selector => find('.queue-dock ' + selector)?.checkVisibility({ visibilityProperty: true }) ?? null)
+    `)
+    check('Headspace 展开右耳显示列表和关闭键', (await queueState(300)).every(Boolean))
+    const open = await page.box(ear)
+    const x = closed.cx + (open.cx - closed.cx) * .35
+    await mouse('mousePressed', open.cx, open.cy)
+    await mouse('mouseMoved', x, open.cy)
+    check('Headspace 回拉右耳时固定控件全部隐藏', (await queueState()).every(v => v === false))
+    await mouse('mouseReleased', x, open.cy)
+    check('Headspace 收起后移除列表和关闭键', (await queueState(300)).every(v => v === null))
+  }
+
   const vernier = new URL('../../examples/skins/游标/', import.meta.url)
   const drawer = { name: '游标', assets: {}, ini: readFileSync(new URL('skin.ini', vernier), 'utf8'),
     css: readFileSync(new URL('skin.css', vernier), 'utf8') }
@@ -435,6 +464,14 @@ async function checkSkinControls(page, check) {
   await page.clickAt(dial.cx, dial.cy)
   const level = await run(`return find('.queue-dock .mp-volume-range').valueAsNumber`)
   check('展开后可以操作音量条', Math.abs(level - .5) < .02, level)
+  await pull('mousePressed', 1)
+  await pull('mouseMoved', .35)
+  const fixedVisible = () => run(`await tick()
+    return find('.queue-dock .mp-volume-range')?.checkVisibility({ visibilityProperty: true })`)
+  check('回拉时无收起坐标的控件不悬在原位', await fixedVisible() === false)
+  await pull('mouseMoved', .8)
+  await pull('mouseReleased', .8)
+  check('回拉后折返展开恢复控件', await snap() && await fixedVisible())
   await captureVernier('vernier')
   await page.clickAt(grip.cx + track.distance, grip.cy)
   check('轻点拨片收起', !await snap())
