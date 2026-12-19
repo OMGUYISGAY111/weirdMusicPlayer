@@ -14,6 +14,7 @@
 | [播放](docs/playback.md) | AudioPlayer、播放分层、`stream://`、B站 / YouTube、封面缓存、播放器布局与下载 |
 | [搜索](docs/search.md) | 搜索流程、搜索模式圆点、UI 诊断、站点注册表 |
 | [歌单](docs/playlists.md) | 多播放列表、独立播放队列、导入导出 |
+| [IRIS 01 · 鸢尾机械播放器](docs/iris.md) | 独立交互实验，拉动拨片在休眠、播放和完全展开之间变形 |
 | [皮肤速查表](docs/skin-css.md#皮肤速查表) | CSS 和布局编辑器内搜索、复制变量和事件，按当前皮肤生成选择器与分组动作 |
 | [皮肤](docs/skins.md) | [卡片预览与滑动吸附](docs/skins.md#播放器皮肤)、内置与外部皮肤、[L3 拖拽布局与画布缩放](docs/skin-layout.md#可视化布局编辑器)、[给组件换图](docs/skin-layout.md#给组件换图)、[小按钮点击范围](docs/skin-layout.md#小按钮点击范围)、[高清素材检查](docs/skin-layout.md#高清素材检查)、[框选透明热区](docs/skin-layout.md#框选透明热区)、[自动按钮反馈](docs/skin-layout.md#状态图片与转速)、[L4.1 皮肤 CSS 编辑器](docs/skin-css.md#在播放器里编辑)、[L4.2 音乐响应](docs/skin-css.md#音乐响应)、[声浪](examples/skins/声浪/skin.css)与[潮汐](examples/skins/潮汐/skin.css)示例、[PNG 异形裁切](docs/skin-layout.md#png-异形裁切)、[音乐可视化](docs/skin-layout.md#音乐可视化)、[图层分组与抽屉](docs/skin-layout.md#图层分组与抽屉)、[L5.4 可视化交互编辑](docs/skin-layout.md#可视化交互编辑)、[L5.3 抽屉动画串联](docs/skin-layout.md#抽屉动画串联)、[L5.2 内置状态条件](docs/skin-layout.md#内置状态条件)、[L5.1 事件绑定与组合动作](docs/skin-layout.md#事件绑定)与[轻触示例](examples/skins/轻触/skin.ini)、[WMP 皮肤导入](docs/wmp.md)、功能注册 |
 | [打包](docs/packaging.md) | 便携包、外部工具、目标机器要求 |

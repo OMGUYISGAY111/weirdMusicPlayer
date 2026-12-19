@@ -101,7 +101,7 @@ async function openPage() {
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: `${PAGE}?ui-check=${Date.now()}` });
   for (let i = 0; i < 60; i += 1) {
-    if (await evaluate(`!!document.querySelector('.search-control')`)) break;
+    if (await evaluate(`!!document.querySelector('${args.includes('--iris') ? '.machine' : '.search-control'}')`)) break;
     await sleep(200);
   }
   await sleep(500);
@@ -160,6 +160,11 @@ async function run() {
 
   await waitForCdp();
   const page = await openPage();
+  if (args.includes('--iris')) {
+    const { checkIris } = await import('./iris.mjs');
+    try { await checkIris(page, check); } finally { page.close(); }
+    return;
+  }
 
   if (!new URL(PAGE).hash) {
     check('默认启动直接显示搜索栏、歌单侧栏和播放条', await page.evaluate(`

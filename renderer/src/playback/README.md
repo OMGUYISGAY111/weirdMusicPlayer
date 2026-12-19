@@ -10,6 +10,8 @@ types.ts - 界面操作契约 `PlayerPlayback` 和媒体控制器契约 `Playbac
 levels.ts - 默认音量与 0～1 比例限制，由控制器和界面共同使用
 supportedAudioTypes.ts   把运行时解码能力报给宿主
 
+demoTone.ts 为播放器测试页和 IRIS 实验生成同一段琶音 WAV，媒体控制器照常加载文件。
+
 ### 内部
 mediaElementController.ts -  &lt;audio&gt; 实现 + 状态机 + 诊断
 music.ts                  按需捕获当前曲目，计算能量、频段和起音脉冲
