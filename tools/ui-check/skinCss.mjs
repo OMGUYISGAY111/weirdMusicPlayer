@@ -522,12 +522,32 @@ X=310`
   const selected = () => run(`return find('.skin-card .choose[aria-pressed=true]').title`)
   check('点相邻卡片立即应用，缩略图内按钮不截获点击', await selected() === '轻触' &&
     await run(`return !!find('.queue-dock .layout-player [data-part=cover]')`))
+  const settled = () => run(`await new Promise(resolve => setTimeout(resolve, 360))`)
+  await settled()
   const center = await page.box('.skin-card .choose[aria-pressed=true]')
+  await mouse('mousePressed', center.cx, center.cy)
+  await mouse('mouseMoved', center.cx - 45, center.cy)
+  const partial = await page.box('.skin-card .choose[aria-pressed=true]')
+  await mouse('mouseReleased', center.cx - 45, center.cy)
+  await settled()
+  const restored = await page.box('.skin-card .choose[aria-pressed=true]')
+  check('短拖跟手，未到中点时回到原卡', partial.cx < center.cx - 30 &&
+    Math.abs(restored.cx - center.cx) < 1 && await selected() === '轻触', { partial, restored })
   await mouse('mousePressed', center.cx, center.cy)
   await mouse('mouseMoved', center.cx - 86, center.cy)
   await mouse('mouseReleased', center.cx - 86, center.cy)
   check('横向拖动只选中下一张，长名称保持单行', await selected() === 'Headphones · 竖向播放器' &&
     await run(`return getComputedStyle(find('.choose[aria-pressed=true] span')).whiteSpace === 'nowrap'`))
+  await settled()
+  const stride = (await page.box('.skin-card[data-offset="1"] .choose')).cx - center.cx
+  await mouse('mousePressed', center.cx, center.cy)
+  for (const distance of [0.25, 1, 2, 3, 2, 1, -0.7]) {
+    await mouse('mouseMoved', center.cx - distance * stride, center.cy)
+  }
+  const beforeRelease = await selected()
+  await mouse('mouseReleased', center.cx + 0.7 * stride, center.cy)
+  await settled()
+  check('起始卡片移出后仍能反向拖动，松手才切换', beforeRelease === 'Headphones · 竖向播放器' && await selected() === '轻触')
   await run(`find('.skin-carousel .previous').focus()`)
   for (const key of ['Home', 'ArrowLeft']) {
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key })
@@ -548,16 +568,35 @@ X=310`
     const initial = settings.activeSkin.id
     const free = send(track, { deltaY: 100, ctrlKey: true }) &&
       send(find('.skin-carousel .heading'), { deltaY: 100 }) && settings.activeSkin.id === initial
-    const small = !send(track, { deltaX: 12, deltaY: -1 }) && settings.activeSkin.id === initial
-    for (let i = 0; i < 12; i++) send(track, { deltaX: 12, deltaY: -1 })
+    const x = el => { const box = el.getBoundingClientRect(); return box.left + box.width / 2 }
+    const card = find('.skin-card .choose[aria-pressed=true]')
+    const start = x(card)
+    const step = x(find('.skin-card[data-offset="1"] .choose')) - start
+    const changes = []
+    const stop = settings.$onAction(({ name, args }) => { if (name === 'selectSkin') changes.push(args[0]) })
+    const settle = () => new Promise(resolve => setTimeout(resolve, 400))
+    const small = !send(track, { deltaX: 12, deltaY: -1 })
+    await tick()
+    const moved = start - x(card)
+    await settle()
+    const returned = Math.abs(x(card) - start) < 1 && changes.length === 0
+    for (let i = 0; i < 12; i++) send(track, { deltaX: step / 8, deltaY: -1 })
+    send(track, { deltaX: -step / 2 })
+    const pending = changes.length === 0
+    await settle()
     const next = settings.activeSkin.label
-    send(track, { deltaX: -48 })
-    const back = settings.activeSkin.id === initial
+    const centered = Math.abs(x(find('.skin-card .choose[aria-pressed=true]')) - start) < 1
+    for (let i = 0; i < 3; i++) send(track, { deltaY: -100 })
+    await settle()
+    const back = settings.activeSkin.label
     send(track, { deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_LINE })
-    return { free, small, next, back, line: settings.activeSkin.label }
+    await settle()
+    stop()
+    return { free, small, moved, returned, pending, centered, next, back, changes, line: settings.activeSkin.label }
   `)
-  check('触控板横滑合并连续小位移，反向和按行滚动可立即翻卡',
-    wheel.small && wheel.next === 'Headphones · 竖向播放器' && wheel.back && wheel.line === wheel.next, wheel)
+  check('小幅横滑有中间帧，停下吸附回原卡', wheel.small && wheel.moved > 0 && wheel.moved < 18 && wheel.returned, wheel)
+  check('连续滑动中途反向只应用落点，快速滚三格不丢输入', wheel.pending && wheel.centered &&
+    wheel.next === 'Headphones · 竖向播放器' && wheel.back === '蓝色随身听' && wheel.line === '潮汐' && wheel.changes.length === 3, wheel)
   check('不拦截 Ctrl 滚轮和卡片区外的滚动', wheel.free, wheel)
   await page.send('Emulation.setDeviceMetricsOverride', { width: 440, height: 600, deviceScaleFactor: 1, mobile: false })
   const fits = await run(`

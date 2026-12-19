@@ -259,7 +259,7 @@ internal static class DesktopChecks
         await Scale(125);
         await PickSkin("经典简约");
         Check(await Js("document.querySelector('#skin-scale').value === '100'"), "切换皮肤独立记忆缩放");
-        await MouseClick(".skin-card .choose[aria-pressed=true]", 70);
+        await MouseClick(".skin-card .choose[aria-pressed=true]", 100);
         await Wait("document.querySelector('#skin-scale').value === '125'");
         Check(true, "卡片循环切换，拖动仅翻一张并保留原倍率");
         await MouseClick(".skin-carousel .track", wheel: -120);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useSkinCatalog } from '@/skins/catalog'
 import { useSettingsStore } from '@/stores/settings'
 import SkinThumbnail from './SkinThumbnail.vue'
@@ -8,111 +8,183 @@ const catalog = useSkinCatalog()
 const settings = useSettingsStore()
 const total = computed(() => catalog.skins.length)
 const current = computed(() => catalog.skins.findIndex(skin => skin.id === settings.activeSkin.id))
-const wrap = (index: number) => (index + total.value) % total.value
+// 位置以卡片为单位，跨过首尾时仍连续。只有查目录时才取模。
+const wrap = (index: number) => ((index % total.value) + total.value) % total.value
+const track = ref<HTMLElement>()
+const position = ref(current.value)
+let target = position.value
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+let frame = 0
+let wheelTimer = 0
+let wheelStep = 0
+let drag: { id: number; start: number; origin: number; step: number } | undefined
+const swiped = ref(false)
+
 const skinCards = computed(() => {
   const count = Math.min(5, total.value)
-  const left = Math.floor((count - 1) / 2)
+  const center = Math.round(position.value)
   return Array.from({ length: count }, (_, i) => {
-    const offset = i - left
-    return { offset, skin: catalog.skins[wrap(current.value + offset)]! }
+    const offset = i - Math.floor((count - 1) / 2)
+    const index = center + offset
+    const skin = catalog.skins[wrap(index)]!
+    // 只有两三款时，从背面绕回来的卡片不能横穿中间。
+    let distance = index - position.value
+    if (distance > total.value / 2) distance -= total.value
+    const depth = Math.abs(distance)
+    const side = Math.sign(distance)
+    const near = Math.min(1, depth)
+    const far = Math.max(0, depth - 1)
+    const pair = count === 2
+    // 两张卡片交换前后层级时稍微分开，避免叠放的边缘突然跳到另一侧。
+    const space = 4 * Math.sin(Math.PI * near) ** 2
+    const x = pair
+      ? `${wrap(index) ? 1 : -1} * (var(--step) / 2 - 1 + 2 * ${near})`
+      : `${side} * (var(--step) * ${near} + ${space + far * 11})`
+    const size = 1 - near * .24 - far * .11
+    const style = {
+      transform: `translate(-50%, -50%) translateX(calc((${x}) * 1cqw)) scale(${size})`,
+      zIndex: Math.round(100 - depth * 30),
+      opacity: count <= 2 ? 1 : Math.min(1, count - 2 * depth),
+    }
+    // 只变换预览外框，不触发缩略图重新测量。
+    const inset = pair ? 0 : near * .28 + far * .39
+    const art = { transform: `translateX(${side * inset * 50}%) scale(${1 - inset})` }
+    const label = { marginLeft: side > 0 ? inset * 100 + '%' : '', marginRight: side < 0 ? inset * 100 + '%' : '' }
+    return { offset, skin, index, style, art, label }
   })
 })
 
-const track = ref<HTMLElement>()
-function select(index: number) {
+function stopMotion() {
+  cancelAnimationFrame(frame)
+  clearTimeout(wheelTimer)
+  frame = wheelTimer = 0
+}
+
+// 一条可随时改向的动画，按帧间隔追赶目标，不为每个滚轮事件排队。
+function animate() {
+  if (reduced.matches) {
+    position.value = target
+    return
+  }
+  if (frame) return
+  let lastFrame = performance.now()
+  function tick(now: number) {
+    const dt = Math.max(1, now - lastFrame)
+    lastFrame = now
+    const gap = target - position.value
+    if (Math.abs(gap) < .004) {
+      position.value = target
+      frame = 0
+      return
+    }
+    position.value += gap * (1 - Math.exp(-dt / 44))
+    frame = requestAnimationFrame(tick)
+  }
+  frame = requestAnimationFrame(tick)
+}
+
+function select(index: number, jump = false) {
+  clearTimeout(wheelTimer)
+  wheelTimer = 0
+  target = index
+  if (jump) position.value = index
+  else animate()
   const skin = catalog.skins[wrap(index)]
-  if (!skin) return
+  if (!skin || skin.id === settings.activeSkin.id) return
   const focused = track.value?.contains(document.activeElement)
   settings.selectSkin(skin.id)
   if (focused) void nextTick(() => track.value?.querySelector<HTMLElement>('.choose[aria-pressed=true]')?.focus({ preventScroll: true }))
 }
-function shift(step: number) { select(current.value + step) }
+function shift(step: number) { select(Math.round(target) + step) }
 
-const turnDistance = 32
-const delta = ref(0)
-let drag: { id: number; start: number } | undefined
-let swiped = false
+watch(() => catalog.skins, () => {
+  stopMotion()
+  drag = undefined
+  swiped.value = false
+  position.value = target = current.value
+})
+onBeforeUnmount(() => {
+  if (wheelTimer) select(Math.round(target), true)
+  stopMotion()
+})
 
-const wheelGap = 160
-let wheelDistance = 0
-let lastWheelAt = 0
-let lastTurnAt = -Infinity
-let wheelDirection = 0
+function cardStep() {
+  const el = track.value!
+  return Math.max(1, el.clientWidth * Number(getComputedStyle(el).getPropertyValue('--step')) / 100)
+}
 function turnByWheel(e: WheelEvent) {
   if (total.value < 2 || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
-  const amount = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+  const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY)
+  const amount = horizontal ? e.deltaX : e.deltaY
   if (!amount) return
   e.preventDefault()
   if (drag) return
-
-  // 触控板会连续发送小位移。停顿或反向后立即开始新一轮，惯性期间限制翻卡频率。
-  const direction = Math.sign(amount)
-  if (direction !== wheelDirection || e.timeStamp - lastWheelAt > wheelGap) {
-    wheelDirection = direction
-    wheelDistance = 0
-    lastTurnAt = -Infinity
-  }
-  lastWheelAt = e.timeStamp
-  if (e.timeStamp - lastTurnAt < wheelGap) return
-  wheelDistance += Math.abs(amount)
-  if (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL && wheelDistance < turnDistance) return
-  wheelDistance = 0
-  lastTurnAt = e.timeStamp
-  shift(direction)
+  if (!wheelTimer) wheelStep = cardStep()
+  const delta = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+    ? amount / (horizontal ? wheelStep : 100) : Math.sign(amount)
+  target += delta
+  animate()
+  clearTimeout(wheelTimer)
+  wheelTimer = window.setTimeout(() => select(Math.round(target)), 110)
 }
 
 function start(e: PointerEvent) {
   if (!e.isPrimary || e.button || total.value < 2) return
-  swiped = false
-  drag = { id: e.pointerId, start: e.clientX }
-  // 在原按钮捕获指针，轻点仍由浏览器派发 click。
-  const target = e.target as Element
-  target.setPointerCapture(e.pointerId)
+  swiped.value = false
+  drag = { id: e.pointerId, start: e.clientX, origin: position.value, step: cardStep() }
+  const button = e.target as Element
+  button.setPointerCapture(e.pointerId)
 }
 function move(e: PointerEvent) {
   if (drag?.id !== e.pointerId) return
   const dx = e.clientX - drag.start
-  if (Math.abs(dx) > 7) swiped = true
-  if (swiped) delta.value = Math.max(-95, Math.min(95, dx))
+  if (!swiped.value) {
+    if (Math.abs(dx) <= 5) return
+    stopMotion()
+    drag.origin = position.value
+    // 拖过多张时起始卡片可能被卸载，改由轨道持有指针。
+    track.value!.setPointerCapture(e.pointerId)
+    swiped.value = true
+  }
+  position.value = target = drag.origin - dx / drag.step
 }
 function finish(e: PointerEvent) {
   if (drag?.id !== e.pointerId) return
   drag = undefined
-  const dx = delta.value
-  delta.value = 0
-  if (e.type === 'pointerup' && Math.abs(dx) >= turnDistance) shift(dx < 0 ? 1 : -1)
-}
-function choose(e: MouseEvent, offset: number) {
-  if (!e.detail || !swiped) shift(offset)
+  if (!swiped.value) return
+  swiped.value = false
+  if (e.type === 'pointerup') select(Math.round(position.value))
+  else select(current.value, true)
 }
 </script>
 
 <template>
   <div class="skin-carousel">
-    <div class="heading">
+    <div v-memo="[catalog.skins, current]" class="heading">
       <h3>播放器皮肤</h3>
       <label class="jump" title="按名称选择皮肤">
         <span aria-live="polite">{{ current + 1 }} / {{ total }}</span>
         <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" /></svg>
         <select aria-label="按名称选择皮肤" :value="settings.activeSkin.id"
-          @change="select(($event.target as HTMLSelectElement).selectedIndex)">
+          @change="select(($event.target as HTMLSelectElement).selectedIndex, true)">
           <option v-for="skin in catalog.skins" :key="skin.id" :value="skin.id">{{ skin.label }}</option>
         </select>
       </label>
     </div>
     <div class="carousel" role="group" aria-label="播放器皮肤" @wheel="turnByWheel"
       @keydown.left.prevent="shift(-1)" @keydown.right.prevent="shift(1)"
-      @keydown.home.prevent="select(0)" @keydown.end.prevent="select(total - 1)">
+      @keydown.home.prevent="select(0, true)" @keydown.end.prevent="select(total - 1, true)">
       <button type="button" class="arrow previous" aria-label="上一款皮肤" :disabled="total < 2" @click="shift(-1)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
       </button>
-      <div ref="track" class="track" :class="{ dragging: delta, pair: total === 2 }" :style="{ '--drag': delta + 'px' }"
-        @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish">
-        <div v-for="{ skin, offset } in skinCards" :key="skin.id" class="skin-card" :data-offset="offset">
-          <SkinThumbnail :skin="skin" :css="settings.skinCss" />
-          <button type="button" class="choose" :aria-pressed="offset === 0" :tabindex="offset ? -1 : 0"
-            :title="skin.label" @click="choose($event, offset)">
-            <span>{{ skin.label }}</span>
+      <div ref="track" class="track" :class="{ dragging: swiped, pair: total === 2 }"
+        @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture.self="finish">
+        <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="skin.id"
+          class="skin-card" :data-offset="offset" :style="style" :inert="!style.opacity">
+          <div class="art" :style="art"><SkinThumbnail :skin="skin" :css="settings.skinCss" /></div>
+          <button type="button" class="choose" :aria-pressed="skin.id === settings.activeSkin.id" :tabindex="offset ? -1 : 0"
+            :title="skin.label" @click="select(index)">
+            <span :style="label">{{ skin.label }}</span>
           </button>
         </div>
       </div>
@@ -136,40 +208,28 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .jump:hover { background: var(--mp-hover); color: var(--mp-text); }
 .jump select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .carousel { position: relative; isolation: isolate; }
-.track { position: relative; margin-inline: 22px; container-type: inline-size; height: clamp(142px, 29cqw, 180px); overflow: hidden; touch-action: pan-y; cursor: grab; }
+.track { --step: 26; isolation: isolate; position: relative; margin-inline: 22px; container-type: inline-size; height: clamp(142px, 29cqw, 180px); overflow: hidden; touch-action: pan-y; cursor: grab; }
 .skin-card {
-  --x: 0cqw; --size: 1;
   position: absolute; top: 50%; left: 50%; width: 38cqw; height: calc(100% - 22px);
   display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 13px 12px 40px;
   border-radius: 14px; overflow: hidden; background: var(--mp-panel);
-  box-shadow: var(--mp-shadow-sm); transform: translate(-50%, -50%) translateX(calc(var(--x) + var(--drag))) scale(var(--size));
+  box-shadow: var(--mp-shadow-sm); will-change: transform;
 }
 .skin-card[data-offset="0"] {
-  z-index: 3; box-shadow: 0 4px 12px var(--mp-accent-ring);
+  box-shadow: 0 4px 12px var(--mp-accent-ring);
   background: linear-gradient(165deg, var(--mp-panel) 42%, var(--mp-accent-soft)), var(--mp-panel);
 }
-.skin-card[data-offset="-1"], .skin-card[data-offset="1"] { z-index: 2; --size: .76; }
-.skin-card[data-offset="-1"] { --x: -26cqw; }
-.skin-card[data-offset="1"] { --x: 26cqw; }
-.skin-card[data-offset="-2"], .skin-card[data-offset="2"] { --size: .65; filter: brightness(.94); }
-.skin-card[data-offset="-2"] { --x: -37cqw; }
-.skin-card[data-offset="2"] { --x: 37cqw; }
-.pair .skin-card[data-offset="0"] { --x: -17cqw; }
-.pair .skin-card[data-offset="1"] { --x: 19cqw; }
+.pair { --step: 36; }
+.art { display: grid; min-width: 0; min-height: 0; pointer-events: none; }
 .choose {
   position: absolute; inset: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; padding: 0 12px 10px;
   font-size: 14px; font-weight: 500; color: var(--mp-dim); background: transparent;
   border: 1.5px solid var(--mp-border); border-radius: inherit; transform: none;
 }
 .choose span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
-/* 缩略图和名称都留在没有被前一张卡片覆盖的部分。 */
-.track:not(.pair) [data-offset="-1"] :is(.thumbnail, .choose span) { margin-right: 28%; }
-.track:not(.pair) [data-offset="1"] :is(.thumbnail, .choose span) { margin-left: 28%; }
-[data-offset="-2"] :is(.thumbnail, .choose span) { margin-right: 67%; }
-[data-offset="2"] :is(.thumbnail, .choose span) { margin-left: 67%; }
-.choose[aria-pressed=true] { color: var(--mp-text); font-weight: 600; border: 2px solid var(--mp-accent); }
+[data-offset="0"] .choose { color: var(--mp-text); font-weight: 600; border: 2px solid var(--mp-accent); }
 .choose:hover { color: var(--mp-text); }
-.choose[aria-pressed=false]:hover { border-color: var(--mp-dim); }
+.skin-card:not([data-offset="0"]) .choose:hover { border-color: var(--mp-dim); }
 .dragging .choose { cursor: grabbing; }
 .arrow {
   position: absolute; top: calc(50% - 17px); width: 34px; height: 34px; display: grid; place-items: center;
@@ -181,18 +241,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .next { right: 2px; }
 .arrow:hover { color: var(--mp-on-accent); background: var(--mp-accent); }
 .jump:focus-within, .carousel button:focus-visible { outline: 2px solid var(--mp-text); outline-offset: -5px; }
-@media (prefers-reduced-motion: no-preference) {
-  .track:not(.dragging) .skin-card { transition: transform .24s ease, box-shadow .24s; }
-}
 @container (max-width: 440px) {
-  .track { margin-inline: 8px; }
+  .track { --step: 34; margin-inline: 8px; }
   .skin-card { width: 52cqw; }
-  .skin-card[data-offset="-1"] { --x: -34cqw; }
-  .skin-card[data-offset="1"] { --x: 34cqw; }
-  .skin-card[data-offset="-2"], .skin-card[data-offset="2"] { visibility: hidden; }
-  .track:not(.pair) [data-offset="-1"] :is(.thumbnail, .choose span) { margin-left: 10%; }
-  .track:not(.pair) [data-offset="1"] :is(.thumbnail, .choose span) { margin-right: 10%; }
-  .pair .skin-card[data-offset="0"] { --x: -13cqw; }
-  .pair .skin-card[data-offset="1"] { --x: 32cqw; }
+  .track.pair { --step: 42; }
 }
 </style>
