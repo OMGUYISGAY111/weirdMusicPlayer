@@ -15,6 +15,10 @@ type Scan = Awaited<ReturnType<typeof host.listSkins>>
 
 const COLOR_KEYS = ['Title', 'Artist', 'Icon', 'Accent', 'Overlay', 'OverlayOpacity'] as const
 export type SkinColors = Partial<Record<typeof COLOR_KEYS[number], string>>
+export const COLOR_VARIABLES = {
+  Title: '--mp-skin-title', Artist: '--mp-skin-artist', Icon: '--mp-skin-icon',
+  Accent: '--mp-accent', Overlay: '--mp-skin-tint', OverlayOpacity: '--mp-skin-opacity',
+} satisfies Record<keyof SkinColors, string>
 
 // 以解析器实际读取的键为准，避免额外维护一份字段名单。
 class IniSection {

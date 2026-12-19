@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, provide, shallowRef, watch } from 'vue'
 import { useProgress } from './useProgress'
-import { useSkinCss } from './skinCss'
+import { PLAYBACK_VARIABLES, artVariable, cssState, useSkinCss } from './skinCss'
 import { artworkKey, decodeArtwork, type ArtworkSizes } from './artwork'
-import type { SkinAssets } from './external'
+import { COLOR_VARIABLES, type SkinAssets } from './external'
 import type { Skin } from './types'
 import type { SkinPlayer } from './usePlayer'
 import LayoutPlayer from './LayoutPlayer.vue'
@@ -11,10 +11,7 @@ import LayoutPlayer from './LayoutPlayer.vue'
 const props = defineProps<{ skin: Skin; player: SkinPlayer; cssEnabled?: boolean; desktop?: boolean; draftCss?: string; editing?: boolean }>()
 const emit = defineEmits<{ artworkSizes: [sizes: ArtworkSizes] }>()
 const { ratio } = useProgress(props.player)
-const state = computed(() => {
-  const p = props.player
-  return p.errorMessage ? 'error' : p.loading ? 'loading' : p.playing ? 'playing' : 'paused'
-})
+const state = computed(() => cssState(props.player))
 const scope = useSkinCss(
   () => props.cssEnabled ? props.draftCss ?? (props.skin.kind === 'external' ? props.skin.css : undefined) : undefined,
   () => state.value !== 'playing' || props.player.silent ? null : props.draftCss !== undefined ? 'preview' : props.player.music,
@@ -58,20 +55,11 @@ const colors = computed(() => props.skin.kind === 'external' ? props.skin.colors
 const skinStyle = computed(() => {
   const palette = colors.value
   return {
-    ...(scope.value && {
-      '--mp-progress': ratio.value,
-      '--mp-volume': props.player.effectiveVolume,
-      '--mp-current-time': props.player.currentTime,
-      '--mp-duration': props.player.duration,
-      '--mp-scale': 'var(--mp-skin-factor, 1)',
-    }),
-    ...Object.fromEntries(Object.entries(artwork.value).map(([key, value]) => [`--mp-art-${key}`, `url("${value}")`])),
-    '--mp-skin-title': palette?.Title,
-    '--mp-skin-artist': palette?.Artist,
-    '--mp-skin-icon': palette?.Icon,
-    '--mp-accent': palette?.Accent,
-    '--mp-skin-tint': palette?.Overlay,
-    '--mp-skin-opacity': palette?.OverlayOpacity,
+    ...(scope.value && Object.fromEntries(Object.entries(PLAYBACK_VARIABLES)
+      .map(([key, variable]) => [key, variable.read(props.player, ratio.value)]))),
+    ...Object.fromEntries(Object.entries(artwork.value).map(([key, value]) => [artVariable(key), `url("${value}")`])),
+    ...Object.fromEntries((Object.keys(COLOR_VARIABLES) as (keyof typeof COLOR_VARIABLES)[])
+      .map(key => [COLOR_VARIABLES[key], palette?.[key]])),
   }
 })
 </script>

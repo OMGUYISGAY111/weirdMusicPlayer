@@ -407,11 +407,24 @@ internal static class DesktopChecks
         await Click(".edit-css");
         await Visible(".css-editor .back");
         await Visible(".css-editor textarea");
+        using var devTools = browser.GetDevToolsClient();
+        await MouseClick(".css-editor .open-reference");
+        await Visible(".skin-reference input");
+        await Visible(".skin-reference .insert");
+        await Wait("document.querySelector('.skin-reference[open]')?.textContent.includes('var(--mp-progress)') === true");
+        await Capture("skin-reference");
+        await MouseClick(".skin-reference .top button");
+        await Wait("!document.querySelector('.skin-reference[open]')");
         await MouseClick(".css-editor .back");
         await Visible(".settings-close");
         await Click(".edit-layout");
         await Visible(".layout-editor .back");
         await Visible(".layout-editor .design");
+        await MouseClick(".layout-editor .open-reference");
+        await Visible(".skin-reference nav button");
+        await Wait("document.querySelector('.skin-reference[open]')?.textContent.includes('[play]') === true");
+        await MouseClick(".skin-reference .top button");
+        await Wait("!document.querySelector('.skin-reference[open]')");
         await MouseClick(".layout-editor .back");
         await Visible(".settings-close");
         await Scale(50);
@@ -704,7 +717,6 @@ internal static class DesktopChecks
             await Click(".settings-close");
             if (hasDecoration) await Wait("document.querySelector('.decoration')?.naturalWidth > 0");
         }
-        using var devTools = browser.GetDevToolsClient();
         async Task Capture(string name)
         {
             var rect = (await browser.EvaluateScriptAsync("""

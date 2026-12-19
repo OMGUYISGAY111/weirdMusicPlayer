@@ -15,6 +15,13 @@ export const LAYOUT_PARTS = [
   'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', 'visualizer', 'toggle', 'effects', 'stop', 'minimize', 'close', ...features,
 ] as const
 type Part = typeof LAYOUT_PARTS[number]
+export const PART_NAMES = {
+  cover: '封面', play: '播放', previous: '上一首', next: '下一首', title: '标题', artist: '歌手',
+  currenttime: '当前时间', duration: '总时长', time: '时间', progress: '进度', mute: '静音',
+  loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', surface: '独立表面', visualizer: '音乐可视化', toggle: '分组开关',
+  effects: '效果选择', stop: '停止', minimize: '最小化', close: '关闭窗口',
+  volume: '音量', mode: '播放模式', search: '搜索', queue: '队列', library: '歌单', settings: '设置', more: '更多',
+} satisfies Record<Part, string>
 export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'surface', 'toggle'].includes(kind) }
 export function textPart(kind: Part) {
   return ['title', 'artist', 'label', 'time', 'currenttime', 'duration', 'error', 'loading'].includes(kind)
@@ -27,7 +34,7 @@ export function isLayoutFeature(kind: Part): kind is typeof features[number] {
 export const DECORATIONS = ['art-1', 'art-2', 'art-3', 'art-4', 'art-5', 'art-6', 'art-7', 'art-8'] as const
 type Decoration = typeof DECORATIONS[number]
 
-const EASINGS = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const
+export const EASINGS = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const
 interface Motion {
   originX: number
   originY: number

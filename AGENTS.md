@@ -100,6 +100,7 @@
 | 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions` 和 `actionOptions` 定义允许的绑定，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性和生效手势 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`LayoutPlayer.vue` 的 `waitDrawer` 跟踪实例过渡 | 1 处执行 | ✅ 已收编 |
+| 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 同时提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -207,6 +208,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const CONDITIONS =','function matchesCondition\(','function activeBindings\('
 # 59 分组动作与动画串联
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const groupActions =','function runActions\(','const WAIT_DRAWER =','function waitDrawer\('
+# 60 皮肤速查表与播放变量
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function referenceSections\(','const PLAYBACK_VARIABLES =','const PART_NAMES =','function skinParts\(','const CSS_STATES =','const CSS_PROPERTIES:','const CSS_FUNCTIONS:','const COLOR_VARIABLES ='
 ```
 
 ### 重构的完成定义

@@ -1,0 +1,130 @@
+import { MUSIC_CHANNELS, type MusicLevels } from '@/playback/music'
+import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
+import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, groupsFor } from './interactions'
+import { HOLD_MS } from './gestures'
+import {
+  EASINGS, LAYOUT_PARTS, PART_NAMES, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
+} from './layout'
+import {
+  CSS_FILTERS, CSS_FUNCTIONS, CSS_PROPERTIES, CSS_PSEUDO_CLASSES, CSS_PSEUDO_ELEMENTS, PLAYBACK_VARIABLES,
+  artVariable, musicVariable, partSelector,
+} from './skinCss'
+
+const channels = {
+  energy: '整体能量', bass: '低频', mid: '中频', treble: '高频', beat: '节拍脉冲',
+} satisfies Record<keyof MusicLevels, string>
+
+const entry = (code: string, hint = '') => ({ code, hint })
+const variable = (key: string, hint: string, fallback = '') => entry(`var(${key}${fallback})`, hint)
+
+// 从解析器、编辑器和当前草稿生成。示例只展示组合方式，不参与校验。
+export function referenceSections(items: SkinPart[], parts: string[], assets: SkinAssets, selected: string, computedVars: Record<string, string> = {}) {
+  const groups = groupsFor(items)
+  const target = partSelector(selected) || partSelector('')
+  const group = groups[0] ?? '组名'
+  const known = new Set([
+    ...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable),
+    ...Object.values(COLOR_VARIABLES), ...ASSET_KEYS.map(artVariable),
+  ])
+  const sections = [
+    {
+      title: 'CSS 变量', css: true,
+      note: '在属性值中使用 var()。音乐信号为 0–1，暂停、静音或开启减少动态效果时归零。配色和 PNG 见「配色与图片」。',
+      rows: [
+        ...Object.entries(PLAYBACK_VARIABLES).map(([key, { hint }]) => variable(key, hint)),
+        ...MUSIC_CHANNELS.map(key => variable(musicVariable(key), channels[key] + ' · 0–1', ', 0')),
+        entry(`${target} { rotate: calc(var(--mp-progress) * 1turn); }`, '示例 · 当前图层随进度旋转一圈'),
+        entry(`${target} { scale: calc(1 + var(--mp-bass, 0) * .15); }`, '示例 · 低音推动图层缩放'),
+      ],
+    },
+    {
+      title: '选择器', css: true,
+      note: '状态放在图层前，伪类和伪元素放在最后。自由布局也列出收起的图层，显示后才生效。',
+      rows: [
+        entry(partSelector(''), '整张皮肤'),
+        ...[...new Set([...items.map(item => item.key), ...parts])].filter(partSelector).map(name =>
+          entry(partSelector(name), '当前皮肤 · ' + name)),
+        ...Object.entries(CSS_FILTERS).flatMap(([name, values]) =>
+          Object.entries(values).map(([value, label]) => entry(`[data-${name}="${value}"]`, label))),
+        ...Object.entries(CSS_PSEUDO_CLASSES).map(([key, label]) => entry(key, label)),
+        ...Object.entries(CSS_PSEUDO_ELEMENTS).map(([key, label]) => entry(key, label + ' · 需加 content: ""')),
+        entry(`${target}:hover { scale: 1.08; }`, '示例 · 悬停放大'),
+      ],
+    },
+    {
+      title: '组件', css: false,
+      note: '用于 skin.ini 的自由布局。可重复的组件用不同后缀命名。画布内必须保留可见的 [Play]。',
+      rows: LAYOUT_PARTS.map(kind => entry(`[${kind}${repeatablePart(kind) ? '.1' : ''}]`, [
+        PART_NAMES[kind], repeatablePart(kind) && '可重复', canBind(kind) && '手势', canHide(kind) && '条件显示',
+        canHotspot(kind) && '热区', canAnimate(kind) && '旋转绑定',
+      ].filter(Boolean).join(' · '))),
+    },
+    {
+      title: '事件与动作', css: false,
+      note: `写在支持手势的组件下。每个事件最多 ${MAX_ACTIONS} 步，英文逗号分隔。播放键单击固定为播放或暂停。${groups.length ? '已引用当前分组。' : '添加分组开关后，用实际组名替换「组名」。'}`,
+      rows: [
+        ...Object.entries(EVENTS).map(([key, label]) =>
+          entry(key + '=', label + (key === 'OnLongPress' ? ` · ${HOLD_MS} 毫秒` : ''))),
+        ...actionOptions(items, '组名').map(({ key, label }) => entry(key, label)),
+        entry(WAIT_DRAWER, '等待上一步的分组动画完成，再执行下一步'),
+        entry('OnDoubleClick=ToggleMute', '示例 · 双击切换静音'),
+        entry(`OnClick=OpenGroup:${group},${WAIT_DRAWER},NextEffect`, '示例 · 展开分组后切换可视化'),
+      ],
+    },
+    {
+      title: '条件', css: false,
+      note: 'VisibleWhen 控制图层显示。事件名加 When 控制手势，需配置对应动作。条件不满足时保留默认操作。Muted 只读取静音开关。',
+      rows: [
+        ...Object.entries(CONDITIONS).map(([key, [label]]) => entry(key, label)),
+        entry('VisibleWhen=Muted', '仅在静音时显示，播放键和独立表面不可用'),
+        ...Object.entries(EVENTS).map(([key, label]) => entry(key + 'When=Playing', label + '仅在播放时生效')),
+      ],
+    },
+    {
+      title: '布局示例', css: false,
+      note: '以下是 skin.ini 片段。位置和尺寸按设计画布的像素填写，具体值按图层调整。',
+      rows: [
+        entry('[Window]\nWidth=640\nHeight=120', '画布尺寸'),
+        entry('X=20\nY=20\nWidth=80\nHeight=80', '位置与尺寸'),
+        entry('Background=#203040\nRadius=16\nOpacity=0.9\nZIndex=2', '背景、圆角、不透明度与层级'),
+        entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
+        entry('Source=art-1.png', '图片图层 · 需提供同名文件'),
+        entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
+        entry('Inline=1', '队列 · 在画布内显示列表'),
+        entry(`[Toggle.${group}]\nText=展开`, '分组开关'),
+        entry(`Group=${group}`, '把图层加入分组'),
+        entry('ClosedX=0\nClosedY=0', '收起位置 · 需要 Group 和 [Window] 下的 AlphaClip=1'),
+        entry('SpinRPM=6', '随播放每分钟旋转 6 圈，负数反向'),
+        entry('Bind=Progress\nRotationFrom=-30\nRotationTo=30', '旋转绑定 · 跟随进度，可改用 Volume'),
+        entry('PlayingOpacity=1\nPlayingRotation=15\nTransition=300', '播放时的不透明度、角度与过渡毫秒数'),
+        ...EASINGS.map(value => entry('Easing=' + value, '过渡曲线')),
+        ...Object.entries(VISUALIZERS).map(([key, label]) => entry('Effect=' + key, '音乐可视化 · ' + label)),
+      ],
+    },
+    {
+      title: '配色与图片', css: true,
+      note: '配色取自 [Colors]。图片用在 background-image 等属性里，只有成功解码的素材才会发布变量。',
+      rows: [
+        ...Object.entries(COLOR_VARIABLES).map(([key, name]) => variable(name, '[Colors] ' + key + (key === 'OverlayOpacity' ? ' · 百分比' : ' · 颜色'))),
+        ...ASSET_KEYS.map(key => variable(artVariable(key), key + '.png · ' + (assets[key] ? '已提供' : '未提供'))),
+      ],
+    },
+    {
+      title: '当前样式', css: true,
+      note: '打开速查表时，预览根节点和选中图层上可读取的其他 --mp- 变量。主题、模板和层级变化时这些值可能改变。',
+      rows: Object.entries(computedVars).filter(([key]) => !known.has(key))
+        .sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => variable(key, value)),
+    },
+    {
+      title: 'CSS 属性', css: true,
+      note: '浏览器展开简写后逐项校验。可用 @keyframes，不支持 !important、外部 URL 或自定义变量声明。',
+      rows: [...CSS_PROPERTIES].map(key => entry(key + ': ')),
+    },
+    {
+      title: 'CSS 函数', css: true,
+      note: '函数需要放在接受它的 CSS 属性内。var() 仅可读取 --mp- 开头的变量。',
+      rows: [...CSS_FUNCTIONS].map(key => entry(key + '()')),
+    },
+  ]
+  return sections.filter(section => section.rows.length)
+}

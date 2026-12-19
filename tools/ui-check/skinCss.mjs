@@ -123,6 +123,26 @@ export async function checkSkinCss(page, check) {
     const draft = find('.css-editor textarea')
     const original = draft.value
     await click('.stage [data-part="shape.light"] .visual')
+    draft.focus()
+    draft.setSelectionRange(3, 7)
+    await click('.css-editor .open-reference')
+    const search = async value => {
+      const input = find('.skin-reference input')
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await tick()
+    }
+    await search('进度')
+    const sheet = find('.skin-reference')
+    const found = sheet.open && sheet.textContent.includes('var(--mp-progress)') && sheet.textContent.includes('shape.light')
+    await search('--MP-PROGRESS')
+    await click('.skin-reference .entry button')
+    const copiedVar = copied === 'var(--mp-progress)'
+    await click('.skin-reference .insert')
+    const inserted = !sheet.open && draft.value === original.slice(0, 3) + copied + original.slice(7)
+    document.execCommand('undo')
+    await tick()
+    const reference = found && copiedVar && inserted && draft.value === original
     await click('.copy-selector')
     await click('.presets button')
     const isolated = getComputedStyle(shadow).animationName.endsWith('-pulse0') && getComputedStyle(real).animationName === 'none'
@@ -178,6 +198,12 @@ export async function checkSkinCss(page, check) {
       await tick()
     }
     await change('.add', 'label')
+    await click('.layout-editor .open-reference')
+    await search('label.1')
+    const addedPart = find('.skin-reference').textContent.includes('[data-part="label.1"]')
+    find('.skin-reference input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await tick()
+    const escaped = !find('.skin-reference').open && !find('.layout-editor .discard')
     await change('.full input', '布局测试')
     await change('input[name=x]', 33)
     await change('input[name=y]', 42)
@@ -190,6 +216,10 @@ export async function checkSkinCss(page, check) {
     // TransitionGroup 在退场结束后才移除图层。
     for (let i = 0; find('.design [data-part="label.1"]') && i < 30; i++) await tick()
     const removed = !find('.design [data-part="label.1"]')
+    await click('.layout-editor .open-reference')
+    await search('label.1')
+    const updatedParts = addedPart && escaped && !find('.skin-reference').textContent.includes('[data-part="label.1"]')
+    await click('.skin-reference .top button')
     await change('.add', 'label.1')
     const restored = find('.design [data-part="label.1"]').textContent.includes('布局测试')
     await click('.layout-editor .back')
@@ -200,14 +230,16 @@ export async function checkSkinCss(page, check) {
       folder.css === savedCss && folder.ini.startsWith(initialIni) && folder.ini.includes('布局测试') &&
       find('.queue-dock [data-part="label.1"]').style.zIndex === '4'
     settings.hide()
-    return { copied, isolated, simulated, paused, silent, toggle, guarded, stored, halfway, loading, failed, desktop, live,
-      validated, removed, restored, protectedLayout, applied }
+    return { reference, copied, isolated, simulated, paused, silent, toggle, guarded, stored, halfway, loading, failed, desktop, live,
+      updatedParts, validated, removed, restored, protectedLayout, applied }
   })()`)
+  check('CSS 速查按中文和变量名搜索，复制与插入保留选区并可撤销', editor.reference, editor)
   check('选取自由布局图层并复制公开选择器', editor.copied === '[data-part="shape.light"]', editor)
   check('低音律动与节拍光圈只在编辑器内模拟，暂停后归零', editor.simulated && editor.paused, editor)
   check('预设、暂停、静音和 CSS 开关仅影响编辑器预览', editor.isolated && editor.paused && editor.silent && editor.toggle, editor)
   check('实时输入与模拟进度、加载、错误、桌面状态独立生效', editor.live && editor.halfway && editor.loading && editor.failed && editor.desktop, editor)
   check('保护未保存草稿，按实际目录保存并保留原始注释', editor.guarded && editor.stored, editor)
+  check('布局速查跟随草稿新增与隐藏图层，Esc 只关速查表', editor.updatedParts, editor)
   check('布局添加文本、编辑层级、拒绝越界并隐藏恢复图层', editor.validated && editor.removed && editor.restored, editor)
   check('布局草稿独立，保存时只写原文件夹的 INI', editor.protectedLayout && editor.applied, editor)
 

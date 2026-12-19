@@ -5,10 +5,11 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
-import { VISUALIZERS, LAYOUT_PARTS, DECORATIONS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
 import { checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
+import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
 import { useSkinPreview } from '@/skins/useSkinPreview'
@@ -24,13 +25,6 @@ const settings = useSettingsStore()
 const catalog = useSkinCatalog()
 const { player, state } = useSkinPreview()
 state.playing = false
-const names = {
-  cover: '封面', play: '播放', previous: '上一首', next: '下一首', title: '标题', artist: '歌手',
-  currenttime: '当前时间', duration: '总时长', time: '时间', progress: '进度', mute: '静音',
-  loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', surface: '独立表面', visualizer: '音乐可视化', toggle: '分组开关',
-  effects: '效果选择', stop: '停止', minimize: '最小化', close: '关闭窗口',
-  volume: '音量', mode: '播放模式', search: '搜索', queue: '队列', library: '歌单', settings: '设置', more: '更多',
-} satisfies Record<SkinPart['kind'], string>
 const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const external = skin.kind === 'external' ? skin : undefined
 const original = external?.source?.ini ?? ''
@@ -413,6 +407,7 @@ defineExpose({ requestClose })
     aria-label="皮肤布局编辑器" @keydown="keydown">
     <header>
       <div class="heading"><strong>布局编辑器</strong><span>{{ skin.label }}{{ dirty ? ' · 未保存' : '' }}</span></div>
+      <SkinCheatSheet :preview="frame" :items="items" :assets="assets" :selected="item?.key ?? ''" />
       <button class="undo" title="撤销 Ctrl+Z" :disabled="!past.length || saving" @click="history()">撤销</button>
       <button class="redo" title="重做 Ctrl+Y" :disabled="!future.length || saving" @click="history(true)">重做</button>
       <button class="back" @click="requestClose">返回设置</button>

@@ -96,10 +96,12 @@ export function groupsFor(items: SkinPart[]) {
   return [...new Set(items.flatMap(p => [p.target, p.group]).filter((key): key is string => !!key))]
 }
 
-export function actionOptions(items: SkinPart[]) {
+export function actionOptions(items: SkinPart[], exampleGroup?: string) {
   const options = (Object.keys(actions) as (keyof typeof actions)[]).map(key =>
     ({ key: key as Action, label: actions[key][0] }))
-  for (const group of groupsFor(items)) {
+  const groups = groupsFor(items)
+  if (!groups.length && exampleGroup) groups.push(exampleGroup)
+  for (const group of groups) {
     for (const prefix of prefixes)
       options.push({ key: `${prefix}${group}`, label: groupActions[prefix][0] + ' · ' + group })
   }

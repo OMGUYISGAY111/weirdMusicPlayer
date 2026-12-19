@@ -24,6 +24,29 @@ const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 
 const { runActions, activeBindings, matchesCondition } = await vite.ssrLoadModule('/src/skins/interactions.ts')
 const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
+test('速查表覆盖真实清单，并按当前图层、分组、素材和样式变化', async () => {
+  const { referenceSections } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const { LAYOUT_PARTS } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const { PLAYBACK_VARIABLES, CSS_PROPERTIES, CSS_FUNCTIONS, partSelector, musicVariable, artVariable } = await vite.ssrLoadModule('/src/skins/skinCss.ts')
+  const { MUSIC_CHANNELS } = await vite.ssrLoadModule('/src/playback/music.ts')
+  const { EVENTS, CONDITIONS, actionOptions } = await vite.ssrLoadModule('/src/skins/interactions.ts')
+  const { items } = layoutDocument(combo + 'OpenGroup:info\n[Shape.唱臂]').layout
+  const sections = referenceSections(items, ['cover'], { play: url }, 'shape.唱臂', { '--mp-extra': '32px', '--mp-progress': '0.5' })
+  const entries = sections.flatMap(s => s.rows)
+  for (const s of sections) assert.equal(new Set(s.rows.map(r => r.code)).size, s.rows.length, s.title)
+  const codes = entries.map(row => row.code)
+  for (const key of LAYOUT_PARTS) assert.ok(codes.some(code => code.split(/[.\]]/)[0] === '[' + key), key)
+  for (const key of [...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable), ...ASSET_KEYS.map(artVariable), '--mp-extra'])
+    assert.equal(codes.filter(code => code.startsWith('var(' + key + ')') || code.startsWith('var(' + key + ',')).length, 1, key)
+  for (const key of [...Object.keys(CONDITIONS), ...actionOptions(items).map(a => a.key),
+    ...Object.keys(EVENTS).flatMap(k => [k + '=', k + 'When=Playing']),
+    ...[...CSS_PROPERTIES].map(p => p + ': '), ...[...CSS_FUNCTIONS].map(fn => fn + '()'), partSelector('shape.唱臂')])
+    assert.ok(codes.includes(key), key)
+  assert.match(entries.find(row => row.code === 'var(--mp-art-play)').hint, /已提供/)
+  const fresh = referenceSections([], [], {}, '').flatMap(s => s.rows.map(r => r.code))
+  assert.ok(!fresh.includes('OpenGroup:info') && !fresh.includes(partSelector('shape.唱臂')))
+})
+
 test('组合动作按序执行，只有打开或切换才能提供分组入口', () => {
   const doc = layoutDocument(combo + 'OpenGroup:info, NextEffect, closegroup:INFO')
   const calls = []

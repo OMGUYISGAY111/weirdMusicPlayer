@@ -4,7 +4,8 @@ import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
-import { compileSkinCss, musicChannels, partSelector } from '@/skins/skinCss'
+import { CSS_STATES as states, compileSkinCss, musicChannels, partSelector, skinParts } from '@/skins/skinCss'
+import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import type { Skin } from '@/skins/types'
 import { useSkinPreview } from '@/skins/useSkinPreview'
@@ -53,8 +54,7 @@ defineExpose({ requestClose })
 
 // 从实际渲染结果收集公开图层。装饰层和被遮挡的图层也可从下拉框选择。
 onMounted(() => {
-  parts.value = [...new Set(Array.from(stage.value!.querySelectorAll<HTMLElement>('[data-part]'),
-    el => el.dataset.part!).filter(key => partSelector(key)))]
+  parts.value = skinParts(stage.value)
   part.value = parts.value.includes('cover') ? 'cover' : ''
   code.value?.focus()
 })
@@ -72,7 +72,6 @@ function pick(event: MouseEvent) {
   }
   part.value = name
 }
-const states = { playing: '播放', paused: '暂停', loading: '加载', error: '错误' }
 const mode = ref<keyof typeof states>('playing')
 watch(mode, value => {
   state.playing = value === 'playing'
@@ -119,10 +118,34 @@ ${target}:hover { scale: 1.08; }`,
   area.focus()
   area.setSelectionRange(area.value.length, area.value.length)
   const addition = (area.value ? '\n\n' : '') + block + '\n'
-  // 让浏览器的撤销栈包含预设插入。
-  if (!document.execCommand('insertText', false, addition)) draft.value += addition
-  enabled.value = true
+  insertText(addition)
   void nextTick(() => { area.scrollTop = area.scrollHeight })
+}
+
+// 预设插到末尾，速查表保留光标和选区。优先沿用浏览器的撤销栈。
+let selection: [number, number] = [0, 0]
+function rememberSelection() {
+  const area = code.value!
+  selection = [area.selectionStart, area.selectionEnd]
+}
+async function insertReference(text: string) {
+  // 原生对话框关闭会恢复焦点，等待浏览器完成后再选回原文字。
+  await nextTick()
+  if (!code.value) return
+  code.value.focus()
+  code.value.setSelectionRange(...selection)
+  insertText(text)
+}
+
+function insertText(text: string) {
+  const area = code.value!
+  if (saving.value) return
+  area.focus()
+  if (!document.execCommand('insertText', false, text)) {
+    area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end')
+    draft.value = area.value
+  }
+  enabled.value = true
 }
 
 async function save() {
@@ -142,6 +165,8 @@ async function save() {
     @keydown.ctrl.s.prevent="save">
     <header>
       <div><h2 id="css-heading">皮肤 CSS 编辑器</h2><span class="file">{{ skin.label }} / skin.css{{ dirty ? ' · 未保存' : '' }}</span></div>
+      <SkinCheatSheet css :selected="part" :preview="stage" :items="skin.kind === 'external' ? skin.layout?.items : undefined"
+        :assets="skin.kind === 'external' ? skin.assets : undefined" @opening="rememberSelection" @insert="insertReference" />
       <button class="back" type="button" @click="requestClose">返回设置</button>
     </header>
     <div class="workspace">

@@ -15,7 +15,9 @@ export async function copyText(text: string): Promise<boolean> {
     area.setAttribute('readonly', '')
     area.style.position = 'fixed'
     area.style.opacity = '0'
-    document.body.appendChild(area)
+    // 原生模态框打开时，框外的元素不能获得焦点或选区。
+    const parent = document.querySelector('dialog:modal') ?? document.body
+    parent.appendChild(area)
     area.select()
     return document.execCommand('copy')
   } catch {

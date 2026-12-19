@@ -1,15 +1,34 @@
 import { shallowRef, watch } from 'vue'
 import { MUSIC_CHANNELS, type MusicLevels, type MusicSource } from '../playback/music.ts'
+import type { SkinPlayer } from './usePlayer'
+
+export const PLAYBACK_VARIABLES = {
+  '--mp-progress': { hint: '播放进度 · 0–1，时长未知时为 0', read: (_p, ratio) => ratio },
+  '--mp-volume': { hint: '有效音量 · 0–1，静音时为 0', read: p => p.effectiveVolume },
+  '--mp-current-time': { hint: '当前播放时间 · 秒', read: p => p.currentTime },
+  '--mp-duration': { hint: '总时长 · 秒', read: p => p.duration },
+  '--mp-scale': { hint: '皮肤缩放倍率 · 默认 1', read: () => 'var(--mp-skin-factor, 1)' },
+} satisfies Record<string, { hint: string; read: (player: SkinPlayer, ratio: number) => number | string }>
+
+export function cssState(player: SkinPlayer) {
+  return player.errorMessage ? 'error' : player.loading ? 'loading' : player.playing ? 'playing' : 'paused'
+}
+export const CSS_STATES = {
+  playing: '播放', paused: '暂停', loading: '加载', error: '错误',
+} satisfies Record<ReturnType<typeof cssState>, string>
+
+export const musicVariable = (key: keyof MusicLevels) => '--mp-' + key
+export const artVariable = (key: string) => '--mp-art-' + key
 
 // 用浏览器解析语法，只从独立样式表复制允许的规则。原文永不挂到 document。
-const properties = new Set((
+export const CSS_PROPERTIES: ReadonlySet<string> = new Set((
   'color background-color background-image background-size background-position-x background-position-y ' +
   'opacity transform transform-origin translate rotate scale perspective filter box-shadow text-shadow ' +
   'border-radius border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius ' +
   'animation-name animation-duration animation-delay animation-direction animation-fill-mode animation-iteration-count ' +
   'animation-play-state animation-timing-function transition-property transition-duration transition-delay transition-timing-function'
 ).split(' '))
-const functions = new Set((
+export const CSS_FUNCTIONS: ReadonlySet<string> = new Set((
   'var calc min max clamp rgb rgba hsl hsla oklch color-mix linear-gradient radial-gradient conic-gradient ' +
   'repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient cubic-bezier steps linear ' +
   'matrix matrix3d perspective rotate rotatex rotatey rotatez rotate3d skew skewx skewy translate translatex translatey translatez translate3d ' +
@@ -18,12 +37,25 @@ const functions = new Set((
 const placeholder = 'mpCssScopeToken'
 // 保留 .skin 的类权重，与模板的 .mp-player[data-v-…] 同级，后加载的皮肤样式才会生效。
 const root = '.skin[data-mp-css="' + placeholder + '"]'
-const selector = /^(?:\.skin)?((?:\[data-(?:state|muted|desktop)="[\w-]+"\])*)\s*(\[data-part="[\w.\-\u0080-\uffff]+"\])?((?::hover|:active|:focus-within)?)(::before|::after)?$/
+export const CSS_FILTERS = {
+  state: CSS_STATES,
+  muted: { true: '静音或音量为零', false: '音量非零且未静音' },
+  desktop: { true: '桌面模式', false: '非桌面模式' },
+}
+export const CSS_PSEUDO_CLASSES = { ':hover': '悬停', ':active': '按下', ':focus-within': '含键盘焦点' }
+export const CSS_PSEUDO_ELEMENTS = { '::before': '前置装饰', '::after': '后置装饰' }
+const selector = new RegExp(String.raw`^(?:\.skin)?((?:\[data-(?:${Object.keys(CSS_FILTERS).join('|')})="[\w-]+"\])*)\s*` +
+  String.raw`(\[data-part="[\w.\-\u0080-\uffff]+"\])?(${Object.keys(CSS_PSEUDO_CLASSES).join('|')})?(${Object.keys(CSS_PSEUDO_ELEMENTS).join('|')})?$`)
 
 export function partSelector(part: string) {
   if (!part) return '.skin'
   const text = `[data-part="${part}"]`
   return selector.test(text) ? text : ''
+}
+
+export function skinParts(root?: HTMLElement) {
+  return [...new Set(Array.from(root?.querySelectorAll<HTMLElement>('[data-part]') ?? [],
+    el => el.dataset.part!).filter(key => partSelector(key)))]
 }
 
 function target(text: string) {
@@ -32,13 +64,13 @@ function target(text: string) {
   const [, state, part, action, pseudo] = match
   // 自由布局外层保留 INI 姿态和桌面测量，CSS 只作用于视觉层。
   const layer = part ? ' :is(' + part + ':not(.piece),.piece' + part + ' > .visual)' : ''
-  return root + state + layer + action + (pseudo ?? '')
+  return root + state + layer + (action ?? '') + (pseudo ?? '')
 }
 
 function allowedValue(value: string) {
   if (/[^a-z0-9\s#.,%()+*/_-]/i.test(value) || value.includes('/*')) return false
   for (const [, fn] of value.matchAll(/([\w-]+)\(/g)) {
-    if (!functions.has(fn.toLowerCase())) return false
+    if (!CSS_FUNCTIONS.has(fn.toLowerCase())) return false
   }
   return !/var\((?!\s*--mp-)/i.test(value)
 }
@@ -59,7 +91,7 @@ export function compileSkinCss(source: string, warn: (message: string) => void) 
         result.push('content:"";position:absolute;inset:0;pointer-events:none')
         continue
       }
-      if (!properties.has(key) || !allowedValue(value) || style.getPropertyPriority(key)) {
+      if (!CSS_PROPERTIES.has(key) || !allowedValue(value) || style.getPropertyPriority(key)) {
         skipped.add(key)
         continue
       }
@@ -102,7 +134,7 @@ export function compileSkinCss(source: string, warn: (message: string) => void) 
 }
 
 export function musicChannels(css: string) {
-  return MUSIC_CHANNELS.filter(key => new RegExp('var\\(\\s*--mp-' + key + '\\s*[,)]').test(css))
+  return MUSIC_CHANNELS.filter(key => new RegExp('var\\(\\s*' + musicVariable(key) + '\\s*[,)]').test(css))
 }
 
 type Signal = MusicSource | 'preview' | null
@@ -151,7 +183,7 @@ export function useSkinCss(source: () => string | undefined, signal: () => Signa
       const index = sheet.insertRule(root.replace(placeholder, id) + '{}', sheet.cssRules.length)
       const style = (sheet.cssRules[index] as CSSStyleRule).style
       publish.value = levels => {
-        for (const key of used) style.setProperty('--mp-' + key, levels ? levels[key].toFixed(3) : '0')
+        for (const key of used) style.setProperty(musicVariable(key), levels ? levels[key].toFixed(3) : '0')
       }
       publish.value()
     }
