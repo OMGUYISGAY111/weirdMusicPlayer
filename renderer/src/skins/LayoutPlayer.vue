@@ -50,10 +50,10 @@ async function waitDrawer(group: string) {
   // TransitionGroup 在第二帧切换 enter/leave 类，滑动抽屉则直接过渡 translate。
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   if (revision !== drawerRevision || !canvas.value) return false
-  const transitions = [...canvas.value.querySelectorAll<HTMLElement>('.piece[data-group]')]
+  const transitions = [canvas.value, ...canvas.value.querySelectorAll<HTMLElement>('.piece[data-group]')]
     .filter(el => el.dataset.group === group)
     .flatMap(el => el.getAnimations())
-    .filter(a => a instanceof CSSTransition && ['filter', 'translate', DRAWER_PROGRESS].includes(a.transitionProperty))
+    .filter(a => a instanceof CSSTransition && ['filter', 'translate', DRAWER_PROGRESS, 'width', 'height'].includes(a.transitionProperty))
   const results = await Promise.allSettled(transitions.map(a => a.finished))
   return revision === drawerRevision && results.every(result => result.status === 'fulfilled')
 }
@@ -72,14 +72,34 @@ const progress = computed(() => `${ratio.value * 100}%`)
 const canvas = ref<HTMLElement>()
 const BUTTON_TARGET = 36
 
+function groupProgress(group: string) {
+  return dragging.value?.group === group ? dragging.value.progress : Number(editing || expanded.value.has(group))
+}
+const fold = computed(() => {
+  const size = layout.fold
+  if (!size || editing) return
+  return {
+    group: size.group,
+    dx: layout.width - (size.width ?? layout.width),
+    dy: layout.height - (size.height ?? layout.height),
+  }
+})
+
 function grabDrawer(event: PointerEvent, item: SkinPart) {
   if (!canvas.value || !item.closed || !item.target) return
-  const rect = canvas.value.getBoundingClientRect()
+  const scale = canvas.value.parentElement!.getBoundingClientRect().width / layout.width
+  let dx = item.x - item.closed.x
+  let dy = item.y - item.closed.y
+  if (fold.value?.group === item.target) {
+    // 画布水平居中，底部播放条向上长，紧凑模式则上下各长一半。
+    dx -= fold.value.dx / 2
+    dy -= fold.value.dy * Number(getComputedStyle(canvas.value).getPropertyValue('--mp-anchor-y') || 1)
+  }
   // 快速反向时从屏幕上的过渡位置接手，避免跳到上一动作的终点。
   const value = getComputedStyle(event.currentTarget as HTMLElement).getPropertyValue(DRAWER_PROGRESS)
-  drawer.begin(event, item.target, Number(value),
-    (item.x - item.closed.x) * rect.width / layout.width,
-    (item.y - item.closed.y) * rect.height / layout.height)
+  // 拨片恰好留在原地时仍可点击，也可沿设计方向拖动。
+  if (!dx && !dy) { dx = item.x - item.closed.x; dy = item.y - item.closed.y }
+  drawer.begin(event, item.target, Number(value), dx * scale, dy * scale)
 }
 
 // 按实际 CSS 像素计算，滑杆的透明输入区也算障碍。每对控件在间距较大的轴上各取一半。
@@ -120,7 +140,15 @@ watch([canvas, () => layout], ([root], _, cleanup) => {
 // 容器宽度是唯一缩放基准。命中区、圆角和文字都使用同一套设计坐标。
 const units = (value: number) => `${value / layout.width * 100}cqw`
 const mask = computed(() => layout.alphaClip ? art.value.background : undefined)
+// 保持外层容器宽度作为 cqw 标尺，只有可见画布参与伸缩。
+const canvasSize = computed(() => {
+  const size = fold.value
+  if (!size) return
+  const remaining = 1 - groupProgress(size.group)
+  return { width: units(layout.width - size.dx * remaining), height: units(layout.height - size.dy * remaining) }
+})
 const canvasStyle = computed(() => ({
+  ...canvasSize.value,
   '--mp-thumb-min': PROGRESS_THUMB.min + 'px',
   '--mp-thumb-ratio': PROGRESS_THUMB.ratio,
   backgroundSize: mask.value ? '100% 100%' : undefined,
@@ -167,8 +195,7 @@ const placed = computed(() => layout.items.map(item => {
   const base = placement(item)
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
   const style = computed(() => {
-    const amount = item.group && dragging.value?.group === item.group
-      ? dragging.value.progress : Number(!isClosed(item))
+    const amount = item.group ? groupProgress(item.group) : 1
     const closed = item.closed
     return {
       ...base, ...pose(item),
@@ -207,8 +234,10 @@ function caption(item: SkinPart) {
 </script>
 
 <template>
-  <div class="layout-player" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
-    <div ref="canvas" class="layout-canvas" :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
+  <div class="layout-player" :class="{ folding: !!fold }" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
+    <div ref="canvas" class="layout-canvas" :data-group="fold?.group"
+      :data-pulling="dragging && dragging.group === fold?.group ? '' : undefined"
+      :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <TransitionGroup name="drawer" @after-leave="canvas && fitButtonTargets(canvas)" @before-leave="el => el.setAttribute('inert', '')">
         <div v-for="{ item, style, text, bindings, clickable, handle } in visible" :key="item.key" class="piece" :data-part="item.key"
           v-gestures="bindings" :data-interactive="bindings ? '' : undefined"
@@ -285,6 +314,8 @@ function caption(item: SkinPart) {
   isolation: isolate;
 }
 .layout-canvas { position: absolute; inset: 0; overflow: hidden; color: var(--mp-text); }
+.layout-player.folding { aspect-ratio: auto; }
+.folding > .layout-canvas { position: relative; margin-inline: auto; }
 [data-desktop-surface] { box-shadow: var(--mp-shadow); }
 [data-desktop-mask] { box-shadow: none; }
 .effect-selector { width: 100%; height: 100%; display: grid; grid-template-columns: 15% 1fr 15%; align-items: center; text-align: center; }
@@ -295,6 +326,7 @@ function caption(item: SkinPart) {
 .group-switch.handle:active { cursor: grabbing; }
 .drawer-leave-active { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
+  .folding > .layout-canvas:not([data-pulling]) { transition: width 120ms linear, height 120ms linear; }
   .piece[data-slide] { transition: translate 120ms linear, --mp-drawer 120ms linear; }
   .piece.drawer-enter-active, .piece.drawer-leave-active { transition: filter 120ms ease; }
   .drawer-enter-from, .drawer-leave-to { filter: opacity(0); }

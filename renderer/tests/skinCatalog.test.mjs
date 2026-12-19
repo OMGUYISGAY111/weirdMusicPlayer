@@ -588,13 +588,29 @@ test('游标开关沿收起坐标拖动，同组静止装饰、普通开关和�
   assert.equal(handle.group, 'mix')
   assert.deepEqual(handle.closed, { x: 392, y: handle.y })
   assert.equal(doc.layout.items.filter(isDrawerHandle).length, 1)
-  const cleared = layoutDocument(editSection(doc, handle.key, { ClosedX: '' }))
+  assert.throws(() => layoutDocument(editSection(doc, handle.key, { ClosedX: '' })), /closedwidth.*toggle.mix/)
+  const cleared = layoutDocument(editSection(doc, handle.key, { ClosedX: '', X: 392 }))
   assert.equal(cleared.layout.items.find(p => p.key === handle.key).group, undefined)
   assert.equal(cleared.layout.items.some(isDrawerHandle), false)
   const other = layoutDocument(ini + '\n[Toggle.side]\nTarget=side\nGroup=mix\nClosedX=20')
   assert.equal(other.layout.items.some(p => p.key === 'toggle.side' && isDrawerHandle(p)), false)
   assert.throws(() => layoutDocument(ini + '\n[Surface.case]\nWidth=700\nHeight=144'), /AlphaClip/)
   assert.throws(() => layoutDocument(ini + '\n[Shape.bad]\nClosedY=10'), /Group/)
+})
+
+test('伸缩画布校验收起尺寸、开关和其他分组的两个端点', () => {
+  const ini = '[Window]\nWidth=320\nHeight=200\nGroup=A\nClosedWidth=160\nClosedHeight=100\n[Play]\n[Toggle.A]\nX=280\nY=160\nClosedX=120\nClosedY=60'
+  const doc = layoutDocument(ini)
+  assert.deepEqual(doc.layout.fold, { group: 'a', width: 160, height: 100 })
+  assert.equal(layoutDocument(ini + '\n[Volume]\nGroup=a\nX=180').layout.items.length, 3)
+  assert.throws(() => layoutDocument(ini.replace('Group=A', 'Group=')), /Group/)
+  assert.throws(() => layoutDocument(ini.replace('Group=A', 'Group=missing')), /缺少开关/)
+  assert.throws(() => layoutDocument(ini.replace('Width=160', 'Width=321')), /closedwidth/)
+  assert.throws(() => layoutDocument(ini.replace('Height=100', 'Height=40')), /closedheight.*play/)
+  assert.throws(() => layoutDocument(ini + '\n[Toggle.B]\nClosedX=160'), /closedwidth.*toggle.b/)
+  const fixed = layoutDocument(ini.split('[Play]')[0] + '[Play]\n[Toggle.A]\nX=60')
+  const { layout } = layoutDocument(dragCanvas(fixed, 'se', -320, -200, 1))
+  assert.deepEqual([layout.width, layout.height], [160, 100])
 })
 
 test('抽屉支持斜向和逆向行程，缩小画布时保护收起端点', () => {

@@ -94,8 +94,12 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       const base = Array.from(frameEl.children)
         .filter(el => !el.matches('.feature-panel'))
         .reduce((sum, el) => sum + el.getBoundingClientRect().height + gap, 0)
+      // 提前给展开高度留位置。拖动只改变 Region，窗口底边和指针坐标系保持稳定。
+      const aspect = skin.matches('.layout-player.folding') ? Number(getComputedStyle(skin).getPropertyValue('--mp-aspect')) : 0
+      const rect = skin.getBoundingClientRect()
+      const reserved = aspect ? base - rect.height + rect.width / aspect : base
       const panelLimit = 540
-      const height = preview ? maxHeight : Math.min(maxHeight, dialog && root.clientHeight || Math.max(680, Math.ceil(base) + panelLimit))
+      const height = preview ? maxHeight : Math.min(maxHeight, dialog && root.clientHeight || Math.max(680, Math.ceil(reserved) + panelLimit))
       root.style.setProperty('--desktop-height', height + 'px')
       root.style.setProperty('--desktop-panel-height', Math.max(0, Math.min(panelLimit, height - base)) + 'px')
       const elements = [...root.querySelectorAll('[data-desktop-surface]')]

@@ -1,6 +1,6 @@
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections, type SkinAssets } from './external'
-import { MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, partExtent, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -102,9 +102,10 @@ function snapEdge(value: number, delta: number, step: number, min: number, max: 
 
 // 画布没有父容器。保持各图层的设计坐标，缩小到最外侧控件就停下。
 export function dragCanvas(doc: LayoutDocument, handle: Handle, dx: number, dy: number, step: number) {
-  const { width, height, items } = doc.layout
-  const minWidth = Math.max(...items.map(p => Math.max(p.x, p.closed?.x ?? 0) + p.width))
-  const minHeight = Math.max(...items.map(p => Math.max(p.y, p.closed?.y ?? 0) + p.height))
+  const { width, height, items, fold } = doc.layout
+  const bounds = items.map(p => partExtent(p))
+  const minWidth = Math.max(fold?.width ?? 0, ...bounds.map(p => p.width))
+  const minHeight = Math.max(fold?.height ?? 0, ...bounds.map(p => p.height))
   const w = snapEdge(width, handle.includes('w') ? -dx : handle.includes('e') ? dx : 0, step, minWidth, MAX_LAYOUT_SIZE)
   const h = snapEdge(height, handle.includes('n') ? -dy : handle.includes('s') ? dy : 0, step, minHeight, MAX_LAYOUT_SIZE)
   const changes: Changes = {}

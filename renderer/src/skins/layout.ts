@@ -83,6 +83,7 @@ export interface SkinLayout extends Box {
   items: SkinPart[]
   split: boolean
   alphaClip: boolean
+  fold?: { group: string; width?: number; height?: number }
 }
 export function hasSeparateMute(layout: SkinLayout) {
   return layout.items.some(item => item.kind === 'mute')
@@ -91,6 +92,15 @@ export function hasSeparateMute(layout: SkinLayout) {
 export function isDrawerHandle(item: SkinPart) {
   return !!item.target && item.target === item.group && !!item.closed &&
     (item.closed.x !== item.x || item.closed.y !== item.y)
+}
+
+// 不跟随画布的抽屉可以独立开合，两端都要放得下。
+export function partExtent(item: SkinPart, closedGroup?: string) {
+  const follows = closedGroup && item.group === closedGroup && item.closed
+  return {
+    width: (follows ? follows.x : Math.max(item.x, item.closed?.x ?? 0)) + item.width,
+    height: (follows ? follows.y : Math.max(item.y, item.closed?.y ?? 0)) + item.height,
+  }
 }
 
 /** 配置中的数字是设计稿像素。只接受有限数、枚举和纯色，原始配置不拼进 CSS。 */
@@ -165,8 +175,14 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     return { values, invalid, number, flag, color, box, motion }
   }
 
-  const canvas = fields('window').box()
-  const alphaClip = fields('window').flag('alphaclip', false)
+  const frame = fields('window')
+  const canvas = frame.box()
+  const alphaClip = frame.flag('alphaclip', false)
+  const group = frame.values.get('group')?.toLowerCase()
+  const width = frame.values.get('closedwidth') ? frame.number('closedwidth', 1, canvas.width) : undefined
+  const height = frame.values.get('closedheight') ? frame.number('closedheight', 1, canvas.height) : undefined
+  if ((width || height) && !group) frame.invalid('group', '收起画布需要指定 Group')
+  const fold = group ? { group, width, height } : undefined
   const items: SkinPart[] = []
   for (const name of sections.keys()) {
     if (['skin', 'colors', 'window'].includes(name)) continue
@@ -232,12 +248,24 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   if (!items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
   readInteractions(items, sections, warn)
-  for (const item of items) {
-    const { group } = item
+  function checkOpening(key: string, group?: string) {
     if (group && !items.some(p => (!p.group || p.closed) && opensGroup(p, group)))
-      fields(item.key).invalid('group', '缺少开关 [Toggle.' + item.group + ']')
+      fields(key).invalid('group', '缺少开关 [Toggle.' + group + ']')
   }
+  for (const item of items) checkOpening(item.key, item.group)
   const surfaces = items.filter(item => item.kind === 'surface')
+  if (fold) {
+    if (surfaces.length && !alphaClip) frame.invalid('group', '独立表面需开启 AlphaClip 后才能伸缩画布')
+    checkOpening('window', fold.group)
+    for (const item of items) {
+      // 同组普通图层只在展开后出现。纯装饰允许从画布边缘探出。
+      if (item.group === fold.group && !item.closed) continue
+      if (!item.bindings && (item.kind === 'shape' || item.kind === 'image')) continue
+      const extent = partExtent(item, fold.group)
+      if (width && extent.width > width) frame.invalid('closedwidth', `收起后 [${item.key}] 需要至少 ${extent.width} 像素宽`)
+      if (height && extent.height > height) frame.invalid('closedheight', `收起后 [${item.key}] 需要至少 ${extent.height} 像素高`)
+    }
+  }
   if (surfaces.length > 12) throw new Error(`${sections.get(surfaces[12].key)!.at()} 独立表面最多 12 块`)
   if (surfaces.length && !alphaClip) {
     for (const item of items) {
@@ -248,5 +276,5 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       }
     }
   }
-  return { ...canvas, items, alphaClip, split: !alphaClip && surfaces.length > 0 }
+  return { ...canvas, items, alphaClip, split: !alphaClip && surfaces.length > 0, fold }
 }

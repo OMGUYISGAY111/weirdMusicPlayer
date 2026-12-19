@@ -86,6 +86,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       note: '以下是 skin.ini 片段。位置和尺寸按设计画布的像素填写，具体值按图层调整。',
       rows: [
         entry('[Window]\nWidth=640\nHeight=120', '画布尺寸'),
+        entry(`Group=${group}\nClosedWidth=480\nClosedHeight=100`, '[Window] 画布伸缩 · 跟随分组，收起宽高留空的方向保持不变'),
         entry('X=20\nY=20\nWidth=80\nHeight=80', '位置与尺寸'),
         entry('Background=#203040\nRadius=16\nOpacity=0.9\nZIndex=2', '背景、圆角、不透明度与层级'),
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),

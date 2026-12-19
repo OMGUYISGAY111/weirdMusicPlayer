@@ -473,6 +473,55 @@ internal static class DesktopChecks
         await Visible(".more-btn");
         await Menu("settings");
         await Click(".skin-scale button");
+        File.WriteAllText(ini, """
+            [Window]
+            Width=400
+            Height=200
+            Group=extend
+            ClosedWidth=240
+            ClosedHeight=100
+            [Play]
+            X=20
+            Y=26
+            [Toggle.extend]
+            X=290
+            ClosedX=130
+            Y=132
+            ClosedY=32
+            [More]
+            X=350
+            ClosedX=190
+            Group=extend
+            Y=32
+            """);
+        await Click(".refresh-skins");
+        await Wait("!!document.querySelector('.queue-dock .layout-player.folding')");
+        await Click(".settings-close");
+        const string foldingCanvas = ".queue-dock .layout-canvas";
+        const string handle = ".queue-dock [data-part=\"toggle.extend\"] button";
+        await Visible(handle);
+        await DragEdge(foldingCanvas, false, 24);
+        await Wait("Math.abs(document.querySelector('.layout-canvas').getBoundingClientRect().width - 288) < 1");
+        await Visible(handle);
+        var foldedBounds = form.Bounds;
+        var wing = (await browser.EvaluateScriptAsync("""
+            (() => {
+              const r = document.querySelector('.layout-player').getBoundingClientRect()
+              return [r.right - 36, r.top + r.height / 2].map(n => Math.round(n * devicePixelRatio)).join(',')
+            })()
+            """)).Result.ToString()!.Split(',');
+        bool InWing() => form.Region!.IsVisible(int.Parse(wing[0]), int.Parse(wing[1]));
+        await Wait("true", () => !InWing());
+        await MouseClick(handle, dx: 80);
+        await Wait("Math.abs(document.querySelector('.layout-canvas').getBoundingClientRect().width - 480) < 1", InWing);
+        Check(form.Bounds == foldedBounds && await Js("Math.abs(document.querySelector('.layout-canvas').getBoundingClientRect().height - 240) < 1"),
+            "画布同时增宽和增高，保持桌面窗口外框稳定");
+        await Visible(".more-btn");
+        await MouseClick(handle);
+        await Wait("Math.abs(document.querySelector('.layout-canvas').getBoundingClientRect().width - 288) < 1", () => !InWing());
+        Check(true, "伸缩画布在收起时拖边放大到 120%，原生区域随拨片展开并在收起后恢复穿透");
+        await Menu("settings");
+        await Click(".skin-scale button");
         File.WriteAllText(ini, "[Window]\nWidth=350\nHeight=460\n[Play]\nX=151\nY=367");
         await Click(".refresh-skins");
         await Wait("!!document.querySelector('.layout-player .layout-canvas[data-desktop-surface]')");

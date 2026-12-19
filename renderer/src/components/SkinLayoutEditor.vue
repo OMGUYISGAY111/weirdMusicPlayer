@@ -199,6 +199,12 @@ function chooseImage(slot: keyof SkinAssets | 'source', data?: string, existing?
 function closedCoordinate(key: string) {
   return doc.value?.sections.get(selected.value)?.entries.get(key.toLowerCase())?.value ?? ''
 }
+function setCanvasGroup(event: Event) {
+  const input = event.target as HTMLSelectElement
+  const current = doc.value!
+  change(editSection(current, 'window', input.value ? { Group: input.value } : { Group: '', ClosedWidth: '', ClosedHeight: '' }))
+  if (doc.value === current) input.value = current.layout.fold?.group ?? ''
+}
 function update(key: string, event: Event) {
   const input = event.target as HTMLInputElement
   const value = input.value
@@ -547,6 +553,19 @@ defineExpose({ requestClose })
           <label v-if="!item">按背景裁切<select :value="Number(layout.alphaClip)" @change="update('alphaClip', $event)">
             <option value="0">关闭</option><option value="1">开启</option>
           </select></label>
+          <template v-if="!item && groups.length && !layout.split">
+            <label class="full">画布伸缩<select name="canvasGroup" :value="layout.fold?.group ?? ''" @change="setCanvasGroup">
+              <option value="">固定尺寸</option>
+              <option v-for="group in groups" :key="group" :value="group">跟随 {{ group }}</option>
+            </select></label>
+            <template v-if="layout.fold">
+              <label v-for="key in (['Width', 'Height'] as const)" :key="key">{{ key === 'Width' ? '收起宽度' : '收起高度' }}
+                <input type="number" :name="'Closed' + key" :value="closedCoordinate('Closed' + key)"
+                  :placeholder="String(key === 'Width' ? layout.width : layout.height)" @change="update('Closed' + key, $event)" />
+              </label>
+              <p class="full">编辑时显示展开尺寸。留空的方向保持不变，控件大小不随画布伸缩。</p>
+            </template>
+          </template>
           <label>圆角<input type="number" name="radius" :value="(item ?? layout).radius" placeholder="默认" @change="update('radius', $event)" /></label>
           <label>背景<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
           <template v-if="item">

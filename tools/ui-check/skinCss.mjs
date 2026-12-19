@@ -373,16 +373,31 @@ async function checkSkinControls(page, check) {
     css: readFileSync(new URL('skin.css', vernier), 'utf8') }
   const track = await run(`
     const { useSkinCatalog } = await import('/src/skins/catalog.ts')
-    window.hostApi.listSkins = async () => JSON.stringify({ folders: [${JSON.stringify(drawer)}], warnings: [] })
+    const folder = ${JSON.stringify(drawer)}
+    window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
+    window.hostApi.saveSkinLayout = async (_name, _create, _before, text) => { folder.ini = text; return '' }
     await useSkinCatalog().scan()
     settings.selectSkin('external:vernier')
     settings.setSkinScale(80)
     await tick()
     const canvas = find('.queue-dock .layout-canvas')
     const box = canvas.getBoundingClientRect()
-    return { distance: box.width * (578 - 392) / 700, messages: useSkinCatalog().messages }
+    const scale = canvas.parentElement.getBoundingClientRect().width / 700
+    return { scale, width: box.width, distance: scale * (578 - 392 - (700 - 514) / 2), messages: useSkinCatalog().messages }
   `)
   check('游标示例配置和 CSS 无诊断', !track.messages.length, track)
+  async function captureVernier(name) {
+    if (!process.argv.includes('--screenshots')) return
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    const clip = await run(`find('[data-ui-trace]')?.setAttribute('hidden', '')
+      const {x,y,width,height} = find('.queue-dock .layout-canvas').getBoundingClientRect()
+      return {x, y, width, height, scale: 1.5}`)
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip })
+    await run(`find('[data-ui-trace]')?.removeAttribute('hidden')`)
+    await mkdir('artifacts/ui-check', { recursive: true })
+    await writeFile('artifacts/ui-check/' + name + '.png', Buffer.from(data, 'base64'))
+  }
+  await captureVernier('vernier-closed')
   const handle = '.queue-dock [data-part="toggle.mix"] button'
   const grip = await page.box(handle)
   const pull = (type, amount) => mouse(type, grip.cx + amount * track.distance, grip.cy)
@@ -395,11 +410,15 @@ async function checkSkinControls(page, check) {
     const grip = find('${handle}').getBoundingClientRect()
     const light = find('.queue-dock [data-part="shape.light"] .visual')
     return { x: grip.left + grip.width / 2, progress: +getComputedStyle(light).getPropertyValue('--mp-drawer'),
+      width: find('.queue-dock .layout-canvas').getBoundingClientRect().width, button: grip.width,
       scale: parseFloat(getComputedStyle(light).scale), hidden: !find('.queue-dock .mp-volume-range') }
   `)
   check('缩放后拨片跟手，同组刻度随行程变化，松手前不展开音量', middle.hidden &&
     Math.abs(middle.x - grip.cx - track.distance * .65) < 2 && Math.abs(middle.progress - .65) < .02 &&
     Math.abs(middle.scale - .65) < .02, middle)
+  check('居中画布从收起宽度连续展开，拨片本身不缩放', Math.abs(track.width - 514 * track.scale) < 1 &&
+    Math.abs(middle.width - (514 + 186 * .65) * track.scale) < 2 && Math.abs(middle.button - 44 * track.scale) < 1, middle)
+  await captureVernier('vernier-middle')
   await pull('mouseMoved', .2)
   await pull('mouseReleased', .2)
   check('过半后折返不会触发额外点击', !await snap() && Math.abs((await page.box(handle)).cx - grip.cx) < 1)
@@ -416,16 +435,7 @@ async function checkSkinControls(page, check) {
   await page.clickAt(dial.cx, dial.cy)
   const level = await run(`return find('.queue-dock .mp-volume-range').valueAsNumber`)
   check('展开后可以操作音量条', Math.abs(level - .5) < .02, level)
-  if (process.argv.includes('--screenshots')) {
-    const { mkdir, writeFile } = await import('node:fs/promises')
-    const clip = await run(`find('[data-ui-trace]')?.setAttribute('hidden', '')
-      const {x,y,width,height} = find('.queue-dock .layout-canvas').getBoundingClientRect()
-      return {x, y, width, height, scale: 1.5}`)
-    const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip })
-    await run(`find('[data-ui-trace]')?.removeAttribute('hidden')`)
-    await mkdir('artifacts/ui-check', { recursive: true })
-    await writeFile('artifacts/ui-check/vernier.png', Buffer.from(data, 'base64'))
-  }
+  await captureVernier('vernier')
   await page.clickAt(grip.cx + track.distance, grip.cy)
   check('轻点拨片收起', !await snap())
   await run(`find('${handle}').focus()`)
@@ -449,12 +459,59 @@ async function checkSkinControls(page, check) {
     find('.layout-editor .undo').click()
     await tick()
     const restored = find('[name="ClosedX"]').value === '392'
+    find('[data-layer="window"]').click()
+    await tick()
+    const width = find('[name="ClosedWidth"]')
+    const fold = width.value === '514' && find('[name="canvasGroup"]').value === 'mix'
+    width.value = '540'
+    width.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+    const updated = width.value === '540' && !find('.save-layout').disabled
+    find('.layout-editor .undo').click()
+    await tick()
+    const resized = fold && updated && find('[name="ClosedWidth"]').value === '514'
+    find('.layout-editor .redo').click()
+    await tick()
+    find('.save-layout').click()
+    await tick()
+    find('.edit-layout').click()
+    await tick()
+    find('[data-layer="window"]').click()
+    await tick()
+    const saved = find('[name="ClosedWidth"]').value === '540' &&
+      settings.activeSkin.source.ini === ${JSON.stringify(drawer.ini.replace('ClosedWidth=514', 'ClosedWidth=540'))}
     find('.layout-editor .back').click()
     settings.hide()
     await tick()
-    return initial && changed && restored
+    return initial && changed && restored && resized && saved
   `)
-  check('布局编辑器可以修改和撤销拨片收起位置', coordinates)
+  check('布局编辑器可撤销拨片位置，修改收起宽度后保存重开保留无关区块', coordinates)
+
+  const lift = '[Window]\nWidth=300\nHeight=200\nGroup=lift\nClosedHeight=100\n[Play]\nY=20\n[Toggle.lift]\nX=155\nY=10\nClosedY=50'
+  await run(`
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    const folder = { name: 'lift', ini: ${JSON.stringify(lift)}, assets: {} }
+    window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
+    await useSkinCatalog().scan()
+    settings.selectSkin('external:lift')
+    await tick()
+  `)
+  const latch = '.queue-dock [data-part="toggle.lift"] button'
+  for (const compact of [false, true]) {
+    await run(`settings.compact = ${compact}; await tick()`)
+    const start = await page.box(latch)
+    const y = start.cy - (compact ? 90 : 140) * .4
+    await mouse('mousePressed', start.cx, start.cy)
+    await mouse('mouseMoved', start.cx, y)
+    const height = await run(`await tick(); return find('.queue-dock .layout-canvas').getBoundingClientRect().height`)
+    const mid = await page.box(latch)
+    await mouse('mouseReleased', start.cx, y)
+    await run(`await new Promise(resolve => setTimeout(resolve, 220))`)
+    check((compact ? '紧凑模式' : '底部播放条') + '竖向伸缩时跟手并吸附收起',
+      Math.abs(height - 140) < 2 && Math.abs(mid.cy - y) < 2 && Math.abs((await page.box(latch)).cy - start.cy) < 1,
+      { height, y, mid, start })
+  }
+  await run(`settings.compact = false; await tick()`)
 
   const sequence = `[Window]
 Width=360

@@ -31,6 +31,7 @@ function resizeSkin(event: PointerEvent) {
   const canvas = edge.closest('.layout-player') ?? edge
   const width = canvas.getBoundingClientRect().width
   const designWidth = settings.desktop || canvas !== edge ? skin.desktopWidth : width / settings.skinFactor
+  const edgeFactor = canvas.classList.contains('folding') && edge.classList.contains('layout-canvas') ? width / rect.width : 1
   const direction = x < rect.width / 2 ? -1 : 1
   const start = pointerX(event)
   event.preventDefault()
@@ -39,7 +40,7 @@ function resizeSkin(event: PointerEvent) {
   function move(e: PointerEvent) {
     if (e.pointerId !== event.pointerId || settings.activeSkin !== skin) return
     const delta = direction * (pointerX(e) - start)
-    settings.setSkinScale((width + 2 * delta) / designWidth * SKIN_SCALE.normal)
+    settings.setSkinScale((width + 2 * delta * edgeFactor) / designWidth * SKIN_SCALE.normal)
   }
   function end(e: PointerEvent) {
     if (e.pointerId !== event.pointerId) return
@@ -151,6 +152,7 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 }
 .compact :deep(.large-panel) { max-height: min(540px, 72dvh); }
 .compact :deep(.player-frame > :first-child) { flex: none; }
+.compact:not(.desktop) { --mp-anchor-y: .5; }
 .compact:not(.desktop):has(.feature-panel) { --mp-layout-limit: 40dvh; }
 .queue-dock:has(.layout-player) :deep(.feature-panel) { align-self: center; }
 .queue-dock:not(.compact):has(.layout-player) :deep(.feature-panel) {
