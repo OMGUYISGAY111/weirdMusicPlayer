@@ -22,7 +22,7 @@ const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
 const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 
-const { runActions } = await vite.ssrLoadModule('/src/skins/interactions.ts')
+const { runActions, activeBindings, matchesCondition } = await vite.ssrLoadModule('/src/skins/interactions.ts')
 const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
 test('组合动作按序执行，只有打开或切换才能提供分组入口', () => {
   const doc = layoutDocument(combo + 'OpenGroup:info, NextEffect, closegroup:INFO')
@@ -34,6 +34,17 @@ test('组合动作按序执行，只有打开或切换才能提供分组入口',
   assert.throws(() => layoutDocument(combo + 'CloseGroup:info'), /Toggle.info/)
   assert.throws(() => layoutDocument(combo + 'OpenGroup:info,unknown'), /OnClick/)
   assert.throws(() => layoutDocument(combo + 'OpenGroup:info' + ',Next'.repeat(8)), /OnClick/)
+})
+
+test('条件按播放快照筛选手势，保留原绑定，播放键始终可见', () => {
+  const ini = combo + 'OpenGroup:info\nOnClickWhen=playing\nVisibleWhen=Muted\nOnWheelUp=VolumeUp'
+  const item = layoutDocument(ini).layout.items.at(-1)
+  assert.deepEqual(activeBindings(item, { playing: false }), { OnWheelUp: ['VolumeUp'] })
+  assert.deepEqual(activeBindings(item, { playing: true }), item.bindings)
+  assert.equal(matchesCondition(item.visibleWhen, { muted: true }), true)
+  assert.equal(matchesCondition('Error', { errorMessage: '' }), false)
+  assert.throws(() => layoutDocument(ini.replace('playing', 'unknown')), /onclickwhen/)
+  assert.throws(() => layoutDocument(ini + '\n[Play]\nVisibleWhen=Muted'), /visiblewhen/)
 })
 
 const key = 'music-player.skin.v1'

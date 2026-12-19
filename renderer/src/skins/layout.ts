@@ -1,7 +1,7 @@
 import type { FeatureId } from '../features/registry'
 import type { IniSections } from './external'
 import { isButtonArt } from './artwork'
-import { opensGroup, readInteractions, type Bindings } from './interactions'
+import { opensGroup, readInteractions, type Bindings, type Condition, type Gesture } from './interactions'
 
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
 export const MAX_LAYOUT_SIZE = 4096
@@ -46,6 +46,8 @@ interface Box {
 }
 export interface SkinPart extends Box {
   bindings?: Bindings
+  visibleWhen?: Condition
+  when?: Partial<Record<Gesture, Condition>>
   inline?: boolean
   group?: string
   target?: string

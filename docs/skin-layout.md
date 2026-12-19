@@ -263,6 +263,12 @@ Easing = EaseInOut
 
 `[Effects]` 可在同一画布中切换效果。`[Queue]` 加上 `Inline=1` 时，使用队列面板的内嵌显示方式。音量的 `volume-track.png` 和 `volume-thumb.png` 可分别替换轨道和滑块。`[Stop]` 暂停并回到开头，`[Minimize]` 和 `[Close]` 对应窗口操作，在编辑预览中禁用。布局实例见 [WMP 导入](wmp.md)。
 
+## 内置状态条件
+
+例如在 [Cover] 中设置 OnClick=ToggleMute 和 OnClickWhen=Playing，只有播放中才会接管单击。每种事件可加 When 后缀，条件不满足时保留控件默认行为。VisibleWhen=Muted 可让提示图层仅在静音时出现。布局编辑时显示全部条件图层，播放键和桌面表面始终保留。
+
+每项选一个条件。Playing 表示播放中，NotPlaying 包括暂停、停止等未播放状态，Muted 和 Unmuted 读取静音开关，Loading 和 Error 分别表示加载中、播放出错。条件随播放状态更新。未知条件会使对应事件被忽略，编辑器会提示行号。
+
 ## 事件绑定
 
 在 **设置 → 播放器皮肤 → 编辑布局** 里，选中封面，展开右侧的 **交互**，把「双击」设为「切换静音」。点「保存并应用」后回到播放器双击封面。选回「默认操作」可清除该事件的绑定，配置支持撤销和重做。

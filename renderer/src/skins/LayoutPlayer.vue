@@ -13,7 +13,7 @@ import { useProgress } from './useProgress'
 import MusicVisualizer from './MusicVisualizer.vue'
 import { useFeatures } from '@/features/context'
 import { gestureDirective } from './gestures'
-import { runActions } from './interactions'
+import { activeBindings, matchesCondition, runActions } from './interactions'
 
 const { layout, player, editing, preview } = defineProps<{
   layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
@@ -139,7 +139,7 @@ const placed = computed(() => layout.items.map(item => {
     translate: item.closed && isClosed(item)
       ? units(item.closed.x - item.x) + ' ' + units(item.closed.y - item.y) : undefined,
   }))
-  const bindings = editing || preview ? undefined : item.bindings
+  const bindings = editing || preview ? undefined : activeBindings(item, player)
   const clickable = bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
   return { item, bindings, clickable, get style() { return style.value }, get text() { return caption(item) } }
 }))
@@ -151,7 +151,7 @@ function switchArt(item: SkinPart) {
   return key && art.value[key]
 }
 const visible = computed(() => placed.value.filter(({ item }) =>
-  item.closed || !isClosed(item)))
+  (editing || matchesCondition(item.visibleWhen, player)) && (item.closed || !isClosed(item))))
 watch(visible, () => { if (canvas.value) fitButtonTargets(canvas.value) }, { flush: 'post' })
 function caption(item: SkinPart) {
   switch (item.kind) {

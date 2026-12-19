@@ -10,6 +10,33 @@ export const EVENTS = {
 export type Gesture = keyof typeof EVENTS
 export type Bindings = Partial<Record<Gesture, Action[]>>
 
+export const CONDITIONS = {
+  Playing: ['播放中', p => p.playing],
+  NotPlaying: ['未播放', p => !p.playing],
+  Muted: ['已静音', p => p.muted],
+  Unmuted: ['未静音', p => !p.muted],
+  Loading: ['加载中', p => p.loading],
+  Error: ['播放出错', p => !!p.errorMessage],
+} satisfies Record<string, [string, (player: SkinPlayer) => boolean]>
+export type Condition = keyof typeof CONDITIONS
+
+export function canHide(kind: SkinPart['kind']) {
+  return kind !== 'play' && kind !== 'surface'
+}
+
+export function matchesCondition(condition: Condition | undefined, player: SkinPlayer) {
+  return !condition || CONDITIONS[condition][1](player)
+}
+
+export function activeBindings(item: SkinPart, player: SkinPlayer) {
+  if (!item.when) return item.bindings
+  const active = { ...item.bindings }
+  for (const key of Object.keys(item.when) as Gesture[]) {
+    if (!matchesCondition(item.when[key], player)) delete active[key]
+  }
+  return Object.keys(active).length ? active : undefined
+}
+
 interface Controls {
   player: SkinPlayer
   nextMode(): void
@@ -83,10 +110,23 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
   const allowed = new Map(actionOptions(items).map(({ key }) => [key.toLowerCase(), key]))
   for (const item of items) {
     const section = sections.get(item.key)!
+    function readCondition(key: string, supported: boolean) {
+      const raw = section.get(key)
+      if (!raw) return
+      const found = (Object.keys(CONDITIONS) as Condition[]).find(name => name.toLowerCase() === raw.toLowerCase())
+      if (supported && found) return found
+      const message = section.at(key) + ' 不支持 ' + key + '=' + raw
+      if (!warn) throw new Error(message)
+      warn(message + '，已忽略')
+      return false
+    }
+    const visible = readCondition('visiblewhen', canHide(item.kind))
+    if (visible) item.visibleWhen = visible
     for (const event of Object.keys(EVENTS) as Gesture[]) {
       const key = event.toLowerCase()
       const value = section.get(key)
-      if (!value) continue
+      const condition = readCondition(key + 'when', !!value && !fixedClick(item.kind, event))
+      if (!value || condition === false) continue
       const sequence = value.split(',').map(token => allowed.get(token.trim().toLowerCase()))
       if (!canBind(item.kind) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||
           (fixedClick(item.kind, event) && (sequence.length !== 1 || sequence[0] !== 'PlayPause'))) {
@@ -94,6 +134,10 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
         if (!warn) throw new Error(message)
         warn(message + '，已忽略')
         continue
+      }
+      if (condition) {
+        item.when ??= {}
+        item.when[event] = condition
       }
       item.bindings ??= {}
       item.bindings[event] = sequence
