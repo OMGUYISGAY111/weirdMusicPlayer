@@ -472,4 +472,85 @@ X=310`
       !canvas.querySelector('[data-part=cover]').hasAttribute('data-interactive')
   `)
   check('真实单击执行保存的组合动作，静音后显示提示并停用手势', triggered)
+  const touch = readFileSync(new URL('../../examples/skins/轻触/skin.ini', import.meta.url), 'utf8')
+  const tide = readFileSync(new URL('../../examples/skins/潮汐/skin.css', import.meta.url), 'utf8')
+  const carousel = await run(`
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    const folders = [
+      { name: 'tide', ini: '[Skin]\\nName=潮汐', css: ${JSON.stringify(tide)} },
+      { name: 'touch', ini: ${JSON.stringify(touch)} },
+      { name: 'tall', ini: '[Skin]\\nName=Headphones · 竖向播放器\\n[Window]\\nWidth=160\\nHeight=390\\nBackground=#304C73\\n[Play]\\nX=56\\nY=171' },
+      ...Array.from({ length: 7 }, (_, i) => ({ name: '外部皮肤 ' + i, ini: '[Skin]\\nBase=aqua' }))
+    ].map(folder => ({ ...folder, assets: {} }))
+    window.hostApi.listSkins = async () => JSON.stringify({ folders, warnings: [] })
+    await useSkinCatalog().scan()
+    settings.selectSkin('external:tide')
+    settings.open = true
+    await tick()
+    await tick()
+    const picker = find('.skin-carousel')
+    const cards = [...picker.querySelectorAll('.skin-card')]
+    const current = find('.choose[aria-pressed=true]')
+    const card = current.getBoundingClientRect()
+    const bounds = picker.getBoundingClientRect()
+    return {
+      count: picker.querySelector('select').options.length,
+      centered: Math.abs(card.left + card.width / 2 - bounds.left - bounds.width / 2) < 1 && current.title === '潮汐',
+      previews: cards.length === 5 && cards.every(el => {
+        const box = el.getBoundingClientRect()
+        const model = el.querySelector('[inert] .model').getBoundingClientRect()
+        return model.width > 0 && model.height > 0 && model.width <= box.width && model.height <= box.height &&
+          (el.contains(current) || box.width < card.width)
+      }),
+      safe: !picker.querySelector('.thumbnail [data-interactive]') && !picker.querySelector('.thumbnail [data-state=playing]'),
+    }
+  `)
+  check('12 款皮肤只渲染五张独立缩略图，当前卡居中放大，横竖预览不溢出', carousel.count === 12 &&
+    carousel.centered && carousel.previews && carousel.safe, carousel)
+  if (process.argv.includes('--screenshots')) {
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    const clip = await run(`
+      const { x, y, width, height } = find('.skin-carousel').getBoundingClientRect()
+      return { x: x - 14, y: y - 10, width: width + 28, height: height + 20, scale: 1 }
+    `)
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip })
+    await mkdir('artifacts/ui-check', { recursive: true })
+    await writeFile('artifacts/ui-check/skin-carousel.png', Buffer.from(data, 'base64'))
+  }
+  const neighbor = await page.box('.skin-card[data-offset="1"] .choose')
+  await page.clickAt(neighbor.cx, neighbor.cy)
+  const selected = () => run(`return find('.skin-card .choose[aria-pressed=true]').title`)
+  check('点相邻卡片立即应用，缩略图内按钮不截获点击', await selected() === '轻触' &&
+    await run(`return !!find('.queue-dock .layout-player [data-part=cover]')`))
+  const center = await page.box('.skin-card .choose[aria-pressed=true]')
+  await mouse('mousePressed', center.cx, center.cy)
+  await mouse('mouseMoved', center.cx - 86, center.cy)
+  await mouse('mouseReleased', center.cx - 86, center.cy)
+  check('横向拖动只选中下一张，长名称保持单行', await selected() === 'Headphones · 竖向播放器' &&
+    await run(`return getComputedStyle(find('.choose[aria-pressed=true] span')).whiteSpace === 'nowrap'`))
+  await run(`find('.skin-carousel .previous').focus()`)
+  for (const key of ['Home', 'ArrowLeft']) {
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key })
+  }
+  check('方向键可由第一款循环到最后一款', await selected() === '外部皮肤 6')
+  await run(`
+    const jump = find('.skin-carousel select')
+    jump.selectedIndex = 3
+    jump.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+  `)
+  check('通过名称可直达当前窗口之外的皮肤', await selected() === '轻触')
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 440, height: 600, deviceScaleFactor: 1, mobile: false })
+  const fits = await run(`
+    await tick()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    const picker = find('.skin-carousel')
+    const box = picker.getBoundingClientRect()
+    const card = find('.skin-card .choose[aria-pressed=true]').getBoundingClientRect()
+    return box.left >= 0 && box.right <= innerWidth && picker.scrollWidth <= picker.clientWidth &&
+      card.left > find('.skin-carousel .previous').getBoundingClientRect().right &&
+      card.right < find('.skin-carousel .next').getBoundingClientRect().left
+  `)
+  check('窄窗口卡片和翻页箭头不重叠，轮播没有横向溢出', fits)
+  await run(`settings.hide()`)
 }

@@ -239,12 +239,29 @@ internal static class DesktopChecks
         }
         await Menu("settings");
         await Click(".refresh-skins");
-        const string skinPicker = ".settings-card .mode-picker[aria-label=播放器皮肤]";
-        await Click(skinPicker + " button:nth-child(3)");
+        const string skinPicker = ".skin-carousel select";
+        async Task PickSkin(string name)
+        {
+            var label = System.Text.Json.JsonSerializer.Serialize(name);
+            await Wait($"[...document.querySelector('{skinPicker}').options].some(o => o.text === {label})");
+            await Js($$"""
+                (() => {
+                  const picker = document.querySelector('{{skinPicker}}')
+                  picker.selectedIndex = [...picker.options].findIndex(o => o.text === {{label}})
+                  picker.dispatchEvent(new Event('change', { bubbles: true }))
+                })()
+                """);
+            await Wait($"document.querySelector('.skin-card .choose[aria-pressed=true]')?.title === {label}");
+        }
+        await Wait("document.querySelectorAll('.skin-card .thumbnail [data-state]').length === 3");
+        await MouseClick(".skin-carousel .previous");
+        await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]').title === '小 测试'");
         await Scale(125);
-        await Click(skinPicker + " button:first-child");
+        await PickSkin("经典简约");
         Check(await Js("document.querySelector('#skin-scale').value === '100'"), "切换皮肤独立记忆缩放");
-        await Click(skinPicker + " button:nth-child(3)");
+        await MouseClick(".skin-card .choose[aria-pressed=true]", 70);
+        await Wait("document.querySelector('#skin-scale').value === '125'");
+        Check(true, "卡片循环切换，拖动仅翻一张并保留原倍率");
         await Wait("getComputedStyle(document.querySelector('.mp-player')).backgroundImage.includes('skin://images/')");
         Check(await Js("!!document.querySelector('.mp-play svg')"), "单张背景生效，未提供按钮时保留默认图标");
         var hover = Path.Combine(folder, "play-hover.png");
@@ -361,17 +378,17 @@ internal static class DesktopChecks
         await Click(".settings-close");
         await Task.Delay(650);
         File.WriteAllText(ini, splitLayout);
-        await Wait("document.querySelectorAll('.layout-player [data-desktop-surface]').length === 2");
+        await Wait("document.querySelectorAll('.queue-dock .layout-player [data-desktop-surface]').length === 2");
         await Menu("settings");
         var css = Path.Combine(folder, "skin.css");
         File.WriteAllText(css, "[data-part=play] {rotate: 9deg}");
         await Wait("getComputedStyle(document.querySelector('.layout-player [data-part=play] > .visual')).rotate === '9deg'");
         File.Delete(css);
-        await Wait("!document.querySelector('.layout-player[data-mp-css]')");
+        await Wait("!document.querySelector('.queue-dock .layout-player[data-mp-css]')");
         Check(true, "制作模式下新增和移除 skin.css 自动生效");
         File.WriteAllText(ini, splitLayout.Replace("X=24", "X=410"));
         await Wait("document.querySelector('.skin-issues')?.textContent.includes('第 16 行 [Play]')");
-        Check(await Js("document.querySelectorAll('.layout-player [data-desktop-surface]').length === 2"),
+        Check(await Js("document.querySelectorAll('.queue-dock .layout-player [data-desktop-surface]').length === 2"),
             "制作模式关闭设置后仍刷新，坐标错误标出行号并保留上次布局");
         File.WriteAllText(ini, splitLayout + "\n[Image.Light]\nSource=art-2.png\nSpinRMP=8");
         await Wait("document.querySelector('.skin-issues')?.textContent.includes('SpinRMP') && document.querySelector('.skin-issues').textContent.includes('art-2.png')");
@@ -397,7 +414,7 @@ internal static class DesktopChecks
         await Visible(".more-btn");
         var gapPoint = (await browser.EvaluateScriptAsync("""
             (() => {
-              const [a,b] = [...document.querySelectorAll('.layout-player [data-desktop-surface]')].map(el => el.getBoundingClientRect())
+              const [a,b] = [...document.querySelectorAll('.queue-dock .layout-player [data-desktop-surface]')].map(el => el.getBoundingClientRect())
               return [Math.round((a.right+b.left)*devicePixelRatio/2),Math.round((a.top+a.bottom)*devicePixelRatio/2)].join(',')
             })()
             """)).Result.ToString()!.Split(',');
@@ -504,7 +521,7 @@ internal static class DesktopChecks
         await Click(".desktop-bar [aria-label=退出桌面模式]");
         await Wait("!!document.querySelector('.queue-controls')", () => !form.Desktop.Active);
         await Menu("settings");
-        await Click(skinPicker + " button:first-child");
+        await PickSkin("经典简约");
         File.Move(background, background + ".bak");
         await Click(".refresh-skins");
         await Wait($"document.querySelector('{skinPicker}').childElementCount === 2");
@@ -612,7 +629,7 @@ internal static class DesktopChecks
         await Menu("settings");
         await Wait("!!document.querySelector('.settings-card')", () => VisibleBounds().Height > moved.Height);
         await Visible(".settings-close");
-        await Click(skinPicker + " button:last-child");
+        await MouseClick(".skin-carousel .next");
         await Visible(".settings-close");
         await Click(".settings-close");
         await Wait("!!document.querySelector('.aqua')", () => form.Width < moved.Width && VisibleBounds().Height < moved.Height * 2);
@@ -712,8 +729,7 @@ internal static class DesktopChecks
             if (await Js("!!document.querySelector('.settings-btn')")) await Click(".settings-btn");
             else await Menu("settings");
             await Click(".refresh-skins");
-            await Wait($"[...document.querySelectorAll('{skinPicker} button')].some(b => b.textContent === '{name}')");
-            await Js($"[...document.querySelectorAll('{skinPicker} button')].find(b => b.textContent === '{name}').click()");
+            await PickSkin(name);
             await Click(".settings-close");
             if (hasDecoration) await Wait("document.querySelector('.decoration')?.naturalWidth > 0");
         }
@@ -1045,7 +1061,7 @@ internal static class DesktopChecks
         Check(true, "音量指针跟随滑杆、静音和取消静音，减少动态效果时关闭过渡和旋转");
         await devTools.Emulation.SetEmulatedMediaAsync(features: []);
         await Menu("settings");
-        await Click(skinPicker + " button:first-child");
+        await PickSkin("经典简约");
         await Click(".edit-css");
         await Click(".css-editor .presets button");
         await Wait("getComputedStyle(document.querySelector('.stage .mp-cover')).animationName.endsWith('-pulse0')");
@@ -1178,7 +1194,7 @@ internal static class DesktopChecks
             "布局保存遇到外部修改时保留磁盘文件和草稿");
         await Click(".layout-editor .back");
         await Click(".layout-editor .discard");
-        await Click(skinPicker + " button:first-child");
+        await PickSkin("经典简约");
         await Click(".edit-layout");
         await Js("inputValue('.layout-editor footer input', '布局测试')");
         await Click(".save-layout");

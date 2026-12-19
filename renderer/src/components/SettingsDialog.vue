@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import SkinCarousel from './SkinCarousel.vue'
 import SkinCssEditor from './SkinCssEditor.vue'
 import SkinLayoutEditor from './SkinLayoutEditor.vue'
 import type { Skin } from '@/skins/types'
@@ -318,17 +319,7 @@ onBeforeUnmount(() => {
 
         <div class="settings-body">
           <section class="settings-section">
-            <h3>播放器皮肤</h3>
-            <div class="mode-picker" role="group" aria-label="播放器皮肤">
-              <button
-                v-for="option in catalog.skins"
-                :key="option.id"
-                type="button"
-                :aria-pressed="settings.activeSkin.id === option.id"
-                :class="{ current: settings.activeSkin.id === option.id }"
-                @click="settings.selectSkin(option.id)"
-              >{{ option.label }}</button>
-            </div>
+            <SkinCarousel />
             <p v-if="settings.skinSaveFailed" class="settings-banner warn" role="status">无法保存皮肤，本次运行仍可使用。</p>
             <div class="skin-scale">
               <label for="skin-scale">皮肤缩放</label>

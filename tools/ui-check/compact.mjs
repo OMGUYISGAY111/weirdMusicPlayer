@@ -100,7 +100,7 @@ export async function checkCompact(page, check) {
     check('Esc 仅关闭最上层导出框', !await visible('.export-card') && await visible('.library-panel'))
     await escape()
     await menu('settings')
-    await click('.settings-card .mode-picker button:last-child')
+    await click('.skin-carousel .next')
     await click('.settings-close')
     check('紧凑模式能切换随身听皮肤', await visible('.is-compact .aqua'))
     await menu('compact')
