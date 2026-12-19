@@ -383,4 +383,61 @@ X=310`
     return !!second() && (firstTransition?.playState === 'finished' || matchMedia('(prefers-reduced-motion: reduce)').matches)
   `)
   check('反向开合取消串联，正常展开时第二组等第一组动画结束', ordered === true, ordered)
+  const edited = await run(`
+    const click = async selector => { find(selector).click(); await tick() }
+    const field = name => find('.interaction [name="' + name + '"]')
+    const set = async (name, value) => {
+      const el = field(name)
+      el.value = value
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      await tick()
+    }
+    settings.open = true
+    await tick()
+    await click('.edit-layout')
+    await click('[data-layer=play]')
+    await click('.interaction summary')
+    const protectedPlay = field('OnClick').disabled && !field('VisibleWhen')
+    await click('[data-layer=cover]')
+    await set('OnClick1', '')
+    const protectedGroup = field('OnClick1')?.value === 'OpenGroup:second' && find('.save-layout').disabled
+    await click('.interaction .step button')
+    const moved = field('OnClick').value === 'OpenGroup:second' && !find('.wait input').checked
+    await click('.layout-editor .undo')
+    const undo = field('OnClick').value === 'OpenGroup:first' && find('.wait input').checked
+    await click('.layout-editor .redo')
+    const redo = field('OnClick').value === 'OpenGroup:second'
+    await click('.layout-editor .undo')
+    await click('.interaction .wait input')
+    await click('.interaction .wait input')
+    await set('OnClick2', 'ToggleMute')
+    await set('OnClickWhen', 'Unmuted')
+    await set('OnLongPress', 'Next')
+    await set('OnLongPressWhen', 'Error')
+    await set('OnLongPress', '')
+    const cleared = !field('OnLongPressWhen') && !field('OnLongPress').value
+    await click('[data-layer="label.second"]')
+    await set('VisibleWhen', 'Muted')
+    const editable = !!find('.design [data-group=second]') && !find('.design [data-interactive]')
+    await click('.save-layout')
+    await click('.edit-layout')
+    await click('[data-layer="label.second"]')
+    const visible = field('VisibleWhen').value === 'Muted'
+    await click('[data-layer=cover]')
+    const restored = field('OnClickWhen').value === 'Unmuted' && field('OnClick2').value === 'ToggleMute' &&
+      find('.interaction .wait input').checked && !field('OnLongPressWhen')
+    await click('.layout-editor .back')
+    settings.hide()
+    await tick()
+    return { protectedPlay, protectedGroup, moved, undo, redo, cleared, editable, visible, restored }
+  `)
+  check('交互编辑保护播放键和唯一入口，重排、撤销、等待、清除条件与保存重开', Object.values(edited).every(Boolean), edited)
+  const coverBox = await page.box('.queue-dock [data-part=cover]')
+  await page.clickAt(coverBox.cx, coverBox.cy)
+  const triggered = await run(`
+    const canvas = find('.queue-dock .layout-canvas')
+    return !!canvas.querySelector('[data-group=second]') && !!canvas.closest('[data-muted=true]') &&
+      !canvas.querySelector('[data-part=cover]').hasAttribute('data-interactive')
+  `)
+  check('真实单击执行保存的组合动作，静音后显示提示并停用手势', triggered)
 }
