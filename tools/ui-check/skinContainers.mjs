@@ -19,6 +19,7 @@ export async function checkSkinContainers(page, check) {
     return document.activeElement !== input
   })()`))
   const scale = await page.evaluate('movement.edit()')
+  for (const [name, passed] of await page.evaluate('movement.foldLayers()')) check(name, passed)
   const { cx, cy } = await page.box('.design [data-part="play"]')
   for (const [type, dx] of [['mousePressed', 0], ['mouseMoved', 12], ['mouseReleased', 12]]) {
     await page.send('Input.dispatchMouseEvent', {
@@ -84,6 +85,27 @@ async function setup(ini) {
       await click('.edit-layout')
       return box('.design').width / 600
     },
+    async foldLayers() {
+      const result = []
+      const layer = key => el('[data-layer="' + key + '"]')
+      const arrow = key => layer(key).previousElementSibling
+      const fold = async key => { arrow(key).click(); await tick() }
+      await click('[data-layer="container.bank"]')
+      result.push(['点名称只选中容器，叶子图层没有折叠箭头',
+        layer('container.bank').ariaPressed === 'true' && arrow('container.bank').ariaExpanded === 'true' && !arrow('volume')])
+      await fold('container.slot')
+      await fold('container.bank')
+      result.push(['折叠只收起列表后代，保留画布、其他分支和草稿历史',
+        arrow('container.bank').ariaExpanded === 'false' && !layer('more') && !layer('volume') &&
+        !!layer('play') && !!el('.design [data-part=volume]') && el('.layout-editor .undo').disabled && el('.save-layout').disabled])
+      await fold('container.bank')
+      result.push(['重新展开保留内层折叠状态', !!layer('more') && !layer('volume') &&
+        arrow('container.slot').ariaExpanded === 'false'])
+      await click('[data-layer=play]')
+      await fold('container.body')
+      result.push(['折叠选中项所在分支时选中父容器', !layer('play') && layer('container.body').ariaPressed === 'true'])
+      return result
+    },
     async drawer() {
       await click('.layout-editor .back')
       settings.open = false
@@ -99,6 +121,8 @@ async function setup(ini) {
       const x = () => el('.layout-editor [name=x]').valueAsNumber
       const selected = () => el('[data-layer][aria-pressed=true]').dataset.layer
       await tick()
+      result.push(['画布点选自动展开对应路径，其他分支保持折叠', selected() === 'play' &&
+        !!el('[data-layer="container.reel"]') && !el('[data-layer=volume]')])
       result.push(['拖动子图层只改本地坐标，选框与控件重合', selected() === 'play' && x() === 50 &&
         Math.abs(box('.design .selection').left - box('.design [data-part=play]').left) < 1])
       await click('.layout-editor .undo')
