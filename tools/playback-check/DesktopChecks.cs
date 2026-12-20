@@ -802,6 +802,19 @@ internal static class DesktopChecks
             Directory.CreateDirectory("artifacts/ui-check");
             File.WriteAllBytes($"artifacts/ui-check/{name}.png", result.Data);
         }
+        async Task<bool> InRegion(double x, double y)
+        {
+            var r = await browser.EvaluateScriptAsync($$"""
+                (() => {
+                  const b = document.querySelector('.layout-canvas').getBoundingClientRect()
+                  return [b.left + b.width * {{x.ToString(System.Globalization.CultureInfo.InvariantCulture)}},
+                          b.top + b.height * {{y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]
+                    .map(v => Math.round(v * devicePixelRatio)).join(',')
+                })()
+                """);
+            var point = r.Result.ToString()!.Split(',').Select(int.Parse).ToArray();
+            return form.Region!.IsVisible(point[0], point[1]);
+        }
         // 可选原包验证，不把第三方素材放进仓库。
         if (Environment.GetEnvironmentVariable("WMP_SKINS") is { Length: > 0 } imported)
         {
@@ -819,19 +832,6 @@ internal static class DesktopChecks
                 await Visible(".mp-play");
                 await Visible(".more-btn");
                 await Task.Delay(300);
-                async Task<bool> InRegion(double x, double y)
-                {
-                    var r = await browser.EvaluateScriptAsync($$"""
-                        (() => {
-                          const b = document.querySelector('.layout-canvas').getBoundingClientRect()
-                          return [b.left + b.width * {{x.ToString(System.Globalization.CultureInfo.InvariantCulture)}},
-                                  b.top + b.height * {{y.ToString(System.Globalization.CultureInfo.InvariantCulture)}}]
-                            .map(v => Math.round(v * devicePixelRatio)).join(',')
-                        })()
-                        """);
-                    var point = r.Result.ToString()!.Split(',').Select(int.Parse).ToArray();
-                    return form.Region!.IsVisible(point[0], point[1]);
-                }
                 Check(!await InRegion(.08, .12) && await InRegion(.55, .55), label + " 透明角穿透，屏幕在原生区域内");
                 var beforeScale = form.Width;
                 browser.SetZoomLevel(.5);
@@ -891,6 +891,42 @@ internal static class DesktopChecks
             }
             return;
         }
+        await LoadDemo("机芯", hasDecoration: false);
+        await Wait("part('play')?.parentElement.dataset.part === 'container.reel'");
+        await Menu("settings");
+        await Scale(75);
+        await Click(".settings-close");
+        await Menu("desktop");
+        await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+        await Visible(".mp-play");
+        await Visible(".more-btn");
+        await MouseClick("[data-part=\"toggle.mix\"] button");
+        await Wait("Math.abs(part('volume').getBoundingClientRect().left - part('container.slot').getBoundingClientRect().left - 7.5) < 1");
+        await Visible(".mp-volume-range");
+        Check(!await InRegion(464d / 600, .5) && await InRegion(80d / 600, .5) && await InRegion(536d / 600, .5),
+            "机芯在 75% 时双表面可操作，中间间隙穿透");
+        await Capture("movement");
+        await Click(".desktop-bar [aria-label=退出桌面模式]");
+        await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
+
+        await Menu("settings");
+        await Click(".edit-layout");
+        await Click(".layers [data-layer=play]");
+        await Js("""
+            (() => {
+              const parent = document.querySelector('.layout-editor [name=parent]')
+              parent.value = 'container.body'
+              parent.dispatchEvent(new Event('change', { bubbles: true }))
+            })()
+            """);
+        await Click(".save-layout");
+        await Click(".edit-layout");
+        await Click(".layers [data-layer=play]");
+        await Wait("document.querySelector('.layout-editor [name=parent]')?.value === 'container.body'");
+        Check(true, "机芯更换播放键父容器，写入临时皮肤目录后重开仍保留");
+        await Click(".layout-editor .back");
+        await Click(".settings-close");
+
         await LoadDemo("IRIS");
         await Menu("settings");
         await Click(".edit-layout");

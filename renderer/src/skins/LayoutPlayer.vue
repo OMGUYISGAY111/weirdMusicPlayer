@@ -9,6 +9,8 @@ import { host } from '@/bridge/host'
 import { DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
 import { useSkinMotion } from './useSkinMotion'
 import { useDrawerDrag } from './useDrawerDrag'
+import { ancestors, groupLayers } from './layoutGeometry'
+import LayoutLayer from './LayoutLayer.vue'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
@@ -55,7 +57,7 @@ watch(dragging, (drag, before) => {
 }, { flush: 'sync' })
 
 const features = useFeatures()
-const vGestures = gestureDirective(action => runActions(action, {
+const gestures = gestureDirective(action => runActions(action, {
   player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
   nextMode() {
     const mode = features.entries().mode
@@ -86,6 +88,12 @@ function grabDrawer(event: PointerEvent, item: SkinPart) {
   const scale = canvas.value.parentElement!.getBoundingClientRect().width / layout.width
   let dx = item.x - item.closed.x
   let dy = item.y - item.closed.y
+  // 同组的父容器也会滑动，指针距离要覆盖拨片在画布上的完整行程。
+  for (const parent of ancestors(layout.items, item)) {
+    if (!parent.closed || parent.group !== item.target || (parent.openWhen && matchesCondition(parent.openWhen, player))) continue
+    dx += parent.x - parent.closed.x
+    dy += parent.y - parent.closed.y
+  }
   if (fold.value?.group === item.target) {
     // 画布水平居中，底部播放条向上长，紧凑模式则上下各长一半。
     dx -= fold.value.dx / 2
@@ -158,7 +166,7 @@ function placement(item: SkinPart): CSSProperties {
   return {
     left: units(item.x), top: units(item.y), width: units(item.width), height: units(item.height),
     borderRadius: item.radius === undefined ? undefined : units(item.radius),
-    '--mp-piece-bg': item.kind === 'play' ? undefined : item.background, color: item.color,
+    '--mp-piece-bg': (item.kind === 'play' ? undefined : item.background) ?? 'transparent', color: item.color,
     fontSize: `max(${Math.min(11, item.fontSize)}px, ${units(item.fontSize)})`,
     fontWeight: item.bold ? 700 : 400, textAlign: item.align,
     zIndex: item.zIndex,
@@ -216,7 +224,27 @@ function switchArt(item: SkinPart) {
 }
 const visible = computed(() => placed.value.filter(({ item }) =>
   (editing || matchesCondition(item.visibleWhen, player)) && (item.closed || !isClosed(item))))
-watch(visible, () => { if (canvas.value) fitButtonTargets(canvas.value) }, { flush: 'post' })
+const layers = computed(() => groupLayers(visible.value, row => row.item))
+function fitTargets() {
+  if (canvas.value) fitButtonTargets(canvas.value)
+}
+watch([canvas, visible], ([root], _, cleanup) => {
+  fitTargets()
+  if (!root || editing || preview || !layout.items.some(p => p.clip)) return
+  // overflow: clip 能挡住鼠标，但 Tab 仍能进入画框外的控件。由浏览器合并各级裁切和滑动。
+  const parts = root.querySelectorAll<HTMLElement>('.clipped .piece:not([data-container], .drawer-leave-active)')
+  const observer = new IntersectionObserver(entries => {
+    for (const { target, intersectionRatio } of entries) {
+      if (target instanceof HTMLElement && !target.classList.contains('drawer-leave-active'))
+        target.inert = !intersectionRatio
+    }
+  }, { root, threshold: 0.001 })
+  parts.forEach(el => observer.observe(el))
+  cleanup(() => {
+    observer.disconnect()
+    parts.forEach(el => { el.inert = false })
+  })
+}, { flush: 'post' })
 function caption(item: SkinPart) {
   switch (item.kind) {
     case 'title': return player.displayTitle
@@ -236,72 +264,59 @@ function caption(item: SkinPart) {
     <div ref="canvas" class="layout-canvas" :data-group="fold?.group"
       :data-pulling="dragging && dragging.group === fold?.group ? '' : undefined"
       :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
-      <TransitionGroup name="drawer" @after-leave="canvas && fitButtonTargets(canvas)" @before-leave="el => el.setAttribute('inert', '')">
-        <div v-for="{ item, style, text, bindings, clickable, handle } in visible" :key="item.key" class="piece" :data-part="item.key"
-          v-gestures="bindings" :data-interactive="bindings ? '' : undefined"
-          :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
-          :aria-label="clickable ? text || item.key : undefined"
-          :data-group="item.group" :data-slide="item.closed ? style[DRAWER_PROGRESS] : undefined"
-          :data-drawer-content="!item.closed && item.group && drawerGroups.has(item.group) ? '' : undefined"
-          :data-pulling="dragging && dragging.group === item.group ? '' : undefined"
-          :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation }"
-          v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
-          :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
-          :data-desktop-mask="layout.alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
-          <div class="visual">
-            <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
-              :player="player" :part="item.kind" />
-            <MusicVisualizer v-else-if="item.effect" :effect="effect" />
-            <div v-else-if="item.kind === 'effects'" class="effect-selector">
-              <button aria-label="上一个效果" type="button" @click="cycle(-1)">‹</button>
-              <span>{{ VISUALIZERS[effect] }}</span>
-              <button aria-label="下一个效果" type="button" @click="cycle(1)">›</button>
-            </div>
-            <button v-else-if="item.kind === 'stop'" class="group-switch" type="button" title="停止" aria-label="停止" @click="stop">■</button>
-            <button v-else-if="item.kind === 'minimize'" class="group-switch" type="button" title="最小化" aria-label="最小化"
-              :disabled="preview" @click="host.minimize()">−</button>
-            <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
-              :disabled="preview" @click="host.closeWindow()">×</button>
-            <FeatureSlot v-else-if="item.inline" v-slot="{ feature }" name="queue">
-              <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" />
-            </FeatureSlot>
-            <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
-              :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" :class="{ handle }"
-              @pointerdown="handle && grabDrawer($event, item)" v-on="handle ? drawer.events : {}"
-              @click="(!handle || !$event.detail) && toggle(item.target!)">
-              <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" draggable="false" />
-              <template v-else-if="!item.hotspot">{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
-            </button>
-            <img v-else-if="item.source && art[item.source]" class="decoration"
-              :src="art[item.source]" alt="" draggable="false" />
-            <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">
-              <span>♫</span>
-              <CoverImage v-if="player.cover" :src="player.cover" />
-            </div>
-            <div v-else-if="item.kind === 'progress'" class="mp-progress">
-              <div class="mp-progress-track">
-                <div v-for="(segment, i) in bufferedSegments" :key="i" class="mp-progress-buffered" :style="segment" />
-                <div class="mp-progress-fill" :style="{ width: progress }" />
-              </div>
-              <span v-if="player.hasDuration" class="mp-progress-thumb" :style="{ left: progress }" />
-              <input type="range" aria-label="播放进度" :aria-valuetext="time"
-                min="0" :max="player.hasDuration ? player.duration : 0" step="0.1"
-                :value="player.currentTime" :disabled="!player.hasDuration" @input="seek" />
-            </div>
-            <FeatureSlot v-else-if="item.kind === 'volume'" name="volume">
-              <VolumeControl :player="player" :in-menu="false" :part="splitVolume || item.hotspot ? 'range' : undefined" />
-            </FeatureSlot>
-            <VolumeControl v-else-if="item.kind === 'mute'" :player="player" :in-menu="false" part="mute" />
-            <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
-            <span v-else-if="text" class="caption" :title="text"
-              :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
-            <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]"
-              :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
-              :disabled="item.kind === 'progress' && !player.hasDuration"
-              @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />
-          </div>
+      <LayoutLayer :editing="editing" :layers="layers" :gestures="gestures" :drawer-groups="drawerGroups" :pulling="dragging?.group"
+        :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle }">
+        <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
+          :player="player" :part="item.kind" />
+        <MusicVisualizer v-else-if="item.effect" :effect="effect" />
+        <div v-else-if="item.kind === 'effects'" class="effect-selector">
+          <button aria-label="上一个效果" type="button" @click="cycle(-1)">‹</button>
+          <span>{{ VISUALIZERS[effect] }}</span>
+          <button aria-label="下一个效果" type="button" @click="cycle(1)">›</button>
         </div>
-      </TransitionGroup>
+        <button v-else-if="item.kind === 'stop'" class="group-switch" type="button" title="停止" aria-label="停止" @click="stop">■</button>
+        <button v-else-if="item.kind === 'minimize'" class="group-switch" type="button" title="最小化" aria-label="最小化"
+          :disabled="preview" @click="host.minimize()">−</button>
+        <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
+          :disabled="preview" @click="host.closeWindow()">×</button>
+        <FeatureSlot v-else-if="item.inline" v-slot="{ feature }" name="queue">
+          <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" />
+        </FeatureSlot>
+        <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
+          :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" :class="{ handle }"
+          @pointerdown="handle && grabDrawer($event, item)" v-on="handle ? drawer.events : {}"
+          @click="(!handle || !$event.detail) && toggle(item.target!)">
+          <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" draggable="false" />
+          <template v-else-if="!item.hotspot">{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
+        </button>
+        <img v-else-if="item.source && art[item.source]" class="decoration"
+          :src="art[item.source]" alt="" draggable="false" />
+        <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">
+          <span>♫</span>
+          <CoverImage v-if="player.cover" :src="player.cover" />
+        </div>
+        <div v-else-if="item.kind === 'progress'" class="mp-progress">
+          <div class="mp-progress-track">
+            <div v-for="(segment, i) in bufferedSegments" :key="i" class="mp-progress-buffered" :style="segment" />
+            <div class="mp-progress-fill" :style="{ width: progress }" />
+          </div>
+          <span v-if="player.hasDuration" class="mp-progress-thumb" :style="{ left: progress }" />
+          <input type="range" aria-label="播放进度" :aria-valuetext="time"
+            min="0" :max="player.hasDuration ? player.duration : 0" step="0.1"
+            :value="player.currentTime" :disabled="!player.hasDuration" @input="seek" />
+        </div>
+        <FeatureSlot v-else-if="item.kind === 'volume'" name="volume">
+          <VolumeControl :player="player" :in-menu="false" :part="splitVolume || item.hotspot ? 'range' : undefined" />
+        </FeatureSlot>
+        <VolumeControl v-else-if="item.kind === 'mute'" :player="player" :in-menu="false" part="mute" />
+        <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
+        <span v-else-if="text" class="caption" :title="text"
+          :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
+        <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]"
+          :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
+          :disabled="item.kind === 'progress' && !player.hasDuration"
+          @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />
+      </LayoutLayer>
     </div>
   </div>
 </template>
@@ -319,88 +334,21 @@ function caption(item: SkinPart) {
 .layout-canvas { position: absolute; inset: 0; overflow: hidden; color: var(--mp-text); }
 .layout-player.folding { aspect-ratio: auto; }
 .folding > .layout-canvas { position: relative; margin-inline: auto; }
-[data-desktop-surface] { box-shadow: var(--mp-shadow); }
-[data-desktop-mask] { box-shadow: none; }
+.layout-canvas[data-desktop-surface] { box-shadow: var(--mp-shadow); }
+.layout-canvas[data-desktop-mask] { box-shadow: none; }
 .effect-selector { width: 100%; height: 100%; display: grid; grid-template-columns: 15% 1fr 15%; align-items: center; text-align: center; }
 .effect-selector button { background: transparent; color: inherit; border: none; padding: 0; cursor: pointer; }
 .group-switch { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .group-switch .decoration { inset: 0; }
 .group-switch.handle { cursor: grab; touch-action: none; user-select: none; }
 .group-switch.handle:active { cursor: grabbing; }
-.drawer-leave-active { pointer-events: none; }
-/* 只有展开坐标的内容不能跟随底板。保留节点，折返时沿用列表滚动位置。 */
-.piece[data-drawer-content]:is([data-pulling], .drawer-leave-active, .drawer-enter-from) {
-  visibility: hidden;
-}
 @media (prefers-reduced-motion: no-preference) {
-  /* 折返或失焦后，等底板吸附到展开位置再显示内容。 */
-  .piece[data-drawer-content]:not([data-pulling], .drawer-leave-active, .has-transition) {
-    transition: visibility 0s 120ms;
-  }
   .folding > .layout-canvas:not([data-pulling]) { transition: width 120ms linear, height 120ms linear; }
-  .piece[data-slide] { transition: translate 120ms linear, --mp-drawer 120ms linear; }
-  .piece.drawer-enter-active, .piece.drawer-leave-active { transition: filter 120ms ease; }
-  .drawer-enter-from, .drawer-leave-to { filter: opacity(0); }
-  :is(.drawer-enter-active, .drawer-leave-active) > .visual { transition: translate 120ms ease; }
-  :is(.drawer-enter-from, .drawer-leave-to) > .visual { translate: 0 1.5cqw; }
 }
-.piece { position: absolute; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .piece.has-transition {
-    transition-property: transform, opacity;
-    transition-duration: var(--mp-transition-duration);
-    transition-timing-function: var(--mp-transition-easing);
-  }
-  .piece.has-transition[data-slide] {
-    transition-property: transform, opacity, translate, --mp-drawer;
-    transition-duration: var(--mp-transition-duration), var(--mp-transition-duration), 120ms, 120ms;
-    transition-timing-function: var(--mp-transition-easing), var(--mp-transition-easing), linear, linear;
-  }
-  .piece[data-pulling] { transition: none !important; }
-}
-.visual {
-  position: relative; width: 100%; height: 100%; display: grid;
-  grid-template: inherit; place-items: center; border-radius: inherit;
-  background-color: var(--mp-piece-bg, transparent);
-}
-.visual > :is(.decoration, .mp-cover, .mp-controls, .mp-volume, .mp-progress),
-.piece :deep(button) { width: 100%; height: 100%; }
-.piece :deep(button), .piece :deep(input) { pointer-events: auto; }
-.piece[data-interactive] { pointer-events: auto; cursor: pointer; user-select: none; }
-.piece[data-interactive] :deep(button:disabled) { pointer-events: none; }
-.piece[data-interactive]:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
-.piece:has(.embedded-queue) :deep(button) { height: auto; border-radius: 0; }
-.piece :deep(button) { border-radius: var(--mp-control-radius, 50%); }
-.piece :deep(button[data-expanded-hit]) { position: relative; transform: none !important; }
-.piece :deep(button[data-expanded-hit]::after) {
-  content: ''; position: absolute; inset: var(--mp-hit-inset);
-}
-.hotspot > .visual {
-  overflow: clip;
-  opacity: 0 !important;
-  transform: none !important; rotate: none !important; scale: none !important; translate: none !important;
-}
-.hotspot:has(:focus-visible) { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
-.hotspot :deep(button) { border-radius: 0; transform: none !important; }
-.hotspot .mp-progress input, .hotspot :deep(.mp-volume .mp-volume-range) { height: 100%; }
-.piece :deep(button svg) { width: 58%; height: 58%; }
-.piece :deep(.mp-volume) { justify-content: center; }
-.piece :deep(.mp-volume button) { width: var(--mp-control-size); flex: none; }
-.piece :deep(.mp-volume .mp-volume-range) { flex: 1; width: 0; margin: 0; min-width: 0; opacity: 1; }
-.piece :deep(.mode-hint) { display: none; }
-.piece:focus-within { z-index: 1000 !important; }
-.piece[data-part="title"] { color: var(--mp-skin-title, var(--mp-text)); }
-.piece[data-part="artist"] { color: var(--mp-skin-artist, var(--mp-dim)); }
-.piece[data-part="error"] { color: var(--mp-danger); }
 .caption { position: absolute; width: 100%; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-cover, .decoration { border-radius: inherit; position: absolute; overflow: hidden; }
 .mp-cover { display: grid; place-items: center; background: var(--mp-track); color: var(--mp-accent); font-size: calc(var(--mp-control-size) * .44); }
 .mp-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-/* 保留原生滑杆的键盘和读屏语义，位置图可用后才接管指针。 */
-.visual:has(> .mapped) > :is(.mp-progress, .mp-volume) { opacity: 0; }
-.visual:has(> .mapped) :deep(input) { pointer-events: none; }
-.visual:has(> .mapped) :deep(.mp-volume button) { display: none; }
-.visual:has(> .mapped):has(:focus-visible) { outline: 2px solid var(--mp-accent); }
 .mp-progress { position: absolute; display: flex; align-items: center; }
 .mp-progress-track { position: absolute; inset: 0; background: var(--mp-track); border-radius: 999px; overflow: hidden; }
 .mp-progress-fill, .mp-progress-buffered { position: absolute; height: 100%; background: var(--mp-accent); }

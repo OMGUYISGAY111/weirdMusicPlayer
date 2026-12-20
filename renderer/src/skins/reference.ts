@@ -88,6 +88,8 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       rows: [
         entry('[Window]\nWidth=640\nHeight=120', '画布尺寸'),
         entry(`Group=${group}\nClosedWidth=480\nClosedHeight=100`, '[Window] 画布伸缩 · 跟随分组，收起宽高留空的方向保持不变'),
+        entry('[Container.body]\nWidth=240\nHeight=100\nClip=1', '容器 · 裁切超出边界的内容'),
+        entry('Parent=body', '坐标相对父容器，分组仍由 Group 控制'),
         entry('X=20\nY=20\nWidth=80\nHeight=80', '位置与尺寸'),
         entry('Background=#203040\nRadius=16\nOpacity=0.9\nZIndex=2', '背景、圆角、不透明度与层级'),
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),

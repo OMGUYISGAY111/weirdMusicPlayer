@@ -1,6 +1,7 @@
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections, type SkinAssets } from './external'
-import { MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, partExtent, type SkinLayout, type SkinPart } from './layout'
+import { allowsOverflow, canvasBox, parentName, partExtent } from './layoutGeometry'
+import { MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -103,7 +104,7 @@ function snapEdge(value: number, delta: number, step: number, min: number, max: 
 // 画布没有父容器。保持各图层的设计坐标，缩小到最外侧控件就停下。
 export function dragCanvas(doc: LayoutDocument, handle: Handle, dx: number, dy: number, step: number) {
   const { width, height, items, fold } = doc.layout
-  const bounds = items.map(p => partExtent(p))
+  const bounds = items.filter(p => !p.parent).map(p => partExtent(p))
   const minWidth = Math.max(fold?.width ?? 0, ...bounds.map(p => p.width))
   const minHeight = Math.max(fold?.height ?? 0, ...bounds.map(p => p.height))
   const w = snapEdge(width, handle.includes('w') ? -dx : handle.includes('e') ? dx : 0, step, minWidth, MAX_LAYOUT_SIZE)
@@ -118,14 +119,46 @@ export function dragBox(canvas: SkinLayout, item: SkinPart, handle: Handle, dx: 
   const snap = (value: number, delta: number, min: number, max: number) =>
     snapEdge(value, delta, step, min, max)
   const { x, y, width, height } = item
+  const parent = item.parent ? canvas.items.find(p => p.key === item.parent) : undefined
+  const area = parent ?? canvas
+  const crop = allowsOverflow(parent, item.kind)
+  const minX = crop ? -width : 0, minY = crop ? -height : 0
   if (handle === 'move') {
-    return { x: snap(x, dx, 0, canvas.width - width), y: snap(y, dy, 0, canvas.height - height), width, height }
+    return { x: snap(x, dx, minX, crop ? area.width : area.width - width),
+      y: snap(y, dy, minY, crop ? area.height : area.height - height), width, height }
   }
-  const left = handle.includes('w') ? snap(x, dx, 0, x + width - 1) : x
-  const top = handle.includes('n') ? snap(y, dy, 0, y + height - 1) : y
-  const right = handle.includes('e') ? snap(x + width, dx, x + 1, canvas.width) : x + width
-  const bottom = handle.includes('s') ? snap(y + height, dy, y + 1, canvas.height) : y + height
+  const children = item.kind === 'container' && !item.clip
+    ? canvas.items.filter(p => p.parent === item.key).map(p => partExtent(p)) : []
+  const minW = Math.max(1, ...children.map(p => p.width))
+  const minH = Math.max(1, ...children.map(p => p.height))
+  const left = handle.includes('w') ? snap(x, dx, crop ? x + width - MAX_LAYOUT_SIZE : 0, x + width - minW) : x
+  const top = handle.includes('n') ? snap(y, dy, crop ? y + height - MAX_LAYOUT_SIZE : 0, y + height - minH) : y
+  const right = handle.includes('e') ? snap(x + width, dx, x + minW, crop ? x + MAX_LAYOUT_SIZE : area.width) : x + width
+  const bottom = handle.includes('s') ? snap(y + height, dy, y + minH, crop ? y + MAX_LAYOUT_SIZE : area.height) : y + height
   return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+// 换父级时尽量保持在画布上的位置，抽屉两端一起换算。最终仍由 parseLayout 校验。
+export function reparent(doc: LayoutDocument, item: SkinPart, parent?: SkinPart) {
+  const { items } = doc.layout
+  const box = canvasBox(items, item)
+  const origin = parent ? canvasBox(items, parent) : { x: 0, y: 0 }
+  const area = parent ?? doc.layout
+  const crop = allowsOverflow(parent, item.kind)
+  function local(axis: 'x' | 'y', position: number) {
+    const size = axis === 'x' ? 'width' : 'height'
+    const value = box[axis] - item[axis] + position - origin[axis]
+    return +Math.min(crop ? area[size] : area[size] - item[size],
+      Math.max(crop ? -item[size] : 0, value)).toFixed(4)
+  }
+  const patch: Changes = { Parent: parentName(parent),
+    X: local('x', item.x), Y: local('y', item.y), Width: item.width }
+  if (item.closed) {
+    const entries = doc.sections.get(item.key)!.entries
+    if (entries.get('closedx')?.value) patch.ClosedX = local('x', item.closed.x)
+    if (entries.get('closedy')?.value) patch.ClosedY = local('y', item.closed.y)
+  }
+  return editSection(doc, item.key, patch)
 }
 
 export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<typeof dragBox>) {

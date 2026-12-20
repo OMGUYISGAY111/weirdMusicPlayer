@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
 import { PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
-import { type Slot, checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
+import { type Slot, checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, reparent, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
+import { ancestors, canvasBox, groupLayers, parentKey, parentName } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
 import SkinCheatSheet from './SkinCheatSheet.vue'
@@ -61,6 +62,26 @@ const assets = computed(() => ({ ...base.assets, ...edits.value }))
 const preview = computed<ExternalSkin>(() => ({ ...base, assets: assets.value, layout: layout.value }))
 const items = computed(() => [...(layout.value?.items ?? [])].reverse().sort((a, b) => b.zIndex - a.zIndex))
 const item = computed(() => layout.value?.items.find(p => p.key === selected.value))
+const rows = computed(() => {
+  const children = groupLayers(items.value, p => p)
+  const result: { p: SkinPart; depth: number }[] = []
+  function visit(parent?: string, depth = 0) {
+    for (const p of children.get(parent) ?? []) {
+      result.push({ p, depth })
+      if (p.kind === 'container') visit(p.key, depth + 1)
+    }
+  }
+  visit()
+  return result
+})
+const parents = computed(() => items.value.filter(p => p.kind === 'container' &&
+  p !== item.value && !ancestors(items.value, p).some(owner => owner === item.value)))
+function setParent(event: Event) {
+  const input = event.target as HTMLSelectElement
+  const parent = parents.value.find(p => p.key === input.value)
+  input.value = item.value!.parent ?? ''
+  change(reparent(doc.value!, item.value!, parent))
+}
 const actions = computed(() => actionOptions(items.value))
 // 等待跟随前一项移动，避免重排产生悬空的 WaitDrawer。
 type ActionRow = { key: string; wait: boolean }
@@ -115,8 +136,11 @@ const quality = computed(() => layout.value
 const lowCount = computed(() => quality.value.filter(q => q.low).length)
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
   (kind !== 'image' || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
-const hidden = computed(() => [...(doc.value?.sections.keys() ?? [])].filter(key =>
-  !['skin', 'window', 'colors'].includes(key) && !items.value.some(p => p.key === key)))
+const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, section]) => {
+  if (['skin', 'window', 'colors'].includes(key) || items.value.some(p => p.key === key)) return []
+  const parent = parentKey(section.entries.get('parent')?.value)
+  return parent && !items.value.some(p => p.key === parent) ? [] : [key]
+}))
 const hotspotKind = ref<SkinPart['kind'] | ''>('')
 const drawing = ref<{ id: number; x: number; y: number; endX: number; endY: number }>()
 const drawnBox = computed(() => {
@@ -126,7 +150,8 @@ const drawnBox = computed(() => {
     width: Math.abs(d.endX - d.x), height: Math.abs(d.endY - d.y) }
 })
 const selection = computed(() => {
-  const p = drawnBox.value ?? item.value, canvas = layout.value
+  const canvas = layout.value
+  const p = drawnBox.value ?? (item.value && canvasBox(items.value, item.value))
   if (!p || !canvas) return
   return { left: p.x / canvas.width * 100 + '%', top: p.y / canvas.height * 100 + '%',
     width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
@@ -136,11 +161,6 @@ const dirty = computed(() => doc.value && (doc.value.text !== initial || imageCo
 const canSave = computed(() => doc.value && !reading.value && (doc.value.text !== original || imageCount.value) && !!folder.value.trim() &&
   host.canSaveSkinLayout && !catalog.scanning && !saving.value && !drag.value && !drawing.value)
 onMounted(() => dialog.value?.focus())
-// 让画布上的按钮、滑杆和面板不进入 Tab 顺序，保留外层图层的指针命中。
-watch([frame, () => items.value.map(p => p.key).join('\n')], () => {
-  frame.value?.querySelectorAll<HTMLElement>('.piece > .visual').forEach(el => { el.inert = true })
-}, { flush: 'post' })
-
 function remember(text: string) {
   past.value.push({ text, images: edits.value })
   if (past.value.length > 80) past.value.shift()
@@ -215,7 +235,8 @@ function update(key: string, event: Event) {
     change(placePart(current, part, { ...part, [key]: Number(value) }))
   } else change(editSection(current, selected.value, { [key]: value }))
   if (doc.value === current) {
-    input.value = key.startsWith('Closed') ? closedCoordinate(key) : String(Reflect.get(part ?? current.layout, key) ?? '')
+    if (key === 'clip') input.value = String(Number(part?.clip))
+    else input.value = key.startsWith('Closed') ? closedCoordinate(key) : String(Reflect.get(part ?? current.layout, key) ?? '')
   }
 }
 function add(event: Event) {
@@ -239,15 +260,17 @@ function add(event: Event) {
     name += '.' + index
   }
   const canvas = current.layout
-  const parent = canvas.items.find(p => p.kind === 'surface' && p.key === selected.value)
+  const container = kind !== 'surface' && item.value?.kind === 'container' ? item.value : undefined
+  const parent = container ?? canvas.items.find(p => p.kind === 'surface' && p.key === selected.value)
     ?? canvas.items.find(p => p.kind === 'surface')
   const area = parent ?? canvas
-  const width = Math.min(area.width, textPart(kind) || kind === 'progress' || kind === 'volume' ? 144 : 40)
-  const height = Math.min(area.height, kind === 'progress' ? 8 : textPart(kind) ? 28 : 40)
+  const width = Math.min(area.width, kind === 'container' ? 160 : textPart(kind) || kind === 'progress' || kind === 'volume' ? 144 : 40)
+  const height = Math.min(area.height, kind === 'container' ? 96 : kind === 'progress' ? 8 : textPart(kind) ? 28 : 40)
   const fields: Record<string, number | string> = {
-    X: (parent?.x ?? 0) + Math.floor((area.width - width) / 2),
-    Y: (parent?.y ?? 0) + Math.floor((area.height - height) / 2), Width: width, Height: height,
+    X: (container ? 0 : parent?.x ?? 0) + Math.floor((area.width - width) / 2),
+    Y: (container ? 0 : parent?.y ?? 0) + Math.floor((area.height - height) / 2), Width: width, Height: height,
   }
+  if (container) fields.Parent = parentName(container)
   if (kind === 'surface' && !parent) Object.assign(fields, { X: 0, Y: 0, Width: canvas.width, Height: canvas.height })
   if (kind === 'label') fields.Text = '新文本'
   if (kind === 'shape') fields.Background = '#9183ed'
@@ -348,6 +371,13 @@ function finish(cancel = false, event?: PointerEvent) {
     if (frame.value?.hasPointerCapture(id)) frame.value.releasePointerCapture(id)
     if (cancel || !kind) return
     if (box.width < 1 || box.height < 1) { message.value = '请拖出有宽高的热区。'; return }
+    const owner = parentKey(doc.value!.sections.get(kind)?.entries.get('parent')?.value)
+    const parent = items.value.find(p => p.key === owner)
+    if (parent) {
+      const origin = canvasBox(items.value, parent)
+      box.x -= origin.x
+      box.y -= origin.y
+    }
     change(editSection(doc.value!, kind, {
       X: box.x, Y: box.y, Width: box.width, Height: box.height, Hotspot: 1, Visible: 1, Opacity: 1, Rotation: 0,
     }), kind)
@@ -433,7 +463,7 @@ defineExpose({ requestClose })
           <option v-for="kind in available" :key="kind" :value="kind">{{ names[kind] }}</option>
         </select>
         <button data-layer="window" :aria-pressed="selected === 'window'" @click="selected = 'window'">画布<span>W × H</span></button>
-        <button v-for="p in items" :key="p.key" :data-layer="p.key" :title="p.key"
+        <button v-for="{ p, depth } in rows" :key="p.key" :style="{ paddingLeft: (8 + depth * 10) + 'px' }" :data-layer="p.key" :title="p.key"
           :aria-pressed="selected === p.key" @click="selected = p.key">
           <b>{{ names[p.kind] }}{{ p.key.slice(p.kind.length) }}</b><span>{{ p.hotspot ? '热区' : p.zIndex }}</span>
         </button>
@@ -544,6 +574,17 @@ defineExpose({ requestClose })
           @error="message = $event" @reading="reading = $event" />
         <div class="fields">
           <template v-if="item">
+            <label v-if="item.kind !== 'surface' && parents.length" class="full">父容器
+              <select name="parent" :value="item.parent ?? ''" @change="setParent">
+                <option value="">根画布</option>
+                <option v-for="p in parents" :key="p.key" :value="p.key">{{ p.key }}</option>
+              </select>
+            </label>
+            <label v-if="item.kind === 'container'" class="full">裁切子图层
+              <select name="clip" :value="Number(item.clip)" @change="update('clip', $event)">
+                <option value="0">关闭</option><option value="1">开启</option>
+              </select>
+            </label>
             <label v-for="key in (['x', 'y'] as const)" :key="key">{{ key.toUpperCase() }}
               <input type="number" :name="key" :value="item[key]" @change="update(key, $event)" />
             </label>
@@ -581,7 +622,7 @@ defineExpose({ requestClose })
               <option v-for="group in groups" :key="group" :value="group">{{ group }}</option>
             </select></label>
             <template v-if="item.target || item.group">
-              <p v-if="layout.split" class="full">独立表面的滑动需要先开启画布的「按背景裁切」。</p>
+              <p v-if="layout.split && !item.parent" class="full">独立表面的滑动需要先开启画布的「按背景裁切」。</p>
               <template v-else>
                 <p class="full">{{ item.target && (!item.group || item.group === item.target)
                   ? '开关控制「' + item.target + '」。填入不同的收起坐标，保存后可沿两点之间拖动。'
@@ -600,7 +641,7 @@ defineExpose({ requestClose })
             </template>
             <label>层级<input type="number" name="zindex" :value="item.zIndex" @change="update('zIndex', $event)" /></label>
             <label>不透明度<input type="number" name="opacity" step=".05" :value="item.opacity" @change="update('opacity', $event)" /></label>
-            <label v-if="item.kind !== 'surface'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
+            <label v-if="item.kind !== 'surface' && item.kind !== 'container'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
             <label v-if="canAnimate(item.kind)">转速 RPM<input type="number" name="spinrpm" :value="item.spinRPM" @change="update('spinRPM', $event)" /></label>
             <label v-if="textPart(item.kind)">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
             <label>颜色<input type="color" name="color" :value="item.color ?? '#222222'" @change="update('color', $event)" /></label>
@@ -677,13 +718,13 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
 .drawing, .grid { position: absolute; inset: 0; }
 .drawing :deep(.layout-player) { width: 100%; height: 100%; transform: none !important; scale: none !important; rotate: none !important; translate: none !important; }
 .drawing :deep(.piece) { pointer-events: auto; cursor: move; }
-.drawing :deep(.piece:hover) { outline: 1px dashed var(--mp-accent); }
+.drawing :deep(.piece:hover:not(:has(.piece:hover))) { outline: 1px dashed var(--mp-accent); }
 .drawing :deep(.piece.hotspot), .marking .selection {
   outline: 1px dashed var(--mp-accent); background: color-mix(in srgb, var(--mp-accent) 15%, transparent);
   box-shadow: inset 0 0 0 1px var(--mp-panel);
 }
 .marking, .marking :deep(.piece) { cursor: crosshair; }
-.drawing :deep(.piece *) { pointer-events: none !important; }
+.drawing :deep(.piece > .visual), .drawing :deep(.piece > .visual *) { pointer-events: none !important; }
 .grid { pointer-events: none; background-image: linear-gradient(#6482c638 1px, transparent 1px), linear-gradient(90deg,#6482c638 1px,transparent 1px); }
 .selection { position: absolute; outline: 2px solid #3173ef; pointer-events: none; }
 .canvas-selection { inset: 0; outline-style: dashed; }

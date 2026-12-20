@@ -17,7 +17,8 @@ after(() => vite.close())
 afterEach(() => { delete globalThis.window })
 const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalog.ts')
 const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
-const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, checkArtwork } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+const { canvasBox } = await vite.ssrLoadModule('/src/skins/layoutGeometry.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
 const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
@@ -700,4 +701,54 @@ test('WMP 抽屉可放内嵌队列，停止和效果切换沿用布局检查', (
   assert.equal(items[1].inline, true)
   assert.equal(items[2].hotspot, true)
   assert.throws(() => layoutDocument(ini.replace('Inline=1', 'Inline=bad')), /inline/)
+})
+
+const nested = '[Window]\nWidth=300\nHeight=140\n[Play]\nParent=B\nX=6\n[Title]\nParent=b\nX=60\n' +
+  '[Container.B]\nParent=A\nX=20\nY=10\nWidth=150\nHeight=70\n[Container.a]\nX=50\nY=12\nWidth=190\nHeight=100'
+
+test('容器允许前向引用，省略宽度时按父容器计算，同层保留配置顺序', () => {
+  const { items } = layoutDocument(nested).layout
+  assert.deepEqual(items.map(p => p.key), ['play', 'title', 'container.b', 'container.a'])
+  assert.deepEqual(canvasBox(items, items[0]), { x: 76, y: 22, width: 48, height: 48 })
+  assert.equal(items[1].width, 90)
+  assert.throws(() => layoutDocument(nested.replace('Parent=B', 'Parent=gone')), /找不到父容器/)
+  assert.throws(() => layoutDocument(nested + '\nParent=b'), /循环嵌套/)
+  assert.throws(() => layoutDocument(nested + '\nVisible=0'), /可见的/)
+  assert.throws(() => layoutDocument(nested + '\nVisibleWhen=Playing'), /始终可见/)
+  assert.throws(() => layoutDocument(nested + '\nRotation=90'), /rotation/)
+  assert.throws(() => layoutDocument(nested + '\n[Surface.x]\nParent=b'), /根画布/)
+  const chain = n => '[Window]\nWidth=80\nHeight=80\n[Play]\nParent=1' +
+    Array.from({ length: n }, (_, i) => '\n[Container.' + (i + 1) + ']\nWidth=80\nHeight=80' +
+      (i + 1 < n ? '\nParent=' + (i + 2) : '')).join('')
+  assert.doesNotThrow(() => layoutDocument(chain(8)))
+  assert.throws(() => layoutDocument(chain(9)), /过深/)
+})
+
+test('裁切允许负坐标与越界，不能藏起播放键或把唯一开关放进收起组', () => {
+  const overflow = nested.replace('X=20', 'X=-5')
+  assert.throws(() => layoutDocument(overflow), /x 应在/)
+  assert.doesNotThrow(() => layoutDocument(overflow + '\nClip=1'))
+  assert.throws(() => layoutDocument(overflow.replace('X=-5', 'X=-9') + '\nClip=1'), /始终可见/)
+  assert.throws(() => layoutDocument(nested + '\nClip=1\n[Container.c]\nGroup=box\nWidth=50\nHeight=50\n[Toggle.box]\nParent=c'), /缺少开关/)
+  const ini = readFileSync(new URL('../../examples/skins/机芯/skin.ini', import.meta.url), 'utf8')
+  assert.deepEqual(readLayout(ini).issues, [])
+  assert.throws(() => layoutDocument(ini.replace('X=480', 'X=465')), /独立表面内/)
+  assert.throws(() => layoutDocument(ini.replaceAll('Clip=1', 'Clip=0')), /超出父容器/)
+})
+
+test('拖动、缩小和换父容器复用局部坐标，重新解析仍保持画布位置', () => {
+  const doc = layoutDocument(nested)
+  const { items } = doc.layout
+  const [play, title, inner, outer] = items
+  assert.equal(dragBox(doc.layout, play, 'move', 999, 0, 1).x, 102)
+  assert.equal(dragBox(doc.layout, outer, 'e', -999, 0, 1).width, 170)
+  const moved = layoutDocument(placePart(doc, outer, dragBox(doc.layout, outer, 'move', 10, 0, 1)))
+  assert.equal(moved.layout.items[0].x, 6)
+  assert.equal(canvasBox(moved.layout.items, moved.layout.items[0]).x, 86)
+  const changed = layoutDocument(reparent(doc, title, outer))
+  assert.equal(changed.layout.items[1].parent, outer.key)
+  assert.deepEqual(canvasBox(changed.layout.items, changed.layout.items[1]), canvasBox(items, title))
+  const root = layoutDocument(reparent(doc, inner))
+  assert.equal(root.layout.items[2].parent, undefined)
+  assert.deepEqual(canvasBox(root.layout.items, root.layout.items[0]), canvasBox(items, play))
 })

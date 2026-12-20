@@ -1,0 +1,126 @@
+import { readFileSync } from 'node:fs'
+
+export async function checkSkinContainers(page, check) {
+  const ini = readFileSync(new URL('../../examples/skins/机芯/skin.ini', import.meta.url), 'utf8')
+  const initial = await page.evaluate('(' + setup.toString() + ')(' + JSON.stringify(ini) + ')')
+  check('缩放后播放键按两级容器定位，收起的音量滑杆不能命中', initial)
+  const toggle = await page.box('.queue-dock [data-part="toggle.mix"] button')
+  await page.clickAt(toggle.cx, toggle.cy)
+  const volume = await page.box('.queue-dock .mp-volume-range')
+  await page.clickAt(volume.cx, volume.cy)
+  check('滑出后能用鼠标将嵌套音量调到中点', await page.evaluate(
+    'Math.abs(document.querySelector(".queue-dock .mp-volume-range").valueAsNumber - 0.5) < 0.04'))
+  await page.clickAt(toggle.cx, toggle.cy)
+  check('收回后滑杆退出命中范围', await page.evaluate('!movement.hitVolume()'))
+
+  check('完全被裁掉的滑杆不能接收键盘焦点', await page.evaluate(`(() => {
+    const input = document.querySelector('.queue-dock .mp-volume-range')
+    input.focus()
+    return document.activeElement !== input
+  })()`))
+  const scale = await page.evaluate('movement.edit()')
+  const { cx, cy } = await page.box('.design [data-part="play"]')
+  for (const [type, dx] of [['mousePressed', 0], ['mouseMoved', 12], ['mouseReleased', 12]]) {
+    await page.send('Input.dispatchMouseEvent', {
+      type, x: cx + dx * scale, y: cy, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+    })
+  }
+  for (const [name, passed] of await page.evaluate('movement.verify()')) check(name, passed)
+  await page.evaluate('movement.drawer()')
+  const handle = '.queue-dock [data-part="toggle.gear"] button'
+  const start = await page.box(handle)
+  const mouse = (type, dx) => page.send('Input.dispatchMouseEvent', {
+    type, x: start.cx + dx, y: start.cy, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+  })
+  await mouse('mousePressed', 0)
+  await mouse('mouseMoved', 45)
+  const halfway = await page.box(handle)
+  await mouse('mouseMoved', 20)
+  await mouse('mouseReleased', 20)
+  check('父容器和拨片同组滑动，合计行程跟手，折返后收起', Math.abs(halfway.cx - start.cx - 45) < 1 &&
+    await page.evaluate('document.querySelector(\'.queue-dock [data-part="toggle.gear"] button\').ariaExpanded === "false"'))
+}
+
+// 仅模拟宿主的皮肤目录读写。图层、输入、撤销和保存都经过正式组件。
+async function setup(ini) {
+  const { hostBridge } = await import('/src/bridge/host.ts')
+  const { useSettingsStore } = await import('/src/stores/settings.ts')
+  const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+  const catalog = useSkinCatalog(), settings = useSettingsStore()
+  const folder = { name: '机芯', ini, assets: {} }
+  window.hostApi = {
+    listSkins: async () => JSON.stringify({ folders: [folder], warnings: [] }),
+    saveSkinLayout: async (_, __, ___, text) => { folder.ini = text; return '' },
+    getDataDirectory: async () => '{}', getSettings: async () => '',
+  }
+  hostBridge.ready = true
+  await catalog.scan()
+  settings.selectSkin('external:movement')
+  settings.setSkinScale(75)
+  const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  const el = selector => document.querySelector(selector)
+  const box = selector => el(selector).getBoundingClientRect()
+  const click = async selector => {
+    el(selector).click()
+    await tick()
+  }
+  const select = async (selector, value) => {
+    const input = el(selector)
+    input.value = value
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+  }
+  await tick()
+  const hitVolume = () => {
+    const input = el('.queue-dock .mp-volume-range')
+    const r = input.getBoundingClientRect()
+    return input === document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+  }
+  window.movement = {
+    hitVolume,
+    async edit() {
+      settings.open = true
+      await tick()
+      await click('.edit-layout')
+      return box('.design').width / 600
+    },
+    async drawer() {
+      await click('.layout-editor .back')
+      settings.open = false
+      // 父级行程 80，拨片局部行程 40。按 75% 显示时总行程 90。
+      folder.ini = '[Skin]\nId=movement\n[Window]\nWidth=400\nHeight=100\n[Play]\n' +
+        '[Container.track]\nWidth=120\nHeight=70\nX=160\nClosedX=80\nGroup=gear\n' +
+        '[Toggle.gear]\nParent=track\nX=40\nClosedX=0'
+      await catalog.scan()
+      await tick()
+    },
+    async verify() {
+      const result = []
+      const x = () => el('.layout-editor [name=x]').valueAsNumber
+      const selected = () => el('[data-layer][aria-pressed=true]').dataset.layer
+      await tick()
+      result.push(['拖动子图层只改本地坐标，选框与控件重合', selected() === 'play' && x() === 50 &&
+        Math.abs(box('.design .selection').left - box('.design [data-part=play]').left) < 1])
+      await click('.layout-editor .undo')
+      result.push(['撤销后播放键回到转盘中心', x() === 38])
+      await click('.layout-editor .redo')
+      await select('[name=parent]', 'container.body')
+      result.push(['更换父容器后仍在原位', x() === 50 && !!el('.design [data-part="container.body"] > [data-part=play]')])
+      await click('[data-layer="container.body"]')
+      result.push(['父级选择排除自身及后代', !el('[name=parent] option[value="container.reel"]')])
+      await select('.layers .add', 'container')
+      await select('[name=clip]', '1')
+      await select('.layers .add', 'shape')
+      result.push(['新建容器再添加子图层', selected() === 'shape.1' && el('[name=parent]').value === 'container.1'])
+      await click('.save-layout')
+      await click('.edit-layout')
+      await click('[data-layer="container.1"]')
+      result.push(['保存重扫再打开，层级、裁切和移动结果保留', el('[name=clip]').value === '1' &&
+        el('[name=parent]').value === 'container.body' && !!el('.design [data-part="container.1"] > [data-part="shape.1"]') &&
+        settings.activeSkin.layout.items.find(p => p.key === 'play').x === 50 && !catalog.messages.length])
+      return result
+    },
+  }
+  const canvas = box('.queue-dock .layout-canvas'), play = box('.queue-dock .mp-play')
+  return Math.abs(canvas.width - 450) < 1 && Math.abs(play.left - canvas.left - 50 * .75) < 1 && !hitVolume()
+}

@@ -1,9 +1,11 @@
+import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
 import type { FeatureId } from '../features/registry'
 import type { IniSections } from './external'
 import { isButtonArt } from './artwork'
 import { opensGroup, readInteractions, type Bindings, type Condition, type Gesture } from './interactions'
 
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
+const MAX_CONTAINERS = 8
 export const MAX_LAYOUT_SIZE = 4096
 export const PROGRESS_THUMB = { min: 10, ratio: 1.6 } as const
 export const DRAWER_PROGRESS = '--mp-drawer'
@@ -13,17 +15,17 @@ const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'm
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
 export const LAYOUT_PARTS = [
   'play', 'previous', 'next', 'cover', 'title', 'artist', 'currenttime', 'duration', 'time',
-  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'surface', 'visualizer', 'toggle', 'effects', 'stop', 'minimize', 'close', ...features,
+  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'container', 'surface', 'visualizer', 'toggle', 'effects', 'stop', 'minimize', 'close', ...features,
 ] as const
 type Part = typeof LAYOUT_PARTS[number]
 export const PART_NAMES = {
   cover: '封面', play: '播放', previous: '上一首', next: '下一首', title: '标题', artist: '歌手',
   currenttime: '当前时间', duration: '总时长', time: '时间', progress: '进度', mute: '静音',
-  loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', surface: '独立表面', visualizer: '音乐可视化', toggle: '分组开关',
+  loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', container: '容器', surface: '独立表面', visualizer: '音乐可视化', toggle: '分组开关',
   effects: '效果选择', stop: '停止', minimize: '最小化', close: '关闭窗口',
   volume: '音量', mode: '播放模式', search: '搜索', queue: '队列', library: '歌单', settings: '设置', more: '更多',
 } satisfies Record<Part, string>
-export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'surface', 'toggle'].includes(kind) }
+export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'container', 'surface', 'toggle'].includes(kind) }
 export function textPart(kind: Part) {
   return ['title', 'artist', 'label', 'time', 'currenttime', 'duration', 'error', 'loading'].includes(kind)
 }
@@ -54,6 +56,8 @@ interface Box {
   background?: string
 }
 export interface SkinPart extends Box {
+  parent?: string
+  clip?: boolean
   bindings?: Bindings
   visibleWhen?: Condition
   openWhen?: Condition
@@ -95,15 +99,6 @@ export function hasSeparateMute(layout: SkinLayout) {
 export function isDrawerHandle(item: SkinPart) {
   return !!item.target && item.target === item.group && !!item.closed &&
     (item.closed.x !== item.x || item.closed.y !== item.y)
-}
-
-// 不跟随画布的抽屉可以独立开合，两端都要放得下。
-export function partExtent(item: SkinPart, closedGroup?: string) {
-  const follows = closedGroup && item.group === closedGroup && !item.openWhen && item.closed
-  return {
-    width: (follows ? follows.x : Math.max(item.x, item.closed?.x ?? 0)) + item.width,
-    height: (follows ? follows.y : Math.max(item.y, item.closed?.y ?? 0)) + item.height,
-  }
 }
 
 /** 配置中的数字是设计稿像素。只接受有限数、枚举和纯色，原始配置不拼进 CSS。 */
@@ -186,26 +181,51 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   const height = frame.values.get('closedheight') ? frame.number('closedheight', 1, canvas.height) : undefined
   if ((width || height) && !group) frame.invalid('group', '收起画布需要指定 Group')
   const fold = group ? { group, width, height } : undefined
-  const items: SkinPart[] = []
-  for (const name of sections.keys()) {
-    if (['skin', 'colors', 'window'].includes(name)) continue
+  // 先解出父容器的尺寸，同层的绘制顺序仍按配置文件排列。
+  const parsed = new Map<string, SkinPart | undefined>()
+  const visiting = new Set<string>()
+  function resolve(name: string): SkinPart | undefined {
+    if (parsed.has(name)) return parsed.get(name)
+    visiting.add(name)
+    const item = readPart(name)
+    visiting.delete(name)
+    parsed.set(name, item)
+    return item
+  }
+  function readPart(name: string): SkinPart | undefined {
     const kind = LAYOUT_PARTS.find(part => part === name.split('.')[0])
     const f = fields(name)
     if (!kind || (name.includes('.') && !repeatablePart(kind))) {
       throw new Error(`${f.values.at()} 未知布局区块`)
     }
-    if (!f.flag('visible', true)) continue
+    if (kind === 'container' && !/^container\.[^.\s]+$/.test(name)) f.invalid('parent', '容器需要名称，例如 [Container.body]')
+    if (!f.flag('visible', true)) return
+    const owner = f.values.get('parent')
+    const parent = parentKey(owner)
+    let container: SkinPart | undefined
+    if (parent) {
+      if (kind === 'surface') f.invalid('parent', '独立表面必须位于根画布')
+      if (!sections.has(parent)) f.invalid('parent', '找不到父容器 ' + owner)
+      if (visiting.has(parent)) f.invalid('parent', '容器不能循环嵌套')
+      if (visiting.size > MAX_CONTAINERS) f.invalid('parent', '容器嵌套过深')
+      container = resolve(parent)
+      if (!container) return
+    }
+    const area = container ?? canvas
+    const crop = allowsOverflow(container, kind)
+    const clip = kind === 'container' ? f.flag('clip', false) : undefined
     const fontSize = f.number('fontsize', 1, 256, kind === 'title' ? 18 : 13)
     const text = textPart(kind)
     const width = kind === 'play' ? 48 : kind === 'volume' ? 140 : 36
-    const x = f.number('x', 0, canvas.width, 0)
-    const y = f.number('y', 0, canvas.height, 0)
-    const box = f.box(text || kind === 'progress' ? canvas.width - x : width,
+    const x = f.number('x', crop ? -MAX_LAYOUT_SIZE : 0, area.width, 0)
+    const y = f.number('y', crop ? -MAX_LAYOUT_SIZE : 0, area.height, 0)
+    const box = kind === 'container' ? f.box() : f.box(text || kind === 'progress' ? area.width - x : width,
       text ? Math.ceil(fontSize * 1.4) : kind === 'progress' ? 6 : kind === 'play' ? width : 36)
-    if (box.width <= 0 || x + box.width > canvas.width)
-      f.invalid('x', `与宽度超出画布，右边界 ${x + box.width}，画布宽 ${canvas.width}`)
-    if (y + box.height > canvas.height)
-      f.invalid('y', `与高度超出画布，下边界 ${y + box.height}，画布高 ${canvas.height}`)
+    const boundary = parent ? '父容器' : '画布'
+    if (box.width <= 0 || (!crop && x + box.width > area.width))
+      f.invalid('x', '与宽度超出' + boundary + '，右边界 ' + (x + box.width) + '，' + boundary + '宽 ' + area.width)
+    if (!crop && y + box.height > area.height)
+      f.invalid('y', '与高度超出' + boundary + '，下边界 ' + (y + box.height) + '，' + boundary + '高 ' + area.height)
     const align = f.values.get('align')?.toLowerCase() ?? 'left'
     if (align !== 'left' && align !== 'right' && align !== 'center') return f.invalid('align')
     const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
@@ -221,14 +241,14 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : DECORATIONS.find(asset => asset === src)
     if (kind === 'image' && !source) f.invalid('source')
     const rotation = f.number('rotation', -360, 360, 0)
-    if (kind === 'surface' && rotation) f.invalid('rotation')
+    if ((kind === 'surface' || kind === 'container') && rotation) f.invalid('rotation')
     const spinRPM = f.number('spinrpm', -120, 120, 0)
     if (spinRPM && (!canAnimate(kind) || Math.abs(spinRPM) < 0.1)) {
       f.invalid('spinrpm', '仅支持 Image、Cover 和 Shape，转速应为 ±0.1–120 或 0')
     }
     const opacity = f.number('opacity', 0, 1, 1)
     const motion = f.motion(kind, box)
-    if (!opacity && !motion?.playingOpacity) continue
+    if (!opacity && !motion?.playingOpacity) return
     const target = kind === 'toggle' ? f.values.get('target')?.toLowerCase() ?? name.slice(kind.length + 1) : undefined
     const closedX = f.values.get('closedx')
     const closedY = f.values.get('closedy')
@@ -238,8 +258,8 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (group && kind === 'play') f.invalid('group', '播放必须始终可见')
     if (sliding && !group) f.invalid('group', '滑动图层需指定 Group')
     const closed = sliding ? {
-      x: closedX ? f.number('closedx', 0, canvas.width - box.width) : x,
-      y: closedY ? f.number('closedy', 0, canvas.height - box.height) : y,
+      x: closedX ? f.number('closedx', crop ? -MAX_LAYOUT_SIZE : 0, crop ? area.width : area.width - box.width) : x,
+      y: closedY ? f.number('closedy', crop ? -MAX_LAYOUT_SIZE : 0, crop ? area.height : area.height - box.height) : y,
     } : undefined
     const alternate = target && f.values.get('closedsource')?.toLowerCase().replace(/\.png$/, '')
     const closedSource = DECORATIONS.find(asset => asset === alternate)
@@ -247,20 +267,45 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
-    items.push({
+    return {
+      parent, clip,
       inline: kind === 'queue' && f.flag('inline', false),
       group, target, closed, closedSource, effect,
       positionMap,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
       text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),
-    })
+    }
+  }
+  const items: SkinPart[] = []
+  for (const name of sections.keys()) {
+    if (['skin', 'colors', 'window'].includes(name)) continue
+    const item = resolve(name)
+    if (item) items.push(item)
   }
   if (!items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
   readInteractions(items, sections, warn)
+  for (const item of items) {
+    if (!item.parent) continue
+    const path = ancestors(items, item)
+    if (path.length + Number(item.kind === 'container') > MAX_CONTAINERS)
+      fields(item.key).invalid('parent', '容器嵌套过深')
+    if (item.kind !== 'play') continue
+    // 父级可以滑动，但任一端的播放键都不能被更外层的裁切框遮住。
+    let left = item.x, top = item.y, right = left + item.width, bottom = top + item.height
+    for (const p of path) {
+      if (p.visibleWhen || (p.group && !p.closed) ||
+          (p.clip && (left < 0 || top < 0 || right > p.width || bottom > p.height)))
+        fields(item.key).invalid('parent', '播放必须始终可见')
+      left += Math.min(p.x, p.closed?.x ?? p.x)
+      top += Math.min(p.y, p.closed?.y ?? p.y)
+      right += Math.max(p.x, p.closed?.x ?? p.x)
+      bottom += Math.max(p.y, p.closed?.y ?? p.y)
+    }
+  }
   function checkOpening(key: string, group?: string) {
-    if (group && !items.some(p => (!p.group || p.closed) && opensGroup(p, group)))
+    if (group && !items.some(p => opensGroup(p, group) && [p, ...ancestors(items, p)].every(a => !a.group || a.closed)))
       fields(key).invalid('group', '缺少开关 [Toggle.' + group + ']')
   }
   for (const item of items) checkOpening(item.key, item.group)
@@ -269,6 +314,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (surfaces.length && !alphaClip) frame.invalid('group', '独立表面需开启 AlphaClip 后才能伸缩画布')
     checkOpening('window', fold.group)
     for (const item of items) {
+      if (item.parent) continue
       // 同组普通图层只在展开后出现。纯装饰允许从画布边缘探出。
       if (item.group === fold.group && !item.closed) continue
       if (!item.bindings && (item.kind === 'shape' || item.kind === 'image')) continue
@@ -280,7 +326,8 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   if (surfaces.length > 12) throw new Error(`${sections.get(surfaces[12].key)!.at()} 独立表面最多 12 块`)
   if (surfaces.length && !alphaClip) {
     for (const item of items) {
-      if (item.closed) fields(item.key).invalid('group', '使用独立表面时滑动图层需开启 AlphaClip')
+      if (item.closed && !item.parent) fields(item.key).invalid('group', '使用独立表面时滑动图层需开启 AlphaClip')
+      if (item.parent) continue
       if (!surfaces.some(s => (!s.group || s.group === item.group) && item.x >= s.x && item.y >= s.y &&
         item.x + item.width <= s.x + s.width && item.y + item.height <= s.y + s.height)) {
         throw new Error(`${sections.get(item.key)!.at()} 必须放在一个独立表面内`)
