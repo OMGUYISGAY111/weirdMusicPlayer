@@ -10,7 +10,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [架构](docs/architecture.md) | 目录结构、[布局草稿、撤销与图层树](docs/architecture.md#皮肤布局编辑器)、页面加载、前后端通信、应用外壳、预留配置 |
+| [架构](docs/architecture.md) | 目录结构、[布局草稿、图层树与交互编辑](docs/architecture.md#皮肤布局编辑器)、页面加载、前后端通信、应用外壳、预留配置 |
 | [皮肤引擎设计约束](rules/skin-engine.md) | [能力组合表](docs/skin-combinations.md)、[八款示例回归](docs/skin-combinations.md#示例回归)、[抽屉动画回归](docs/skin-combinations.md#抽屉动画回归)、配置扩展边界与兼容性验收 |
 | [播放](docs/playback.md) | AudioPlayer、播放分层、`stream://`、B站 / YouTube、封面缓存、播放器布局与下载 |
 | [搜索](docs/search.md) | 搜索流程、搜索模式圆点、UI 诊断、站点注册表 |

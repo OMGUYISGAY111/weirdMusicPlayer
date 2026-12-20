@@ -70,6 +70,8 @@ app端/
 
 [SkinLayerTree](../renderer/src/components/skin-editor/SkinLayerTree.vue) 按现有图层顺序和父子关系生成可见行，维护折叠状态及素材检查视图。选择和添加请求由编辑器处理，画布选中子图层后，列表只展开对应的祖先。
 
+[SkinInteractionEditor](../renderer/src/components/skin-editor/SkinInteractionEditor.vue) 根据 `interactions.ts` 提供的手势、动作和条件生成编辑项。等待标记跟随前一个分组动作移动。重排、删除动作和清除关联条件产生的字段变化一次提交，统一校验和撤销。
+
 ## 页面是怎么被加载的
 
 宿主有两种加载方式，由 `host/WebTarget.cs` 决定：
