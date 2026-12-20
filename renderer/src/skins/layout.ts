@@ -18,6 +18,12 @@ export const SLIDER_COLORS = [
 ] as const
 type PartColors = Partial<Record<typeof SLIDER_COLORS[number]['key'], string>>
 
+export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
+export type ImageField = typeof IMAGE_FIELDS[number]
+export type ImageSlot = [keyof SkinAssets | ImageField, string]
+const layerImages: ImageSlot[] = [['source', '图层图片']]
+const positionMapSlot: ImageSlot = ['positionMap', '灰度位置图']
+
 interface PartDefinition {
   colors?: readonly (typeof SLIDER_COLORS)[number][]
   name: string
@@ -28,14 +34,14 @@ interface PartDefinition {
   requiresImage?: boolean
   // 仅用于新增图层，旧配置的缺省尺寸仍由 parseLayout 决定。
   size?: [number, number]
-  slider?: [keyof SkinAssets, string][]
+  images?: readonly ImageSlot[]
 }
 
 // 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
 const features = {
   volume: {
     name: '音量', size: [144, 40], colors: SLIDER_COLORS,
-    slider: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块']],
+    images: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块'], positionMapSlot],
   },
   mode: { name: '播放模式' },
   search: { name: '搜索' },
@@ -49,26 +55,29 @@ const parts = {
   play: { name: '播放' },
   previous: { name: '上一首' },
   next: { name: '下一首' },
-  cover: { name: '封面', animate: true },
-  title: { name: '标题', text: true },
-  artist: { name: '歌手', text: true },
-  currenttime: { name: '当前时间', text: true },
-  duration: { name: '总时长', text: true },
-  time: { name: '时间', text: true },
+  cover: { name: '封面', animate: true, images: [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']] },
+  title: { name: '标题', text: true, images: layerImages },
+  artist: { name: '歌手', text: true, images: layerImages },
+  currenttime: { name: '当前时间', text: true, images: layerImages },
+  duration: { name: '总时长', text: true, images: layerImages },
+  time: { name: '时间', text: true, images: layerImages },
   progress: {
     name: '进度', hotspot: true, size: [144, 8], colors: SLIDER_COLORS,
-    slider: [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']],
+    images: [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块'], positionMapSlot],
   },
   mute: { name: '静音' },
-  loading: { name: '加载提示', text: true },
-  error: { name: '错误提示', text: true },
-  image: { name: '图片', repeatable: true, animate: true, requiresImage: true },
-  label: { name: '文本', repeatable: true, text: true },
-  shape: { name: '色块', repeatable: true, animate: true },
-  container: { name: '容器', repeatable: true, size: [160, 96] },
-  surface: { name: '独立表面', repeatable: true },
+  loading: { name: '加载提示', text: true, images: layerImages },
+  error: { name: '错误提示', text: true, images: layerImages },
+  image: { name: '图片', repeatable: true, animate: true, requiresImage: true, images: layerImages },
+  label: { name: '文本', repeatable: true, text: true, images: layerImages },
+  shape: { name: '色块', repeatable: true, animate: true, images: layerImages },
+  container: { name: '容器', repeatable: true, size: [160, 96], images: layerImages },
+  surface: { name: '独立表面', repeatable: true, images: layerImages },
   visualizer: { name: '音乐可视化' },
-  toggle: { name: '分组开关', repeatable: true, hotspot: true },
+  toggle: {
+    name: '分组开关', repeatable: true, hotspot: true,
+    images: [['source', '展开图'], ['closedSource', '收起图']],
+  },
   effects: { name: '效果选择' },
   stop: { name: '停止', hotspot: true },
   minimize: { name: '最小化', hotspot: true },
@@ -79,6 +88,9 @@ type Part = keyof typeof parts
 export const PART_DEFINITIONS: Readonly<Record<Part, PartDefinition>> = parts
 export const LAYOUT_PARTS = Object.keys(parts) as Part[]
 export const PART_NAMES = Object.fromEntries(LAYOUT_PARTS.map(k => [k, parts[k].name])) as Record<Part, string>
+export function supportsPositionMap(kind: Part) {
+  return !!PART_DEFINITIONS[kind].images?.some(([field]) => field === 'positionMap')
+}
 export function repeatablePart(kind: Part) { return !!PART_DEFINITIONS[kind].repeatable }
 export function textPart(kind: Part) { return !!PART_DEFINITIONS[kind].text }
 export function canAnimate(kind: Part) { return !!PART_DEFINITIONS[kind].animate }
@@ -87,7 +99,6 @@ export function isLayoutFeature(kind: Part): kind is keyof typeof features {
   return Object.hasOwn(features, kind)
 }
 export const DECORATIONS = ['art-1', 'art-2', 'art-3', 'art-4', 'art-5', 'art-6', 'art-7', 'art-8'] as const
-export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
 type Decoration = typeof DECORATIONS[number]
 
 export const EASINGS = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const
@@ -287,7 +298,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (f.values.get(field)) colors[key] = f.color(field)
     }
     const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
-    const positionMap = PART_DEFINITIONS[kind].slider ? DECORATIONS.find(key => key === map) : undefined
+    const positionMap = supportsPositionMap(kind) ? DECORATIONS.find(key => key === map) : undefined
     if (map && !positionMap) {
       const reason = '仅限进度和音量，请选择装饰图 PNG'
       if (!warn) f.invalid('positionmap', reason)

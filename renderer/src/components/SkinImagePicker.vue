@@ -2,8 +2,8 @@
 import { computed, ref } from 'vue'
 import { decodeArtwork } from '@/skins/artwork'
 import type { SkinAssets } from '@/skins/external'
-import { DECORATIONS, type SkinLayout, type SkinPart } from '@/skins/layout'
-import { imageSlots, type Slot } from '@/skins/layoutEdit'
+import { PART_DEFINITIONS, DECORATIONS, type SkinLayout, type SkinPart } from '@/skins/layout'
+import { imageSlots, isImageField, slotAsset, type Slot } from '@/skins/layoutEdit'
 
 const props = defineProps<{
   item?: SkinPart
@@ -22,8 +22,15 @@ const slots = computed(() => imageSlots(props.layout, props.item))
 // 切换图层时由父级 key 重建，优先展示已绑定的位置图。
 const index = ref(props.item?.positionMap ? slots.value.findIndex(([name]) => name === 'positionMap') : 0)
 const slot = computed(() => slots.value[index.value]?.[0] ?? slots.value[0]?.[0])
-const key = computed(() => slot.value === 'source' || slot.value === 'positionMap' ? props.item?.[slot.value] : slot.value)
-const image = computed(() => key.value && props.assets[key.value])
+const key = computed(() => slotAsset(slot.value, props.item))
+const canRestore = computed(() => {
+  if (!key.value) return false
+  if (!isImageField(slot.value)) return !!props.edits[key.value]
+  return !(slot.value === 'source' && props.item && PART_DEFINITIONS[props.item.kind].requiresImage)
+})
+const inherited = computed(() => slot.value === 'closedSource' && !key.value ? props.item?.source : undefined)
+const previewKey = computed(() => key.value ?? inherited.value)
+const image = computed(() => previewKey.value && props.assets[previewKey.value])
 const choices = computed(() => Object.entries(props.assets))
 function useExisting(name: string, url: string) {
   const src = DECORATIONS.find(k => k === name)
@@ -59,12 +66,18 @@ async function load(event: Event) {
 
 <template>
   <section v-if="slots.length" class="picture">
-    <select v-if="slots.length > 1" v-model.number="index" aria-label="图片用途">
+    <div v-if="item?.target" class="switch-images" role="group" aria-label="开关图片">
+      <button v-for="([field, label], i) in slots" :key="field" type="button"
+        :aria-pressed="slot === field" @click="index = i; gallery = false">
+        {{ label }}
+      </button>
+    </div>
+    <select v-else-if="slots.length > 1" v-model.number="index" aria-label="图片用途">
       <option v-for="([name, label], i) in slots" :key="name" :value="i">{{ label }}</option>
     </select>
     <strong v-else>{{ slots[0][1] }}</strong>
     <div class="image-row">
-      <button class="thumbnail" :title="key ? key + '.png' : '选择 PNG'" @click="file?.click()">
+      <button class="thumbnail" :title="previewKey ? previewKey + '.png' : '选择 PNG'" @click="file?.click()">
         <img v-if="image" :src="image" alt="当前图片" /><span v-else>＋</span>
       </button>
       <div>
@@ -80,10 +93,12 @@ async function load(event: Event) {
       </button>
     </div>
     <div class="hint">
-      <span>{{ key ? key + '.png' : '原始外观' }}</span>
-      <button v-if="slot === 'source' || slot === 'positionMap' ? key && item?.kind !== 'image' : key && edits[key]"
+      <span v-if="inherited">沿用展开图 · {{ inherited }}.png</span>
+      <span v-else>{{ key ? key + '.png' : '原始外观' }}</span>
+      <button v-if="canRestore"
         class="restore" @click="emit('choose', slot, undefined)">还原</button>
     </div>
+    <small v-if="slot === 'closedSource'">画布展示展开态。收起图留空时沿用展开图。</small>
     <small v-if="item?.kind === 'cover' && item.source && slot === 'cover-mask'">还原固定封面后可见遮罩。</small>
   </section>
 </template>
@@ -91,6 +106,8 @@ async function load(event: Event) {
 <style scoped>
 .picture { display: grid; gap: 7px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--mp-border); font-size: 12px; }
 select, button { min-width: 0; width: 100%; font: inherit; color: inherit; border-radius: 7px; padding: 5px 4px; background-color: var(--mp-bg); border: 1px solid var(--mp-border); }
+.switch-images { display: flex; gap: 4px; }
+.switch-images [aria-pressed=true] { color: var(--mp-accent); border-color: currentColor; background: var(--mp-accent-soft); }
 .image-row { display: grid; grid-template-columns: 48px 1fr; gap: 8px; align-items: center; }
 .thumbnail { aspect-ratio: 1; display: grid; place-items: center; background-image: conic-gradient(#9095a326 25%, transparent 0 50%, #9095a326 0 75%, transparent 0); background-size: 10px 10px; padding: 3px; overflow: hidden; }
 .thumbnail span { font-size: 18px; }

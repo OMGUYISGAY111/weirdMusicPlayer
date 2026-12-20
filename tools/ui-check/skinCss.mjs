@@ -401,6 +401,45 @@ async function checkSkinControls(page, check) {
   const volume = await run(`return find('${slider}').valueAsNumber`)
   check('音量热区整块支持水平调节', volume > .15 && volume < .35, volume)
 
+  const states = await run(`
+    const { useSkinCatalog } = await import('/src/skins/catalog.ts')
+    const folder = { name: 'switches', ini: '[Window]\\nWidth=360\\nHeight=100\\n[Play]\\n[Toggle.test]\\nX=120\\nSource=art-1.png\\n; keep',
+      assets: { 'art-1': 'skin://images/' + 'a'.repeat(64), 'art-2': 'skin://images/' + 'b'.repeat(64) } }
+    window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
+    window.hostApi.saveSkinLayout = async (_, __, ___, ini) => { folder.ini = ini; return '' }
+    await useSkinCatalog().scan()
+    settings.selectSkin('external:switches')
+    settings.open = true
+    await tick()
+    const click = async selector => { find(selector).click(); await tick() }
+    const name = () => find('.picture .hint span').textContent
+    for (const add of [true, false]) {
+      await click('.edit-layout')
+      await click('[data-layer="toggle.test"]')
+      if (name() !== 'art-1.png') return '展开图被修改'
+      await click('.switch-images button:last-child')
+      if (add) {
+        await click('.picture .toggle-gallery')
+        await click('.picture .gallery [title="art-2.png"]')
+        await click('.layout-editor .undo')
+        if (find('.picture .restore') || !name().includes('沿用展开图 · art-1.png')) return '撤销失败'
+        await click('.layout-editor .redo')
+        if (name() !== 'art-2.png') return '重做失败'
+      } else {
+        if (name() !== 'art-2.png') return '重开收起图丢失'
+        await click('.picture .restore')
+      }
+      await click('.save-layout')
+      const toggle = settings.activeSkin.layout.items.find(p => p.target)
+      if (toggle.source !== 'art-1' || toggle.closedSource !== (add ? 'art-2' : undefined) ||
+          !folder.ini.includes('; keep') || useSkinCatalog().messages.length) return folder.ini
+    }
+    settings.hide()
+    await tick()
+    return true
+  `)
+  check('分组开关单独设置收起图，撤销重做、保存重开和还原不影响展开图', states === true, states)
+
   if (process.env.WMP_SKINS) {
     const headspace = readFileSync(process.env.WMP_SKINS + '/WMP Headspace/skin.ini', 'utf8')
     const switches = Object.fromEntries([4, 5, 6, 7].map(n => [

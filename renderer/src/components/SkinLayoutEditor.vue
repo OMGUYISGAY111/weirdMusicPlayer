@@ -5,8 +5,8 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId } from '@/skins/external'
-import { hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
-import { type Slot, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
+import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { isImageField, type Slot, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey, parentName } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
@@ -79,7 +79,10 @@ const colorFields = computed(() => {
     return { ...field, value, source, custom }
   })
 })
-const sliderImages = computed(() => definition.value?.slider?.filter(([key]) => sizes.value[key]).map(([, label]) => label))
+const slider = computed(() => item.value && supportsPositionMap(item.value.kind))
+const sliderImages = computed(() => slider.value
+  ? definition.value?.images?.filter(([key]) => !isImageField(key) && sizes.value[key]).map(([, label]) => label)
+  : undefined)
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
   (!PART_DEFINITIONS[kind].requiresImage || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
 const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, section]) => {
@@ -119,7 +122,7 @@ function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source']) {
   const current = doc.value!
   const pictures = { ...edits.value }
   let text = current.text
-  if (slot === 'source' || slot === 'positionMap') {
+  if (isImageField(slot)) {
     // 多个图层或 CSS 共用图片时分配空槽，独用的图片可在原位替换。
     const old = item.value?.[slot]
     const reserved = (id: string) => base.css?.includes('--mp-art-' + id) ||
@@ -135,7 +138,7 @@ function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source']) {
       if (!key) { message.value = '装饰图位置已满，请选用已有素材。'; return }
     }
     if (key && data && base.assets?.[key] !== data) pictures[key] = data
-    if (key !== old) text = editSection(current, selected.value, { [slot === 'source' ? 'Source' : 'PositionMap']: key ? key + '.png' : '' })
+    if (key !== old) text = editSection(current, selected.value, { [slot[0].toUpperCase() + slot.slice(1)]: key ? key + '.png' : '' })
   } else if (!data || data === base.assets?.[slot]) delete pictures[slot]
   else pictures[slot] = data
   change(text, selected.value, pictures)
@@ -479,7 +482,7 @@ defineExpose({ requestClose })
             </template>
           </template>
           <label>圆角<input type="number" name="radius" :value="(item ?? layout).radius" placeholder="默认" @change="update('radius', $event)" /></label>
-          <label>{{ definition?.slider ? '图层底色' : '背景' }}<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
+          <label>{{ slider ? '图层底色' : '背景' }}<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
           <template v-if="item">
             <label v-if="item.kind === 'queue'">显示<select :value="Number(item.inline)" @change="update('inline', $event)">
               <option value="0">按钮</option><option value="1">内嵌队列</option>
@@ -514,8 +517,8 @@ defineExpose({ requestClose })
             <label v-if="item.kind !== 'surface' && item.kind !== 'container'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
             <label v-if="canAnimate(item.kind)">转速 RPM<input type="number" name="spinrpm" :value="item.spinRPM" @change="update('spinRPM', $event)" /></label>
             <label v-if="textPart(item.kind)">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
-            <label v-if="!definition?.requiresImage && (!definition?.slider || (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))">
-              {{ definition?.slider ? '喇叭颜色' : '颜色' }}<input type="color" name="color" :value="item.color ?? (definition?.slider ? iconColor : '#222222')" @change="update('color', $event)" /></label>
+            <label v-if="!definition?.requiresImage && (!slider || (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))">
+              {{ slider ? '喇叭颜色' : '颜色' }}<input type="color" name="color" :value="item.color ?? (slider ? iconColor : '#222222')" @change="update('color', $event)" /></label>
             <label v-if="item.kind === 'label' || item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
           </template>
         </div>

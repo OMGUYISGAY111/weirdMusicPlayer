@@ -90,7 +90,7 @@
 | 45 | 复制文本 | `renderer/src/lib/clipboard.ts` 的 `copyText` 处理剪贴板和兼容回退 | 1 处实现 | ✅ 已收编 |
 | 46 | 皮肤音乐响应 | `renderer/src/playback/music.ts` 的 `MUSIC_CHANNELS`、`musicSource` 和 `createMeter` 定义信号与分析，`skins/skinCss.ts` 从生效规则派生所需变量 | 1 处分析 | ✅ 已收编 |
 | 47 | 皮肤布局编辑 | `renderer/src/skins/layoutEdit.ts` 的 `dragBox`、`dragCanvas` 计算控件与画布边界，`editSection` 按 `readSections` 行号回写，`components/SkinLayoutEditor.vue` 维护编辑视图倍率，`components/skin-editor/SkinLayerTree.vue` 维护图层列表折叠状态（`collapsedLayers`），`skins/editor/useLayoutDocument.ts` 管理草稿、图片差异和撤销历史 | 复用 `LAYOUT_PARTS`、`parseLayout` 和模拟播放 | ✅ 已收编 |
-| 48 | 图层换图 | `renderer/src/skins/layoutEdit.ts` 的 `imageSlots` 从 `buttonKeys` 和图层类型派生图片用途，`skins/artwork.ts` 的 `decodeArtwork` 负责解码，`host/SkinLibrary.cs` 的 `ReadEdits` 校验图片变更 | 复用扫描名单和布局保存 | ✅ 已收编 |
+| 48 | 图层换图 | `renderer/src/skins/layoutEdit.ts` 的 `imageSlots` 从 `PART_DEFINITIONS` 和 `buttonKeys` 派生图片用途，`slotAsset` 解析实际素材，`skins/artwork.ts` 的 `decodeArtwork` 负责解码，`host/SkinLibrary.cs` 的 `ReadEdits` 校验图片变更 | 复用扫描名单和布局保存 | ✅ 已收编 |
 | 49 | 自由布局按钮点击补偿 | `renderer/src/skins/LayoutPlayer.vue` 的 `BUTTON_TARGET` 和 `fitButtonTargets` 按显示尺寸与相邻控件间距计算 | 1 处计算 | ✅ 已收编 |
 | 50 | 高清素材检查 | `renderer/src/skins/layoutEdit.ts` 的 `checkArtwork` 复用 `imageSlots`、`SkinView.vue` 的解码尺寸和 `layout.ts` 的 `PROGRESS_THUMB` | 1 处估算 | ✅ 已收编 |
 | 51 | 透明热区 | `renderer/src/skins/layout.ts` 的 `canHotspot` 和 `parseLayout` 校验控件，`SkinLayoutEditor.vue` 框选并回写原区块，`LayoutPlayer.vue` 隐藏视觉层 | 复用原按钮和滑杆 | ✅ 已收编 |
@@ -191,7 +191,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 47 布局编辑与保存
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const SLIDER_COLORS', 'const PART_DEFINITIONS', 'const LAYOUT_PARTS','function dragBox\(','function dragCanvas\(','function zoomAt\(','const collapsedLayers =','function useLayoutDocument\(','function remember\(before:','function editSection\(','function saveDraft\(','host\.saveSkinLayout\('
 # 48 图层换图
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function chooseImage\(','function decodeArtwork\(','function buttonKeys\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function isImageField\(','function slotAsset\(','function chooseImage\(','function decodeArtwork\(','function buttonKeys\('
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'byte\[\]> ReadEdits\(','string SaveSkinLayoutWithImages\('
 # 49 自由布局按钮点击补偿
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const BUTTON_TARGET','function fitButtonTargets'

@@ -99,6 +99,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
         entry('Inline=1', '队列 · 在画布内显示列表'),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),
+        entry('Source=art-1.png\nClosedSource=art-2.png', '分组开关 · 展开图和收起图，省略收起图时沿用展开图'),
         entry(`Group=${group}`, '把图层加入分组'),
         entry(`[Toggle.${group}]\nX=120\nClosedX=20\nText=拖动`, '可拖动开关 · 未写 Group 时跟随自己的目标组'),
         entry('ClosedX=0\nClosedY=0', '分组收起位置 · 有独立表面时还需 AlphaClip=1'),

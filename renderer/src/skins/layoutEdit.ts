@@ -1,7 +1,7 @@
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
-import { readSections, type IniSections, type SkinAssets } from './external'
+import { readSections, type IniSections } from './external'
 import { allowsOverflow, canvasBox, parentName, partExtent } from './layoutGeometry'
-import { PART_DEFINITIONS, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { IMAGE_FIELDS, type ImageField, type ImageSlot, PART_DEFINITIONS, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -172,33 +172,35 @@ export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<t
   return editSection(doc, item.key, changes)
 }
 
-export type Slot = keyof SkinAssets | 'source' | 'positionMap'
-function button(name: ButtonArt, label: string): [Slot, string][] {
+export type Slot = ImageSlot[0]
+export function isImageField(slot: Slot): slot is ImageField {
+  return IMAGE_FIELDS.some(field => field === slot)
+}
+export function slotAsset(slot: Slot, item?: SkinPart) {
+  return isImageField(slot) ? item?.[slot] : slot
+}
+function button(name: ButtonArt, label: string): ImageSlot[] {
   const keys = buttonKeys(name)
   return [[keys.normal, label + ' · 常态'], [keys.hover, label + ' · 悬停'], [keys.pressed, label + ' · 按下']]
 }
-export function imageSlots(layout: SkinLayout, item?: SkinPart): [Slot, string][] {
-  const map: [Slot, string] = ['positionMap', '灰度位置图']
-  const slider = item && PART_DEFINITIONS[item.kind].slider
-  if (item?.hotspot && slider) return [map]
-  if (item?.hotspot || item?.inline || (item && ['visualizer', 'effects', 'stop', 'minimize', 'close'].includes(item.kind))) return []
-  const kind = item?.kind
-  if (!kind) return layout.split ? [] : [['background', '画布背景']]
+export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
+  if (!item) return layout.split ? [] : [['background', '画布背景']]
+  if (item.inline) return []
+  const { kind } = item
+  const slots = [...(PART_DEFINITIONS[kind].images ?? [])]
+  if (item.hotspot) return slots.filter(([field]) => field === 'positionMap')
   if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
-  if (slider || kind === 'mute') {
-    const slots: [Slot, string][] = slider ? [...slider, map] : []
-    if (kind === 'mute' || (kind === 'volume' && !hasSeparateMute(layout))) slots.push(...button('volume', '音量'), ...button('mute', '静音'))
-    return slots
-  }
-  if (isButtonArt(kind)) return button(kind, '按钮')
-  if (kind === 'cover') return [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']]
-  return [['source', '图层图片']]
+  if (kind === 'volume' || kind === 'mute') {
+    if (kind === 'mute' || !hasSeparateMute(layout)) slots.push(...button('volume', '音量'), ...button('mute', '静音'))
+  } else if (isButtonArt(kind)) slots.push(...button(kind, '按钮'))
+  return slots
 }
 
 // 按正式播放的设计倍率估算，编辑器缩放和临时窗口限宽不影响结果。
 export function checkArtwork(layout: SkinLayout, sizes: ArtworkSizes, factor: number, dpr: number) {
   return [undefined, ...layout.items].flatMap(item => imageSlots(layout, item).flatMap(([slot]) => {
-    const key = slot === 'source' || slot === 'positionMap' ? item?.[slot] : slot
+    const key = slotAsset(slot, item)
+    if (slot === 'closedSource' && key === item?.source) return []
     const image = key && sizes[key]
     if (!image || !key || (item?.source && key === 'cover-mask')) return []
     const box = item ?? layout

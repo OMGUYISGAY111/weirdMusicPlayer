@@ -42,6 +42,20 @@ test('滑杆配色可独立覆盖和清空，不改变旧 Color 或其他图层'
   assert.match(issues.join(), /Volume.*fillcolor/i)
 })
 
+test('开关两张状态图分别参与素材检查，共用时只计一次', () => {
+  const ini = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Toggle.test]\nSource=art-1.png\nClosedSource=art-2.png'
+  const { layout } = layoutDocument(ini)
+  const toggle = layout.items.at(-1)
+  assert.deepEqual(imageSlots(layout, toggle), [['source', '展开图'], ['closedSource', '收起图']])
+  assert.deepEqual(imageSlots(layout, { ...toggle, hotspot: true }), [])
+  const sizes = { 'art-1': { width: 48, height: 48 }, 'art-2': { width: 16, height: 16 } }
+  const report = text => checkArtwork(layoutDocument(text).layout, sizes, 1, 1).map(q => [q.key, q.low])
+  assert.deepEqual(report(ini), [['art-1', false], ['art-2', true]])
+  assert.deepEqual(report(ini.replace('art-2', 'art-1')), [['art-1', false]])
+  assert.deepEqual(report(ini.replace('art-2.png', '')), [['art-1', false]])
+  assert.throws(() => layoutDocument(ini.replace('art-2', 'unknown')), /closedsource/)
+})
+
 test('布局定义驱动滑杆素材、功能占位和图片能力', async () => {
   const { PART_DEFINITIONS, canAnimate, repeatablePart, isLayoutFeature } = await vite.ssrLoadModule('/src/skins/layout.ts')
   const { layout } = layoutDocument('[Window]\nWidth=480\nHeight=160\n[Play]\n[Progress]\n[Volume]\n[Mute]\n[Image.a]\nSource=art-1')
