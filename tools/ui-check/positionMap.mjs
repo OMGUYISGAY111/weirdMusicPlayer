@@ -47,12 +47,12 @@ export async function checkPositionMap(page, check) {
   await page.evaluate('window.dropMap()')
   check('移除位置图恢复直线滑杆', await page.evaluate(`!document.querySelector('#arc canvas') &&
     getComputedStyle(document.querySelector('#arc .mp-progress')).opacity === '1'`))
-  const roundtrip = await page.evaluate('(' + editMap.toString() + ')(' + JSON.stringify(args[0]) + ')')
-  check('编辑器选择已有位置图，保存重扫后还原，音量仍引用同一张图', roundtrip)
+  const roundtrip = await page.evaluate('(' + editMap.toString() + ')(' + JSON.stringify(args) + ')')
+  check('独立配色、撤销和继承、静止弧线重绘、位置图保存重扫与还原', roundtrip)
 }
 
 // 模拟宿主读写，走实际的编辑器和目录重扫。
-async function editMap(ini) {
+async function editMap([ini, png]) {
   const { hostBridge } = await import('/src/bridge/host.ts')
   const { useSettingsStore } = await import('/src/stores/settings.ts')
   const { useSkinCatalog } = await import('/src/skins/catalog.ts')
@@ -64,7 +64,10 @@ async function editMap(ini) {
     getDataDirectory: async () => '{}', getSettings: async () => '',
   }
   hostBridge.ready = true
-  await catalog.scan()
+  const { parseSkinFolders } = await import('/src/skins/external.ts')
+  const { definitions } = parseSkinFolders({ folders: [folder], warnings: [] })
+  definitions[0].assets['art-1'] = png
+  await catalog.refresh(async () => definitions)
   settings.selectSkin('external:dual-arc')
   settings.open = true
   const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -78,6 +81,39 @@ async function editMap(ini) {
   for (const add of [true, false]) {
     await click('.edit-layout')
     await click('[data-layer="progress"]')
+    const field = key => document.querySelector('.layout-editor input[name="' + key + '"]')
+    const set = async (key, value) => {
+      field(key).value = value
+      field(key).dispatchEvent(new Event('change', { bubbles: true }))
+      await tick()
+    }
+    const color = (root, selector) => getComputedStyle(document.querySelector(root + ' ' + selector)).backgroundColor
+    const fill = '.mp-progress-fill'
+    if (add) {
+      if (field('color') || field('FillColor').value !== '#56e5cf') throw Error('没有显示继承的强调色')
+      await set('FillColor', '#123456')
+      await set('TrackColor', '#304050')
+      if (color('.design', fill) !== 'rgb(18, 52, 86)' ||
+          color('.design', '.mp-progress-track') !== 'rgb(48, 64, 80)' ||
+          color('.queue-dock', fill) === 'rgb(18, 52, 86)') throw Error('直线配色或预览隔离失败')
+      await click('.layout-editor .undo')
+      if (field('TrackColor').value === '#304050') throw Error('轨道色撤销失败')
+      await click('.layout-editor .redo')
+      await click('[data-layer="volume"]')
+      if (field('FillColor').value !== '#56e5cf') throw Error('进度颜色影响了音量')
+      const map = document.querySelector('.design [data-part="volume"] canvas.mapped')
+      if (!map || !document.querySelector('.picture select').selectedOptions[0].textContent.includes('灰度位置图'))
+        throw Error('未展示音量的灰度位置图')
+      await set('FillColor', '#cc33aa')
+      if (map.getContext('2d').getImageData(20, 128, 1, 1).data[0] !== 204) throw Error('静止时位置图未重新着色')
+      await click('[aria-label="恢复继承填充颜色"]')
+      await click('[data-layer="progress"]')
+    } else {
+      if (field('FillColor').value !== '#123456' || field('TrackColor').value !== '#304050') throw Error('独立配色丢失')
+      await click('[aria-label="恢复继承填充颜色"]')
+      await click('[aria-label="恢复继承轨道颜色"]')
+      if (field('FillColor').value !== '#56e5cf') throw Error('未恢复主题')
+    }
     const picker = document.querySelector('.picture select')
     picker.selectedIndex = [...picker.options].findIndex(o => o.textContent.includes('灰度位置图'))
     picker.dispatchEvent(new Event('change', { bubbles: true }))
@@ -89,6 +125,7 @@ async function editMap(ini) {
     await click('.save-layout')
     const item = kind => settings.activeSkin.layout.items.find(p => p.kind === kind)
     if (document.querySelector('.layout-editor') || item('progress').positionMap !== (add ? 'art-1' : undefined) ||
+        item('progress').colors?.FillColor !== (add ? '#123456' : undefined) ||
         item('volume').positionMap !== 'art-1' || catalog.messages.length) return false
   }
   return true

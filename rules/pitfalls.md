@@ -668,6 +668,18 @@
 
 ---
 
+### 13.12 滑杆颜色面板与实际填充不一致
+
+**现象** 「轻触」进度显示青绿，属性却显示黑色，改动颜色后进度条不变。「双弧」默认显示直线轨道素材入口。
+
+**根因** 通用面板展示图层 Color 或黑色占位，实际滑杆取主题变量，素材选择器总选第一项。灰度画布原先只监听进度档位。
+
+**解法** [layout.ts](../renderer/src/skins/layout.ts) 登记滑杆配色，布局编辑器和 [LayoutPlayer.vue](../renderer/src/skins/LayoutPlayer.vue) 共用颜色定义。[PositionMap.vue](../renderer/src/skins/PositionMap.vue) 监听独立填充色，[SkinImagePicker.vue](../renderer/src/components/SkinImagePicker.vue) 优先展示绑定的位置图。
+
+**教训** 检查属性时对照实际绘制层、继承来源和素材优先级，在播放暂停时也要验证改色和恢复。
+
+---
+
 ## 速查索引
 
 | 编号 | 一句话 |
@@ -726,3 +738,4 @@
 | 13.9 | 回拉抽屉时固定控件悬空 |
 | 13.10 | 操作另一个抽屉打断当前等待和拖动 |
 | 13.11 | 分组开关图片未跟随按钮缩放 |
+| 13.12 | 滑杆颜色面板与实际填充不一致 |

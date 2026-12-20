@@ -6,7 +6,7 @@ import VolumeControl from '@/features/VolumeControl.vue'
 import { formatTimecode } from '@/lib/format'
 import { useArtwork } from './artwork'
 import { host } from '@/bridge/host'
-import { DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
 import { useSkinMotion } from './useSkinMotion'
 import { useDrawerDrag } from './useDrawerDrag'
 import { ancestors, groupLayers } from './layoutGeometry'
@@ -163,7 +163,12 @@ const canvasStyle = computed(() => ({
 }))
 function placement(item: SkinPart): CSSProperties {
   const motion = item.motion
+  const palette: CSSProperties = {}
+  for (const { key, variable } of PART_DEFINITIONS[item.kind].colors ?? []) {
+    if (item.colors?.[key]) palette[variable] = item.colors[key]
+  }
   return {
+    ...palette,
     left: units(item.x), top: units(item.y), width: units(item.width), height: units(item.height),
     borderRadius: item.radius === undefined ? undefined : units(item.radius),
     '--mp-piece-bg': (item.kind === 'play' ? undefined : item.background) ?? 'transparent', color: item.color,
@@ -312,7 +317,7 @@ function caption(item: SkinPart) {
         <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
         <span v-else-if="text" class="caption" :title="text"
           :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
-        <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]"
+        <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]" :fill="item.colors?.FillColor"
           :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
           :disabled="item.kind === 'progress' && !player.hasDuration"
           @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />

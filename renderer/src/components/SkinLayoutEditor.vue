@@ -5,7 +5,7 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId } from '@/skins/external'
-import { PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
 import { type Slot, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey, parentName } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
@@ -65,6 +65,21 @@ function patchInteraction(changes: Record<string, string>) {
 const groups = computed(() => groupsFor(items.value))
 const images = computed(() => DECORATIONS.filter(key => assets.value[key]))
 const sizes = shallowRef<ArtworkSizes>({})
+const definition = computed(() => item.value && PART_DEFINITIONS[item.value.kind])
+const inheritedStyle = () => getComputedStyle(frame.value?.querySelector('.layout-player') ?? document.documentElement)
+const iconColor = computed(() => base.colors?.Icon ?? inheritedStyle().getPropertyValue('--mp-text').trim())
+const colorFields = computed(() => {
+  const part = item.value
+  if (!part || part.hotspot || !definition.value?.colors) return []
+  const theme = inheritedStyle()
+  return definition.value.colors.map(field => {
+    const custom = part.colors?.[field.key]
+    const value = custom ?? theme.getPropertyValue(field.variable).trim()
+    const source = custom ? '独立设置' : field.key === 'FillColor' && base.colors?.Accent ? '继承皮肤强调色' : '继承应用主题'
+    return { ...field, value, source, custom }
+  })
+})
+const sliderImages = computed(() => definition.value?.slider?.filter(([key]) => sizes.value[key]).map(([, label]) => label))
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
   (!PART_DEFINITIONS[kind].requiresImage || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
 const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, section]) => {
@@ -169,8 +184,8 @@ function add(key: string) {
   const parent = container ?? canvas.items.find(p => p.kind === 'surface' && p.key === selected.value)
     ?? canvas.items.find(p => p.kind === 'surface')
   const area = parent ?? canvas
-  const definition = PART_DEFINITIONS[kind]
-  const [w, h] = definition.size ?? (definition.text ? [144, 28] : [40, 40])
+  const initial = PART_DEFINITIONS[kind]
+  const [w, h] = initial.size ?? (initial.text ? [144, 28] : [40, 40])
   const width = Math.min(area.width, w)
   const height = Math.min(area.height, h)
   const fields: Record<string, number | string> = {
@@ -181,7 +196,7 @@ function add(key: string) {
   if (kind === 'surface' && !parent) Object.assign(fields, { X: 0, Y: 0, Width: canvas.width, Height: canvas.height })
   if (kind === 'label') fields.Text = '新文本'
   if (kind === 'shape') fields.Background = '#9183ed'
-  if (definition.requiresImage) fields.Source = images.value[0]
+  if (initial.requiresImage) fields.Source = images.value[0]
   change(editSection(current, name, fields), name)
 }
 function hide() {
@@ -412,6 +427,18 @@ defineExpose({ requestClose })
             @change="change(editSection(doc, selected, { Hotspot: item.hotspot ? 0 : 1 }))" />透明热区
         </label>
         <p v-if="item?.hotspot">虚线仅供编辑，实际播放时保留操作和键盘焦点。{{ item.kind === 'volume' ? '横向拖动调节音量，静音需另画热区。' : '' }}</p>
+        <section v-if="item && colorFields.length" class="part-colors">
+          <div v-for="field in colorFields" :key="field.key">
+            <label>
+              <input type="color" :name="field.key" :value="field.value" @change="update(field.key, $event)" />
+              <span>{{ field.label }}<small>{{ field.value }} · {{ field.source }}</small></span>
+            </label>
+            <button v-if="field.custom" type="button" :aria-label="'恢复继承' + field.label"
+              @click="change(editSection(doc, selected, { [field.key]: '' }))">恢复继承</button>
+          </div>
+          <p v-if="item.positionMap">灰度位置图 {{ item.positionMap }}.png 沿用填充色，未点亮处降低透明度。轨道颜色仅用于直线滑杆。</p>
+          <p v-if="sliderImages?.length">直线滑杆的{{ sliderImages.join('、') }}使用图片，优先显示原图。</p>
+        </section>
         <SkinImagePicker :key="selected" :item="item" :assets="assets" :edits="edits" :layout="layout"
           @choose="chooseImage"
           @error="message = $event" @reading="reading = $event" />
@@ -452,7 +479,7 @@ defineExpose({ requestClose })
             </template>
           </template>
           <label>圆角<input type="number" name="radius" :value="(item ?? layout).radius" placeholder="默认" @change="update('radius', $event)" /></label>
-          <label>背景<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
+          <label>{{ definition?.slider ? '图层底色' : '背景' }}<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
           <template v-if="item">
             <label v-if="item.kind === 'queue'">显示<select :value="Number(item.inline)" @change="update('inline', $event)">
               <option value="0">按钮</option><option value="1">内嵌队列</option>
@@ -487,7 +514,8 @@ defineExpose({ requestClose })
             <label v-if="item.kind !== 'surface' && item.kind !== 'container'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
             <label v-if="canAnimate(item.kind)">转速 RPM<input type="number" name="spinrpm" :value="item.spinRPM" @change="update('spinRPM', $event)" /></label>
             <label v-if="textPart(item.kind)">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
-            <label>颜色<input type="color" name="color" :value="item.color ?? '#222222'" @change="update('color', $event)" /></label>
+            <label v-if="!definition?.requiresImage && (!definition?.slider || (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))">
+              {{ definition?.slider ? '喇叭颜色' : '颜色' }}<input type="color" name="color" :value="item.color ?? (definition?.slider ? iconColor : '#222222')" @change="update('color', $event)" /></label>
             <label v-if="item.kind === 'label' || item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
           </template>
         </div>
@@ -567,6 +595,12 @@ i[data-handle*=w] { left: 0; }
 .inspect { border-left: 1px solid var(--mp-border); }
 .hide { height: 26px; padding: 1px 8px; }
 code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
+.part-colors { display: grid; gap: 10px; margin: 12px 0; }
+.part-colors div, .part-colors label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.part-colors label { flex: 1; cursor: pointer; }
+.part-colors input { width: 32px; height: 32px; padding: 2px; }
+.part-colors small { display: block; color: var(--mp-dim); font-size: 11px; }
+.part-colors button { font-size: 12px; padding: 2px 6px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
 .fields label { display: grid; gap: 4px; font-size: 12px; }
 .fields input, .fields select { width: 100%; }

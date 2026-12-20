@@ -3,7 +3,7 @@ import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
 import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
-  DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
+  DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
 } from './layout'
 import {
   CSS_FILTERS, CSS_FUNCTIONS, CSS_PROPERTIES, CSS_PSEUDO_CLASSES, CSS_PSEUDO_ELEMENTS, PLAYBACK_VARIABLES,
@@ -94,6 +94,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Background=#203040\nRadius=16\nOpacity=0.9\nZIndex=2', '背景、圆角、不透明度与层级'),
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
         entry('Source=art-1.png', '图片图层 · 需提供同名文件'),
+        ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
         entry('Inline=1', '队列 · 在画布内显示列表'),

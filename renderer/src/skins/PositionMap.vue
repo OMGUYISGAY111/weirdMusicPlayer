@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { decodeArtwork } from './artwork'
 
-const props = defineProps<{ url: string; ratio: number; disabled: boolean }>()
+const props = defineProps<{ url: string; fill?: string; ratio: number; disabled: boolean }>()
 const emit = defineEmits<{ change: [ratio: number] }>()
 const canvas = ref<HTMLCanvasElement>()
 const ready = ref(false)
@@ -45,7 +45,7 @@ onMounted(async () => {
       ctx.fillStyle = getComputedStyle(el).color
       ctx.fillRect(0, 0, frame.width, frame.height)
     }
-    stop = watch(level, paint, { immediate: true })
+    stop = watch([level, () => props.fill], ([value]) => paint(value), { immediate: true, flush: 'post' })
     ready.value = true
   } catch { /* 图片损坏或无法回读时沿用原生滑杆。 */ }
 })

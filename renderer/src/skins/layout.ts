@@ -12,7 +12,14 @@ export const DRAWER_PROGRESS = '--mp-drawer'
 
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
 
+export const SLIDER_COLORS = [
+  { key: 'FillColor', label: '填充颜色', variable: '--mp-accent' },
+  { key: 'TrackColor', label: '轨道颜色', variable: '--mp-track' },
+] as const
+type PartColors = Partial<Record<typeof SLIDER_COLORS[number]['key'], string>>
+
 interface PartDefinition {
+  colors?: readonly (typeof SLIDER_COLORS)[number][]
   name: string
   repeatable?: boolean
   text?: boolean
@@ -26,7 +33,10 @@ interface PartDefinition {
 
 // 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
 const features = {
-  volume: { name: '音量', size: [144, 40], slider: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块']] },
+  volume: {
+    name: '音量', size: [144, 40], colors: SLIDER_COLORS,
+    slider: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块']],
+  },
   mode: { name: '播放模式' },
   search: { name: '搜索' },
   queue: { name: '队列' },
@@ -45,7 +55,10 @@ const parts = {
   currenttime: { name: '当前时间', text: true },
   duration: { name: '总时长', text: true },
   time: { name: '时间', text: true },
-  progress: { name: '进度', hotspot: true, size: [144, 8], slider: [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']] },
+  progress: {
+    name: '进度', hotspot: true, size: [144, 8], colors: SLIDER_COLORS,
+    slider: [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']],
+  },
   mute: { name: '静音' },
   loading: { name: '加载提示', text: true },
   error: { name: '错误提示', text: true },
@@ -123,6 +136,7 @@ export interface SkinPart extends Box {
   align: 'left' | 'center' | 'right'
   text?: string
   positionMap?: Decoration
+  colors?: PartColors
   source?: Decoration
 }
 export interface SkinLayout extends Box {
@@ -267,6 +281,11 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       f.invalid('y', '与高度超出' + boundary + '，下边界 ' + (y + box.height) + '，' + boundary + '高 ' + area.height)
     const align = f.values.get('align')?.toLowerCase() ?? 'left'
     if (align !== 'left' && align !== 'right' && align !== 'center') return f.invalid('align')
+    const colors: PartColors = {}
+    for (const { key } of PART_DEFINITIONS[kind].colors ?? []) {
+      const field = key.toLowerCase()
+      if (f.values.get(field)) colors[key] = f.color(field)
+    }
     const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
     const positionMap = PART_DEFINITIONS[kind].slider ? DECORATIONS.find(key => key === map) : undefined
     if (map && !positionMap) {
@@ -310,7 +329,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       parent, clip,
       inline: kind === 'queue' && f.flag('inline', false),
       group, target, closed, closedSource, effect,
-      positionMap,
+      positionMap, colors: Object.keys(colors).length ? colors : undefined,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
       text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),

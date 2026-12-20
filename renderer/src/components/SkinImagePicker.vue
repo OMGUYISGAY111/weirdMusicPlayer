@@ -17,9 +17,10 @@ const emit = defineEmits<{
   reading: [value: boolean]
 }>()
 const file = ref<HTMLInputElement>()
-const index = ref(0)
 const gallery = ref(false)
 const slots = computed(() => imageSlots(props.layout, props.item))
+// 切换图层时由父级 key 重建，优先展示已绑定的位置图。
+const index = ref(props.item?.positionMap ? slots.value.findIndex(([name]) => name === 'positionMap') : 0)
 const slot = computed(() => slots.value[index.value]?.[0] ?? slots.value[0]?.[0])
 const key = computed(() => slot.value === 'source' || slot.value === 'positionMap' ? props.item?.[slot.value] : slot.value)
 const image = computed(() => key.value && props.assets[key.value])

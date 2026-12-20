@@ -26,6 +26,22 @@ const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 
 const { runActions, activeBindings, matchesCondition } = await vite.ssrLoadModule('/src/skins/interactions.ts')
 const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
+test('滑杆配色可独立覆盖和清空，不改变旧 Color 或其他图层', () => {
+  const original = '[Window]\nWidth=400\nHeight=120\n[Play]\n[Progress]\nColor=#aaaaaa\n[Volume]'
+  const doc = layoutDocument(original)
+  assert.equal(doc.layout.items[1].colors, undefined)
+  const next = layoutDocument(editSection(doc, 'progress', { FillColor: '#abcdef', TrackColor: '#123456' }))
+  assert.deepEqual(next.layout.items[1].colors, { FillColor: '#abcdef', TrackColor: '#123456' })
+  assert.equal(next.layout.items[1].color, '#aaaaaa')
+  assert.equal(next.layout.items[2].colors, undefined)
+  const reset = layoutDocument(editSection(next, 'progress', { FillColor: '' }))
+  assert.deepEqual(reset.layout.items[1].colors, { TrackColor: '#123456' })
+  const invalid = original + '\nFillColor=red'
+  assert.throws(() => layoutDocument(invalid), /fillcolor/)
+  const { issues } = parseSkinFolders({ folders: [{ name: 'invalid', ini: invalid, assets: {} }], warnings: [] })
+  assert.match(issues.join(), /Volume.*fillcolor/i)
+})
+
 test('布局定义驱动滑杆素材、功能占位和图片能力', async () => {
   const { PART_DEFINITIONS, canAnimate, repeatablePart, isLayoutFeature } = await vite.ssrLoadModule('/src/skins/layout.ts')
   const { layout } = layoutDocument('[Window]\nWidth=480\nHeight=160\n[Play]\n[Progress]\n[Volume]\n[Mute]\n[Image.a]\nSource=art-1')
