@@ -5,9 +5,30 @@ export async function checkSkinMotion(page, check) {
   })
   await preference('no-preference')
   for (const [name, passed] of await page.evaluate('(' + exercise.toString() + ')()')) check(name, passed)
+  const handle = '.queue-dock [data-part="toggle.b"]'
+  const { cx, cy } = await page.box(handle + ' button')
+  const mouse = (type, dx) => page.send('Input.dispatchMouseEvent', {
+    type, x: cx + dx, y: cy, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+  })
+  await mouse('mousePressed', 0)
+  await mouse('mouseMoved', 25)
+  const held = await page.evaluate(`document.querySelector('${handle}').hasAttribute('data-pulling')`)
+  await page.evaluate(`document.querySelector('.queue-dock [data-part="label.a"]').click()`)
+  await mouse('mouseMoved', 100)
+  await mouse('mouseReleased', 100)
+  const independent = await page.evaluate(`(async () => {
+    const open = group => document.querySelector('.queue-dock [data-part="toggle.' + group + '"] button').ariaExpanded === 'true'
+    for (let i = 0; i < 40 && !open('donea'); i++) await new Promise(requestAnimationFrame)
+    return open('b') && open('donea')
+  })()`)
+  check('拖动 B 期间启动 A，B 能松手展开且 A 继续串联', held && independent)
   await preference('reduce')
   check('减少动态效果时没有过渡也会继续串联', await page.evaluate(`(async () => {
     const dock = document.querySelector('.queue-dock')
+    const done = dock.querySelector('[data-part="toggle.donea"] button')
+    if (done.ariaExpanded === 'true') done.click()
+    dock.querySelector('[data-part="toggle.a"] button').click()
+    await new Promise(requestAnimationFrame)
     dock.querySelector('[data-part="label.a"]').click()
     for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame)
     return dock.querySelector('[data-part="toggle.donea"] button').ariaExpanded === 'true'
@@ -95,6 +116,33 @@ ${item('b', 60)}`
   await frames()
   results.push(['过渡中反向开合取消旧动作', !expanded('a') && !expanded('donea')])
 
+  for (const reverse of [false, true]) {
+    await reset()
+    start('a')
+    const finishA = await hold('a')
+    start('b')
+    const finishB = await hold('b')
+    if (reverse) part('toggle.b').querySelector('button').click()
+    else finishB()
+    await frames()
+    const first = !expanded('donea') && expanded('doneb') === !reverse
+    finishA()
+    await frames()
+    results.push([reverse ? '反向 B 只取消 B 的后续动作' : '并行展开 B 先完成，A 仍独立等待',
+      first && expanded('donea') && expanded('doneb') === !reverse])
+  }
+
+  await reset()
+  start('a')
+  const complete = await hold('a')
+  start('a')
+  await frames()
+  const stillWaiting = !expanded('donea')
+  complete()
+  await frames()
+  results.push(['同组重复请求仅执行最后一次后续动作', stillWaiting && expanded('donea')])
+
+  await reset()
   const muted = () => dock.querySelector('.layout-player').dataset.muted
   for (const name of ['motion', 'replacement']) {
     const before = muted()

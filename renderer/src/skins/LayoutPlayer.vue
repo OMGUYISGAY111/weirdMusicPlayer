@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
+import { computed, ref, watch, type CSSProperties } from 'vue'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
@@ -7,6 +7,7 @@ import { formatTimecode } from '@/lib/format'
 import { useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { useSkinMotion } from './useSkinMotion'
 import { useDrawerDrag } from './useDrawerDrag'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
@@ -33,34 +34,29 @@ function stop() {
 const expanded = ref(new Set<string>())
 const drawer = useDrawerDrag(toggle)
 const { dragging } = drawer
-let drawerRevision = 0
+const canvas = ref<HTMLElement>()
+const motion = useSkinMotion(canvas)
+
 function toggle(key: string, open?: boolean) {
-  drawer.cancel()
-  drawerRevision++
+  drawer.cancelGroup(key)
+  motion.cancel(key)
   const groups = expanded.value
   if (open ?? !groups.has(key)) groups.add(key)
   else groups.delete(key)
 }
-watch(() => layout, () => { drawer.cancel(); drawerRevision++; expanded.value.clear(); selectedEffect.value = undefined })
-watch(dragging, (drag, before) => { if (drag && !before) drawerRevision++ }, { flush: 'sync' })
-onBeforeUnmount(() => { drawerRevision++ })
+watch(() => layout, () => {
+  drawer.cancel()
+  motion.cancelAll()
+  expanded.value.clear()
+  selectedEffect.value = undefined
+})
+watch(dragging, (drag, before) => {
+  if (drag && !before) motion.cancel(drag.group)
+}, { flush: 'sync' })
 
-async function waitDrawer(group: string) {
-  const revision = drawerRevision
-  await nextTick()
-  // TransitionGroup 在第二帧切换 enter/leave 类，滑动抽屉则直接过渡 translate。
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  if (revision !== drawerRevision || !canvas.value) return false
-  const transitions = [canvas.value, ...canvas.value.querySelectorAll<HTMLElement>('.piece[data-group]')]
-    .filter(el => el.dataset.group === group)
-    .flatMap(el => el.getAnimations())
-    .filter(a => a instanceof CSSTransition && ['filter', 'translate', DRAWER_PROGRESS, 'width', 'height'].includes(a.transitionProperty))
-  const results = await Promise.allSettled(transitions.map(a => a.finished))
-  return revision === drawerRevision && results.every(result => result.status === 'fulfilled')
-}
 const features = useFeatures()
 const vGestures = gestureDirective(action => runActions(action, {
-  player, stop, toggle, waitDrawer, nextEffect: () => cycle(1),
+  player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
   nextMode() {
     const mode = features.entries().mode
     if (mode && 'run' in mode && !mode.disabled) void mode.run(player)
@@ -70,7 +66,6 @@ const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
 const splitVolume = computed(() => hasSeparateMute(layout))
 const progress = computed(() => `${ratio.value * 100}%`)
-const canvas = ref<HTMLElement>()
 const BUTTON_TARGET = 36
 
 function groupProgress(group: string) {

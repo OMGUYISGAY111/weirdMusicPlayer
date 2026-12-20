@@ -31,6 +31,9 @@ export function useDrawerDrag(commit: (group: string, open?: boolean) => void) {
     document.removeEventListener('lostpointercapture', finish)
     if (button.hasPointerCapture(id)) button.releasePointerCapture(id)
   }
+  function cancelGroup(group: string) {
+    if (grip?.group === group) cancel()
+  }
   function finish(e: PointerEvent) {
     if (grip?.id !== e.pointerId) return
     if (e.type === 'pointerup') move(e)
@@ -40,5 +43,5 @@ export function useDrawerDrag(commit: (group: string, open?: boolean) => void) {
     if (e.type === 'pointerup') commit(group, result ? result.progress >= .5 : undefined)
   }
   onScopeDispose(cancel)
-  return { dragging, begin, cancel, events: { pointermove: move, pointerup: finish, pointercancel: finish } }
+  return { dragging, begin, cancel, cancelGroup, events: { pointermove: move, pointerup: finish, pointercancel: finish } }
 }

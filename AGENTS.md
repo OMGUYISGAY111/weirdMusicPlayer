@@ -101,7 +101,7 @@
 | 56 | WMP 皮肤导入 | `tools/import-wmp.py` 的 `convert` 只读取 BMP，生成常规布局和图片。内嵌队列复用 `QueuePanel.vue` 的选曲逻辑 | 1 处实现 | ✅ 已收编 |
 | 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions` 和 `actionOptions` 定义允许的绑定，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
-| 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`LayoutPlayer.vue` 的 `waitDrawer` 跟踪实例过渡 | 1 处执行 | ✅ 已收编 |
+| 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`skins/useSkinMotion.ts` 的 `useSkinMotion` 按实例和分组管理过渡等待与取消 | 1 处执行 | ✅ 已收编 |
 | 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 同时提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
 | 61 | 设置页皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`SkinThumbnail.vue` 复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
 | 62 | IRIS 实验与试听音频 | `experiments/Iris.vue` 的 `irisForm` 从播放与展开状态派生，`playback/demoTone.ts` 的 `createDemoTone` 生成试听文件 | 复用 `usePlayer` 与 `useProgress`，测试页共用琶音 | ✅ 已收编 |
@@ -213,7 +213,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 58 皮肤内置条件
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const CONDITIONS =','function matchesCondition\(','function activeBindings\(','function canOpenWhen\('
 # 59 分组动作与动画串联
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const groupActions =','function runActions\(','const WAIT_DRAWER =','function waitDrawer\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const groupActions =','function runActions\(','const WAIT_DRAWER =','function useSkinMotion\(','function waitDrawer\(','drawerRevision'
 # 60 皮肤速查表与播放变量
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function referenceSections\(','const PLAYBACK_VARIABLES =','const PART_NAMES =','function skinParts\(','const CSS_STATES =','const CSS_PROPERTIES:','const CSS_FUNCTIONS:','const COLOR_VARIABLES ='
 # 61 设置页皮肤卡片

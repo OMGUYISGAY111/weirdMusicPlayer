@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { createPinia } from 'pinia'
 import { createServer } from 'vite'
-import { h, isProxy, reactive } from 'vue'
+import { effectScope, h, isProxy, reactive } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 // 让 Vite 加载实际注册表及 Vue 组件，测试与客户端共用同一组内置皮肤。
@@ -77,6 +77,38 @@ test('串联等待前一组完成，取消后不执行剩余动作，拒绝孤�
   }
   for (const value of ['WaitDrawer,OpenGroup:info', 'OpenGroup:info,WaitDrawer', 'Next,WaitDrawer,OpenGroup:info'])
     assert.throws(() => layoutDocument(combo + value), /OnClick/)
+})
+
+test('同名组按实例隔离，撤销和卸载时不必等待下一帧', async () => {
+  const { useSkinMotion } = await vite.ssrLoadModule('/src/skins/useSkinMotion.ts')
+  const frames = new Set()
+  globalThis.requestAnimationFrame = callback => { frames.add(callback); return callback }
+  globalThis.cancelAnimationFrame = callback => frames.delete(callback)
+  const player = effectScope(), preview = effectScope()
+  try {
+    const first = player.run(() => useSkinMotion({ value: undefined }))
+    const second = preview.run(() => useSkinMotion({ value: undefined }))
+    const original = first.waitDrawer('info')
+    const replacement = first.waitDrawer('info')
+    const queue = first.waitDrawer('queue')
+    const separate = second.waitDrawer('info')
+    assert.equal(await original, false)
+    assert.equal(frames.size, 3)
+    first.cancel('info')
+    assert.equal(await replacement, false)
+    assert.equal(frames.size, 2)
+    player.stop()
+    assert.equal(await queue, false)
+    assert.equal(frames.size, 1)
+    preview.stop()
+    assert.equal(await separate, false)
+    assert.equal(frames.size, 0)
+  } finally {
+    player.stop()
+    preview.stop()
+    delete globalThis.requestAnimationFrame
+    delete globalThis.cancelAnimationFrame
+  }
 })
 
 test('条件按播放快照筛选手势，保留原绑定，播放键始终可见', () => {
