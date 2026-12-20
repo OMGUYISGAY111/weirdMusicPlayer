@@ -62,6 +62,12 @@ app端/
 └─ pnpm-workspace.yaml
 ```
 
+## 皮肤布局编辑器
+
+每次打开 `SkinLayoutEditor.vue` 都创建一份独立的 [useLayoutDocument](../renderer/src/skins/editor/useLayoutDocument.ts) 草稿。INI 原文和图片差异共同参与撤销，最多保留 80 步。选中项、缩放和模拟播放状态由界面管理。
+
+属性修改通过 `apply` 校验后生效。拖动从按下时的文档计算每一帧，越界保留最近的有效预览，松手只记一步，取消或回到起点不清空重做记录。保存沿用皮肤目录的 `saveDraft`，继续检查外部修改。
+
 ## 页面是怎么被加载的
 
 宿主有两种加载方式，由 `host/WebTarget.cs` 决定：

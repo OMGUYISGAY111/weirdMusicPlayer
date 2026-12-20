@@ -18,6 +18,7 @@ afterEach(() => { delete globalThis.window })
 const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalog.ts')
 const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
 const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+const { useLayoutDocument } = await vite.ssrLoadModule('/src/skins/editor/useLayoutDocument.ts')
 const { canvasBox } = await vite.ssrLoadModule('/src/skins/layoutGeometry.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
@@ -126,6 +127,53 @@ test('条件按播放快照筛选手势，保留原绑定，播放键始终可�
 const key = 'music-player.skin.v1'
 const vinyl = { id: 'external:vinyl', label: '黑胶', desktopWidth: 560, base: 'aqua' }
 const url = 'skin://images/' + 'a'.repeat(64)
+
+test('布局草稿把原文与图片一起撤销，非法修改不会清空重做或写入图片', () => {
+  const ini = '[Window]\nWidth=200\nHeight=90\n[Play]\nX=2'
+  const draft = useLayoutDocument(ini, { play: url })
+  const changed = editSection(draft.doc.value, 'play', { X: 20 })
+  assert.equal(draft.apply(changed, { play: 'new' }), true)
+  assert.equal(draft.assets.value.play, 'new')
+  draft.history()
+  assert.equal(draft.doc.value.text, ini)
+  assert.equal(draft.assets.value.play, url)
+  assert.equal(draft.dirty.value, false)
+  assert.equal(draft.apply(ini + '\nVisible=0', { play: 'wrong' }), false)
+  assert.equal(draft.imageCount.value, 0)
+  draft.history(true)
+  assert.equal(draft.doc.value.text, changed)
+  assert.equal(draft.assets.value.play, 'new')
+  draft.apply(changed, {})
+  assert.equal(draft.assets.value.play, url)
+  draft.history()
+  assert.equal(draft.assets.value.play, 'new')
+})
+
+test('连续编辑以按下时的文档为准，越界保留有效帧，取消和回到原位均保留重做', () => {
+  const draft = useLayoutDocument('')
+  assert.equal(draft.isStarter, true)
+  assert.equal(draft.hasChanges.value, true)
+  assert.equal(draft.dirty.value, false)
+  const original = draft.doc.value
+  const move = (doc, dx) => editSection(doc, 'play', { X: doc.layout.items.find(p => p.key === 'play').x + dx })
+  draft.apply(move(original, 2))
+  draft.history()
+  for (const cancel of [true, false]) {
+    draft.beginEdit()
+    draft.previewEdit(doc => move(doc, 5))
+    draft.previewEdit(doc => move(doc, 9))
+    draft.previewEdit(doc => move(doc, 9999))
+    draft.history(true)
+    assert.equal(draft.doc.value.text, move(original, 9))
+    assert.equal(draft.canUndo.value, false)
+    if (!cancel) draft.previewEdit(doc => doc.text)
+    draft.finishEdit(cancel)
+    assert.equal(draft.dirty.value, false)
+    assert.equal(draft.canRedo.value, true)
+  }
+  draft.history(true)
+  assert.equal(draft.doc.value.text, move(original, 2))
+})
 
 test('布局编辑沿用 INI 生效行，保留重复段、注释、BOM、动画与混合换行', () => {
   const ini = '\uFEFF[Skin]\r\nId=original\r\n; 保留\r\n[Window]\nWidth=250\nHeight=110\n[Play]\nX=4\n[PLAY]\r\n x = 12  \r\n[Shape.star]\nSpinRPM=16'

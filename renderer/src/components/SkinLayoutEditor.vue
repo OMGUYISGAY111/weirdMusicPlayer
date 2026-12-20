@@ -4,15 +4,16 @@ import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
-import { externalSkinId, type SkinAssets } from '@/skins/external'
+import { externalSkinId } from '@/skins/external'
 import { PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
-import { type Slot, checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, reparent, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
+import { type Slot, checkArtwork, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, groupLayers, parentKey, parentName } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
 import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
+import { useLayoutDocument } from '@/skins/editor/useLayoutDocument'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import {
   CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, canOpenWhen, fixedClick,
@@ -28,14 +29,15 @@ const { player, state } = useSkinPreview()
 state.playing = false
 const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const external = skin.kind === 'external' ? skin : undefined
-const original = external?.source?.ini ?? ''
 const folder = ref(external?.source?.folder ?? skin.label + ' · 自由布局')
 const base: ExternalSkin = skin.kind === 'external' ? skin : {
   kind: 'external', label: skin.label, base: skin, id: externalSkinId(folder.value), desktopWidth: skin.desktopWidth,
 }
-const doc = shallowRef<LayoutDocument>()
+const {
+  doc, layout, edits, assets, imageCount, dirty, hasChanges, message, isStarter, canUndo, canRedo,
+  apply, beginEdit, previewEdit, finishEdit, history: restoreHistory,
+} = useLayoutDocument(external?.source?.ini ?? '', base.assets)
 const selected = ref('play')
-const message = ref('')
 const rejected = ref(false)
 const discard = ref(false)
 const saving = ref(false)
@@ -47,18 +49,6 @@ const board = ref<HTMLElement>()
 const frame = ref<HTMLElement>()
 const dialog = ref<HTMLElement>()
 const reading = ref(false)
-const edits = shallowRef<SkinAssets>({})
-type Snapshot = { text: string; images: SkinAssets }
-const past = ref<Snapshot[]>([])
-const future = ref<Snapshot[]>([])
-const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
-let initial = original
-try {
-  initial = startLayout(original)
-  doc.value = layoutDocument(initial)
-} catch (error) { message.value = errorText(error) }
-const layout = computed(() => doc.value?.layout)
-const assets = computed(() => ({ ...base.assets, ...edits.value }))
 const preview = computed<ExternalSkin>(() => ({ ...base, assets: assets.value, layout: layout.value }))
 const items = computed(() => [...(layout.value?.items ?? [])].reverse().sort((a, b) => b.zIndex - a.zIndex))
 const item = computed(() => layout.value?.items.find(p => p.key === selected.value))
@@ -169,41 +159,18 @@ const selection = computed(() => {
   return { left: p.x / canvas.width * 100 + '%', top: p.y / canvas.height * 100 + '%',
     width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
 })
-const imageCount = computed(() => Object.keys(edits.value).length)
-const dirty = computed(() => doc.value && (doc.value.text !== initial || imageCount.value > 0))
-const canSave = computed(() => doc.value && !reading.value && (doc.value.text !== original || imageCount.value) && !!folder.value.trim() &&
+const canSave = computed(() => hasChanges.value && !reading.value && !!folder.value.trim() &&
   host.canSaveSkinLayout && !catalog.scanning && !saving.value && !drag.value && !drawing.value)
 onMounted(() => dialog.value?.focus())
-function remember(text: string) {
-  past.value.push({ text, images: edits.value })
-  if (past.value.length > 80) past.value.shift()
-  future.value = []
-}
 function change(text: string, key = selected.value, pictures = edits.value) {
-  rejected.value = false
-  if (saving.value || !doc.value || (text === doc.value.text && pictures === edits.value)) return
-  try {
-    const next = layoutDocument(text)
-    remember(doc.value.text)
-    edits.value = pictures
-    doc.value = next
-    selected.value = next.layout.items.some(p => p.key === key) ? key : 'window'
-    message.value = ''
-  } catch (error) {
-    rejected.value = true
-    message.value = errorText(error)
-  }
+  if (saving.value) return
+  rejected.value = !apply(text, pictures)
+  if (!rejected.value) selected.value = layout.value!.items.some(p => p.key === key) ? key : 'window'
 }
 function history(redo = false) {
-  if (drag.value || drawing.value || saving.value || !doc.value) return
-  const snapshot = (redo ? future : past).value.pop()
-  if (!snapshot) return
-  const destination = redo ? past : future
-  destination.value.push({ text: doc.value.text, images: edits.value })
-  edits.value = snapshot.images
-  doc.value = layoutDocument(snapshot.text)
+  if (drag.value || drawing.value || saving.value) return
+  restoreHistory(redo)
   if (!item.value) selected.value = 'window'
-  message.value = ''
 }
 function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source']) {
   const current = doc.value!
@@ -296,7 +263,7 @@ function hide() {
 }
 
 type Anchor = { x: number; y: number; clientX: number; clientY: number }
-const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; handle: Handle; start: LayoutDocument; anchor: Anchor }>()
+const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; handle: Handle; anchor: Anchor }>()
 // 拖画布时锁定开始时的比例，松手后再恢复适应窗口。
 const viewScale = computed(() => drag.value && !drag.value.part ? 1 / drag.value.factor : zoom.value)
 function keepAnchor(anchor: Anchor) {
@@ -351,8 +318,9 @@ function begin(event: PointerEvent) {
   const x = handle?.includes('w') ? 1 : 0
   const y = handle?.includes('n') ? 1 : 0
   frame.value.setPointerCapture(event.pointerId)
+  beginEdit()
   drag.value = { id: event.pointerId, x: event.clientX, y: event.clientY, handle: handle ?? 'move',
-    factor: doc.value.layout.width / rect.width, part: item.value, start: doc.value,
+    factor: doc.value.layout.width / rect.width, part: item.value,
     anchor: { x, y, clientX: rect.left + x * rect.width, clientY: rect.top + y * rect.height } }
   if (!item.value) keepAnchor(drag.value.anchor)
 }
@@ -367,13 +335,10 @@ function move(event: PointerEvent) {
   if (!d || d.id !== event.pointerId) return
   const dx = (event.clientX - d.x) * d.factor, dy = (event.clientY - d.y) * d.factor
   const step = snap.value && !event.altKey ? 8 : 1
-  try {
-    const text = d.part ? placePart(d.start, d.part, dragBox(d.start.layout, d.part, d.handle, dx, dy, step))
-      : dragCanvas(d.start, d.handle, dx, dy, step)
-    if (text !== doc.value?.text) doc.value = layoutDocument(text)
-    if (!d.part) keepAnchor(d.anchor)
-    message.value = ''
-  } catch (error) { message.value = errorText(error) }
+  previewEdit(start => d.part
+    ? placePart(start, d.part, dragBox(start.layout, d.part, d.handle, dx, dy, step))
+    : dragCanvas(start, d.handle, dx, dy, step))
+  if (!d.part) keepAnchor(d.anchor)
 }
 function finish(cancel = false, event?: PointerEvent) {
   if (event && event.pointerId !== (drawing.value ?? drag.value)?.id) return
@@ -400,8 +365,7 @@ function finish(cancel = false, event?: PointerEvent) {
   const d = drag.value
   if (!d) return
   drag.value = undefined
-  if (cancel) doc.value = d.start
-  else if (doc.value?.text !== d.start.text) remember(d.start.text)
+  finishEdit(cancel)
   if (!d.part && cancel) keepAnchor(d.anchor)
   if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
 }
@@ -461,8 +425,8 @@ defineExpose({ requestClose })
     <header>
       <div class="heading"><strong>布局编辑器</strong><span>{{ skin.label }}{{ dirty ? ' · 未保存' : '' }}</span></div>
       <SkinCheatSheet :preview="frame" :items="items" :assets="assets" :selected="item?.key ?? ''" />
-      <button class="undo" title="撤销 Ctrl+Z" :disabled="!past.length || saving" @click="history()">撤销</button>
-      <button class="redo" title="重做 Ctrl+Y" :disabled="!future.length || saving" @click="history(true)">重做</button>
+      <button class="undo" title="撤销 Ctrl+Z" :disabled="!canUndo || saving" @click="history()">撤销</button>
+      <button class="redo" title="重做 Ctrl+Y" :disabled="!canRedo || saving" @click="history(true)">重做</button>
       <button class="back" @click="requestClose">返回设置</button>
     </header>
     <div v-if="layout && doc" class="body" :inert="saving || discard || reading">
@@ -680,7 +644,7 @@ defineExpose({ requestClose })
         <label v-if="!external && host.canSaveSkinLayout">副本名称<input v-model="folder" maxlength="80" :disabled="saving" /></label>
         <span role="status" :class="{ notice: message }">{{ message || (!host.canSaveSkinLayout ? '可复制 INI，直接保存需要新版客户端。'
           : imageCount ? '将保存布局并写入 ' + imageCount + ' 张 PNG，同名图片会被替换。'
-          : initial !== original ? (external ? '应用后将此皮肤转为自由布局，保留素材与 CSS。' : '从起始布局创建独立皮肤。') : '只更新 skin.ini，保留素材与 CSS。') }}</span>
+          : isStarter ? (external ? '应用后将此皮肤转为自由布局，保留素材与 CSS。' : '从起始布局创建独立皮肤。') : '只更新 skin.ini，保留素材与 CSS。') }}</span>
         <button v-if="doc" @click="copyIni">复制 INI</button>
         <button v-if="doc" class="save-layout" :disabled="!canSave" @click="save">{{ external ? '保存并应用' : '另存并应用' }}</button>
       </template>
