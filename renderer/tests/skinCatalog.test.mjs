@@ -148,6 +148,20 @@ test('固定封面和装饰图复用素材键，交互按钮保留原控件', ()
   assert.deepEqual(layout.items.map(p => p.source), [undefined, 'art-2', 'art-2'])
 })
 
+test('灰度图滑杆校验用途和文件名，缺图保留布局，清空后恢复普通滑杆', () => {
+  const ini = '[Window]\nWidth=320\nHeight=100\n[Play]\n[Progress]\nPositionMap=ART-1.PNG'
+  const doc = layoutDocument(ini)
+  assert.equal(doc.layout.items[1].positionMap, 'art-1')
+  assert.equal(layoutDocument(editSection(doc, 'progress', { PositionMap: '' })).layout.items[1].positionMap, undefined)
+  assert.throws(() => layoutDocument(ini.replace('[Progress]', '[Title]')), /positionmap/)
+  const invalid = readLayout(ini.replace('ART-1.PNG', '../bg.png'))
+  assert.match(invalid.issues[0], /第 6 行.*PositionMap/)
+  assert.equal(invalid.definitions[0].layout.items[1].positionMap, undefined)
+  const missing = readLayout(ini.replace('ART-1.PNG', 'art-2.png'))
+  assert.match(missing.issues[0], /第 6 行.*art-2.png/)
+  assert.equal(missing.definitions[0].layout.items[1].kind, 'progress')
+})
+
 function readLayout(ini) {
   return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
 }

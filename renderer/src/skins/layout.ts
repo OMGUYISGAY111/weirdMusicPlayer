@@ -33,6 +33,7 @@ export function isLayoutFeature(kind: Part): kind is typeof features[number] {
   return features.some(name => name === kind)
 }
 export const DECORATIONS = ['art-1', 'art-2', 'art-3', 'art-4', 'art-5', 'art-6', 'art-7', 'art-8'] as const
+export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
 type Decoration = typeof DECORATIONS[number]
 
 export const EASINGS = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const
@@ -77,6 +78,7 @@ export interface SkinPart extends Box {
   bold: boolean
   align: 'left' | 'center' | 'right'
   text?: string
+  positionMap?: Decoration
   source?: Decoration
 }
 export interface SkinLayout extends Box {
@@ -205,6 +207,13 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       f.invalid('y', `与高度超出画布，下边界 ${y + box.height}，画布高 ${canvas.height}`)
     const align = f.values.get('align')?.toLowerCase() ?? 'left'
     if (align !== 'left' && align !== 'right' && align !== 'center') return f.invalid('align')
+    const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
+    const positionMap = kind === 'progress' || kind === 'volume' ? DECORATIONS.find(key => key === map) : undefined
+    if (map && !positionMap) {
+      const reason = '仅限进度和音量，请选择装饰图 PNG'
+      if (!warn) f.invalid('positionmap', reason)
+      else warn(`${f.values.at('positionmap')} PositionMap ${reason}`)
+    }
     const src = f.values.get('source')?.toLowerCase().replace(/\.png$/, '')
     const hotspot = f.flag('hotspot', false)
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
@@ -240,6 +249,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     items.push({
       inline: kind === 'queue' && f.flag('inline', false),
       group, target, closed, closedSource, effect,
+      positionMap,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
       text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),

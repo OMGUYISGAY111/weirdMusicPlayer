@@ -11,6 +11,7 @@ import { useDrawerDrag } from './useDrawerDrag'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
 import { useProgress } from './useProgress'
+import PositionMap from './PositionMap.vue'
 import MusicVisualizer from './MusicVisualizer.vue'
 import { useFeatures } from '@/features/context'
 import { gestureDirective } from './gestures'
@@ -298,6 +299,10 @@ function caption(item: SkinPart) {
             <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
             <span v-else-if="text" class="caption" :title="text"
               :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
+            <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]"
+              :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
+              :disabled="item.kind === 'progress' && !player.hasDuration"
+              @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />
           </div>
         </div>
       </TransitionGroup>
@@ -395,6 +400,11 @@ function caption(item: SkinPart) {
 .mp-cover, .decoration { border-radius: inherit; position: absolute; overflow: hidden; }
 .mp-cover { display: grid; place-items: center; background: var(--mp-track); color: var(--mp-accent); font-size: calc(var(--mp-control-size) * .44); }
 .mp-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* 保留原生滑杆的键盘和读屏语义，位置图可用后才接管指针。 */
+.visual:has(> .mapped) > :is(.mp-progress, .mp-volume) { opacity: 0; }
+.visual:has(> .mapped) :deep(input) { pointer-events: none; }
+.visual:has(> .mapped) :deep(.mp-volume button) { display: none; }
+.visual:has(> .mapped):has(:focus-visible) { outline: 2px solid var(--mp-accent); }
 .mp-progress { position: absolute; display: flex; align-items: center; }
 .mp-progress-track { position: absolute; inset: 0; background: var(--mp-track); border-radius: 999px; overflow: hidden; }
 .mp-progress-fill, .mp-progress-buffered { position: absolute; height: 100%; background: var(--mp-accent); }

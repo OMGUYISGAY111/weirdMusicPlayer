@@ -91,6 +91,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Background=#203040\nRadius=16\nOpacity=0.9\nZIndex=2', '背景、圆角、不透明度与层级'),
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
         entry('Source=art-1.png', '图片图层 · 需提供同名文件'),
+        entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
         entry('Inline=1', '队列 · 在画布内显示列表'),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),

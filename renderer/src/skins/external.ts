@@ -1,7 +1,7 @@
 import type { host } from '../bridge/host'
 import { DEFAULT_SKIN, isBuiltinSkinId } from './registry'
 import type { ExternalSkinDefinition, ExternalSkinId, Skin } from './types'
-import { DECORATIONS, isHexColor, parseLayout } from './layout'
+import { DECORATIONS, IMAGE_FIELDS, isHexColor, parseLayout } from './layout'
 import { compileSkinCss } from './skinCss'
 import { BUTTON_ASSETS } from './artwork'
 
@@ -114,7 +114,7 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
         definition.layout = layout
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
         for (const item of layout.items) {
-          for (const field of ['source', 'closedSource'] as const) {
+          for (const field of IMAGE_FIELDS) {
             const key = item[field]
             if (key && !assets[key]) warn(`${sections.get(item.key)!.at(field.toLowerCase())} 找不到可用的 ${key}.png`)
           }

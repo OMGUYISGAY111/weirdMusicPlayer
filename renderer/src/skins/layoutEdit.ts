@@ -139,23 +139,25 @@ export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<t
   return editSection(doc, item.key, changes)
 }
 
-export type Slot = keyof SkinAssets | 'source'
+export type Slot = keyof SkinAssets | 'source' | 'positionMap'
 function button(name: ButtonArt, label: string): [Slot, string][] {
   const keys = buttonKeys(name)
   return [[keys.normal, label + ' · 常态'], [keys.hover, label + ' · 悬停'], [keys.pressed, label + ' · 按下']]
 }
 export function imageSlots(layout: SkinLayout, item?: SkinPart): [Slot, string][] {
+  const map: [Slot, string] = ['positionMap', '灰度位置图']
+  if (item?.hotspot && (item.kind === 'progress' || item.kind === 'volume')) return [map]
   if (item?.hotspot || item?.inline || (item && ['visualizer', 'effects', 'stop', 'minimize', 'close'].includes(item.kind))) return []
   const kind = item?.kind
   if (!kind) return layout.split ? [] : [['background', '画布背景']]
   if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
   if (kind === 'mute' || kind === 'volume') {
-    const slots: [Slot, string][] = kind === 'volume' ? [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块']] : []
+    const slots: [Slot, string][] = kind === 'volume' ? [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块'], map] : []
     if (kind === 'volume' && hasSeparateMute(layout)) return slots
     return [...slots, ...button('volume', '音量'), ...button('mute', '静音')]
   }
   if (isButtonArt(kind)) return button(kind, '按钮')
-  if (kind === 'progress') return [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']]
+  if (kind === 'progress') return [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块'], map]
   if (kind === 'cover') return [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']]
   return [['source', '图层图片']]
 }
@@ -163,15 +165,15 @@ export function imageSlots(layout: SkinLayout, item?: SkinPart): [Slot, string][
 // 按正式播放的设计倍率估算，编辑器缩放和临时窗口限宽不影响结果。
 export function checkArtwork(layout: SkinLayout, sizes: ArtworkSizes, factor: number, dpr: number) {
   return [undefined, ...layout.items].flatMap(item => imageSlots(layout, item).flatMap(([slot]) => {
-    const key = slot === 'source' ? item?.source : slot
+    const key = slot === 'source' || slot === 'positionMap' ? item?.[slot] : slot
     const image = key && sizes[key]
     if (!image || !key || (item?.source && key === 'cover-mask')) return []
     const box = item ?? layout
     let width = box.width * factor, height = box.height * factor
     if (key === 'volume-thumb') width = height
-    else if (key !== 'volume-track' && (item?.kind === 'volume' || item?.kind === 'mute')) width = Math.min(width, height)
+    else if (slot !== 'positionMap' && key !== 'volume-track' && (item?.kind === 'volume' || item?.kind === 'mute')) width = Math.min(width, height)
     if (key === 'progress-thumb') width = height = Math.max(PROGRESS_THUMB.min, Math.min(width, height) * PROGRESS_THUMB.ratio)
-    if (key === 'background' || key === 'progress-thumb' || (item && isButtonArt(item.kind))) {
+    if (key === 'background' || key === 'progress-thumb' || (slot !== 'positionMap' && item && isButtonArt(item.kind))) {
       const fit = key === 'background' ? Math.max : Math.min
       const scale = fit(width / image.width, height / image.height)
       width = image.width * scale

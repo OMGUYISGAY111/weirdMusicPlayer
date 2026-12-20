@@ -21,7 +21,7 @@ const index = ref(0)
 const gallery = ref(false)
 const slots = computed(() => imageSlots(props.layout, props.item))
 const slot = computed(() => slots.value[index.value]?.[0] ?? slots.value[0]?.[0])
-const key = computed(() => slot.value === 'source' ? props.item?.source : slot.value)
+const key = computed(() => slot.value === 'source' || slot.value === 'positionMap' ? props.item?.[slot.value] : slot.value)
 const image = computed(() => key.value && props.assets[key.value])
 const choices = computed(() => Object.entries(props.assets))
 function useExisting(name: string, url: string) {
@@ -80,7 +80,7 @@ async function load(event: Event) {
     </div>
     <div class="hint">
       <span>{{ key ? key + '.png' : '原始外观' }}</span>
-      <button v-if="slot === 'source' ? key && item?.kind !== 'image' : key && edits[key]"
+      <button v-if="slot === 'source' || slot === 'positionMap' ? key && item?.kind !== 'image' : key && edits[key]"
         class="restore" @click="emit('choose', slot, undefined)">还原</button>
     </div>
     <small v-if="item?.kind === 'cover' && item.source && slot === 'cover-mask'">还原固定封面后可见遮罩。</small>

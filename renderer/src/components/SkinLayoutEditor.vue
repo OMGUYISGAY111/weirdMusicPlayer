@@ -5,8 +5,8 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
-import { PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
-import { checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
+import { PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { type Slot, checkArtwork, dragBox, dragCanvas, editSection, layoutDocument, placePart, startLayout, type LayoutDocument, type Handle } from '@/skins/layoutEdit'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
 import SkinCheatSheet from './SkinCheatSheet.vue'
@@ -172,16 +172,17 @@ function history(redo = false) {
   if (!item.value) selected.value = 'window'
   message.value = ''
 }
-function chooseImage(slot: keyof SkinAssets | 'source', data?: string, existing?: SkinPart['source']) {
+function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source']) {
   const current = doc.value!
   const pictures = { ...edits.value }
   let text = current.text
-  if (slot === 'source') {
+  if (slot === 'source' || slot === 'positionMap') {
     // 多个图层或 CSS 共用图片时分配空槽，独用的图片可在原位替换。
-    const old = item.value?.source
+    const old = item.value?.[slot]
     const reserved = (id: string) => base.css?.includes('--mp-art-' + id) ||
-      [...current.sections].some(([key, section]) => key !== selected.value &&
-        section.entries.get('source')?.value.toLowerCase().replace(/\.png$/, '') === id)
+      [...current.sections].some(([key, section]) => IMAGE_FIELDS.some(field =>
+        (key !== selected.value || field !== slot) &&
+          section.entries.get(field.toLowerCase())?.value.toLowerCase().replace(/\.png$/, '') === id))
     const reusable = old && !reserved(old) ? old : undefined
     if (reusable) delete pictures[reusable]
     let key = existing
@@ -191,7 +192,7 @@ function chooseImage(slot: keyof SkinAssets | 'source', data?: string, existing?
       if (!key) { message.value = '装饰图位置已满，请选用已有素材。'; return }
     }
     if (key && data && base.assets?.[key] !== data) pictures[key] = data
-    if (key !== old) text = editSection(current, selected.value, { Source: key ? key + '.png' : '' })
+    if (key !== old) text = editSection(current, selected.value, { [slot === 'source' ? 'Source' : 'PositionMap']: key ? key + '.png' : '' })
   } else if (!data || data === base.assets?.[slot]) delete pictures[slot]
   else pictures[slot] = data
   change(text, selected.value, pictures)
