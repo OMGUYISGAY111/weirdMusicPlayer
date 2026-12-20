@@ -197,7 +197,8 @@ const placed = computed(() => layout.items.map(item => {
   const base = placement(item)
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
   const style = computed(() => {
-    const amount = item.group ? groupProgress(item.group) : 1
+    const heldOpen = item.openWhen && matchesCondition(item.openWhen, player)
+    const amount = item.group && !heldOpen ? groupProgress(item.group) : 1
     const closed = item.closed
     return {
       ...base, ...pose(item),

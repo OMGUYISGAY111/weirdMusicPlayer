@@ -24,6 +24,11 @@ export function canHide(kind: SkinPart['kind']) {
   return kind !== 'play' && kind !== 'surface'
 }
 
+// 拨片本身始终反映可操作的分组行程，条件只提前展开跟随它的图层。
+export function canOpenWhen(item: SkinPart) {
+  return !!item.closed && !item.target
+}
+
 export function matchesCondition(condition: Condition | undefined, player: SkinPlayer) {
   return !condition || CONDITIONS[condition][1](player)
 }
@@ -135,6 +140,8 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
     }
     const visible = readCondition('visiblewhen', canHide(item.kind))
     if (visible) item.visibleWhen = visible
+    const open = readCondition('openwhen', canOpenWhen(item))
+    if (open) item.openWhen = open
     for (const event of Object.keys(EVENTS) as Gesture[]) {
       const key = event.toLowerCase()
       const value = section.get(key)

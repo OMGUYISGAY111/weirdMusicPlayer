@@ -35,6 +35,7 @@ test('速查表覆盖真实清单，并按当前图层、分组、素材和样�
   const entries = sections.flatMap(s => s.rows)
   for (const s of sections) assert.equal(new Set(s.rows.map(r => r.code)).size, s.rows.length, s.title)
   const codes = entries.map(row => row.code)
+  assert.ok(codes.includes('OpenWhen=Playing'))
   for (const key of LAYOUT_PARTS) assert.ok(codes.some(code => code.split(/[.\]]/)[0] === '[' + key), key)
   for (const key of [DRAWER_PROGRESS, ...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable), ...ASSET_KEYS.map(artVariable), '--mp-extra'])
     assert.equal(codes.filter(code => code.startsWith('var(' + key + ')') || code.startsWith('var(' + key + ',')).length, 1, key)
@@ -625,6 +626,30 @@ test('伸缩画布校验收起尺寸、开关和其他分组的两个端点', ()
   const fixed = layoutDocument(ini.split('[Play]')[0] + '[Play]\n[Toggle.A]\nX=60')
   const { layout } = layoutDocument(dragCanvas(fixed, 'se', -320, -200, 1))
   assert.deepEqual([layout.width, layout.height], [160, 100])
+})
+
+test('IRIS 两翼和叶片共用内置条件，拨片与控制台保持独立', () => {
+  const ini = readFileSync(new URL('../../examples/skins/IRIS/skin.ini', import.meta.url), 'utf8')
+  const { items } = layoutDocument(ini).layout
+  const held = items.filter(item => item.openWhen)
+  assert.equal(held.filter(p => p.key.startsWith('image.vane')).length, 10)
+  for (const key of ['surface.left', 'surface.right', 'title', 'shape.needle']) {
+    assert.equal(items.find(item => item.key === key).openWhen, 'Playing')
+  }
+  assert.ok(held.every(item => item.group === 'console' && item.closed && !item.target))
+  assert.equal(items.find(item => item.kind === 'toggle').openWhen, undefined)
+  assert.equal(items.find(item => item.kind === 'volume').openWhen, undefined)
+})
+
+test('单层展开条件校验两端边界，非法值扫描时降级，编辑时拒绝', () => {
+  const ini = '[Window]\nWidth=300\nHeight=120\nGroup=a\nClosedWidth=160\n[Play]\n[Toggle.a]\nX=90\nClosedX=50\n[Next]\nGroup=a\nX=220\nClosedX=120'
+  assert.equal(layoutDocument(ini).layout.items.at(-1).openWhen, undefined)
+  assert.throws(() => layoutDocument(ini + '\nOpenWhen=Playing'), /closedwidth.*next/)
+  assert.throws(() => layoutDocument(ini.replace('[Next]', 'OpenWhen=Playing\n[Next]')), /openwhen/i)
+  assert.throws(() => layoutDocument(ini + '\nOpenWhen=Unknown'), /openwhen/i)
+  const { definitions, issues } = parseSkinFolders({ folders: [{ name: 'open', assets: {}, ini: ini + '\nOpenWhen=Unknown' }], warnings: [] })
+  assert.match(issues.join(), /openwhen.*已忽略/i)
+  assert.equal(definitions[0].layout.items.at(-1).openWhen, undefined)
 })
 
 test('抽屉支持斜向和逆向行程，缩小画布时保护收起端点', () => {

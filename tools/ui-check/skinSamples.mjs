@@ -4,21 +4,91 @@ import { createHash } from 'node:crypto'
 // 每款样本显式列出必需文件，文件被误删时直接报告路径。
 export async function checkSkinSamples(page, check) {
   const images = {}
-  const folders = ['薄荷横条', '夜航唱片', '橘色磁带', '轻触', '游标', '声浪', '潮汐'].map(name => {
+  const folders = ['薄荷横条', '夜航唱片', '橘色磁带', '轻触', '游标', '声浪', '潮汐', 'IRIS'].map(name => {
     const read = file => readFileSync(new URL('../../examples/skins/' + name + '/' + file, import.meta.url))
     const assets = {}
-    if (name === '夜航唱片' || name === '橘色磁带') {
-      const png = read('art-1.png')
+    const keys = name === 'IRIS' ? ['background', 'art-1', 'art-2', 'art-3', 'art-4']
+      : name === '夜航唱片' || name === '橘色磁带' ? ['art-1'] : []
+    for (const key of keys) {
+      const png = read(key + '.png')
       const url = 'skin://images/' + createHash('sha256').update(png).digest('hex')
       images[url] = 'data:image/png;base64,' + png.toString('base64')
-      assets['art-1'] = url
+      assets[key] = url
     }
     return { name, assets,
       ini: ['声浪', '潮汐'].includes(name) ? '' : read('skin.ini').toString(),
-      css: ['声浪', '潮汐', '游标'].includes(name) ? read('skin.css').toString() : '' }
+      css: ['声浪', '潮汐', '游标', 'IRIS'].includes(name) ? read('skin.css').toString() : '' }
   })
   const results = await page.evaluate('(' + exercise.toString() + ')(' + JSON.stringify({ folders, images }) + ')')
   for (const [name, ok] of results) check(name, ok)
+  await testIris(page, check)
+}
+
+async function testIris(page, check) {
+  const run = code => page.evaluate(`(async () => {
+    const dock = document.querySelector('.queue-dock')
+    const part = name => dock.querySelector('[data-part="' + name + '"]')
+    ${code}
+  })()`)
+  async function shot(name) {
+    if (!process.argv.includes('--screenshots')) return
+    const clip = await run(`
+      const { x, y, width, height } = dock.querySelector('.layout-canvas').getBoundingClientRect()
+      return { x, y, width, height, scale: 1.35 }
+    `)
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip })
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    await mkdir('artifacts/ui-check', { recursive: true })
+    await writeFile('artifacts/ui-check/iris-skin-' + name + '.png', Buffer.from(data, 'base64'))
+  }
+  async function click(name) {
+    const { cx, cy } = await page.box('.queue-dock [data-part="' + name + '"] button')
+    await page.clickAt(cx, cy)
+  }
+  const state = () => run(`
+    await new Promise(resolve => setTimeout(resolve, 320))
+    const wing = part('surface.left')
+    return {
+      open: part('toggle.console').querySelector('button').ariaExpanded === 'true',
+      wings: wing.getBoundingClientRect().left < part('surface.dial').getBoundingClientRect().left,
+      drawer: Number(getComputedStyle(wing).getPropertyValue('--mp-drawer')),
+      playing: !!dock.querySelector('[data-state=playing]'),
+      volume: !!part('volume'),
+      aperture: getComputedStyle(part('image.vane0').querySelector('.visual')).rotate,
+    }
+  `)
+  await run(`const { useSettingsStore } = await import('/src/stores/settings.ts')
+    useSettingsStore().compact = true`)
+  const rest = await state()
+  check('IRIS 休眠时两翼与控制台收起', !rest.wings && !rest.volume && !rest.open && rest.drawer === 0, rest)
+  await shot('rest')
+
+  // 先验证手动开合，同时让 Chrome 收到播放本地 WAV 所需的用户操作。
+  await click('toggle.console')
+  const manual = await state()
+  check('IRIS 休眠时也能手动展开', !manual.playing && manual.open && manual.wings && manual.volume, manual)
+  await click('toggle.console')
+  await run(`
+    const { usePlaylistStore } = await import('/src/stores/playlist.ts')
+    const { createDemoTone } = await import('/src/playback/demoTone.ts')
+    await usePlaylistStore().playNow({
+      id: 'iris-tone', title: 'Prism Arpeggio', source: { kind: 'audio', file: createDemoTone(30) },
+    })
+  `)
+  const playing = await state()
+  check('IRIS 播放只展开两翼，光圈打开', playing.playing && playing.wings && !playing.open &&
+    !playing.volume && playing.drawer === 1 && rest.aperture !== playing.aperture, playing)
+  await shot('play')
+  await click('toggle.console')
+  const full = await state()
+  check('IRIS 展开控制台保留播放', full.open && full.volume && full.playing && full.wings, full)
+  await shot('open')
+  await click('play')
+  const paused = await state()
+  check('IRIS 暂停时保持展开', !paused.playing && paused.open && paused.wings && paused.volume, paused)
+  await click('toggle.console')
+  const reset = await state()
+  check('IRIS 暂停后收起恢复休眠', !reset.playing && !reset.open && !reset.wings && !reset.volume && reset.drawer === 0, reset)
 }
 
 // 在 Vite 页面运行。只替代宿主目录和图片协议，使用正式目录、播放器和 CSS 编译器。
@@ -74,5 +144,8 @@ async function exercise({ folders, images }) {
   await expect('潮汐替换声浪配色', () => getComputedStyle(part('title')).color === 'rgb(7, 62, 81)')
   await select('游标')
   await expect('切回游标后恢复收起状态', () => toggle()?.ariaExpanded === 'false')
+  await select('IRIS')
+  await expect('IRIS 表盘与叶片加载', () => part('image.bezel')?.querySelector('img')?.naturalWidth &&
+    part('image.vane9')?.querySelector('img')?.naturalWidth)
   return results
 }

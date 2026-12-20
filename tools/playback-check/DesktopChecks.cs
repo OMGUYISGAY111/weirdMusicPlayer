@@ -891,6 +891,53 @@ internal static class DesktopChecks
             }
             return;
         }
+        await LoadDemo("IRIS");
+        await Menu("settings");
+        await Click(".edit-layout");
+        await Click(".layers [data-layer=\"surface.left\"]");
+        const string irisCondition = ".layout-editor [name=OpenWhen]";
+        await Wait($"document.querySelector('{irisCondition}')?.value === 'Playing'");
+        await Js($"const cond = document.querySelector('{irisCondition}'); cond.value = 'Muted'; cond.dispatchEvent(new Event('change', {{bubbles:true}}))");
+        await Click(".save-layout");
+        await Click(".edit-layout");
+        await Click(".layers [data-layer=\"surface.left\"]");
+        await Wait($"document.querySelector('{irisCondition}')?.value === 'Muted'");
+        await Js($"const resetCond = document.querySelector('{irisCondition}'); resetCond.value = 'Playing'; resetCond.dispatchEvent(new Event('change', {{bubbles:true}}))");
+        await Click(".save-layout");
+        await Click(".settings-close");
+        Check(true, "IRIS 单层展开条件可以编辑、保存、重开和恢复");
+        await Menu("desktop");
+        await Wait("!!document.querySelector('.layout-canvas[data-desktop-mask]')", () => form.Desktop.Active);
+        const string irisLatch = ".queue-dock [data-part=\"toggle.console\"] button";
+        await Visible(irisLatch);
+        async Task CheckWing(bool visible)
+        {
+            // 抽屉改变画布高度，按当前画布重新取左翼所在的物理坐标。
+            var point = (await browser.EvaluateScriptAsync("""
+                (() => {
+                  const r = document.querySelector('.queue-dock .layout-canvas').getBoundingClientRect()
+                  return [r.left + r.width * .17, r.top + r.width * .20].map(n => Math.round(n * devicePixelRatio)).join(',')
+                })()
+                """)).Result.ToString()!.Split(',').Select(int.Parse).ToArray();
+            await Wait("true", () => form.Region?.IsVisible(point[0], point[1]) == visible);
+        }
+        await CheckWing(false);
+        await MouseClick(".mp-play");
+        await Wait("!!part('label.live') && !part('volume')");
+        await Wait("parseFloat(getComputedStyle(part('shape.needle')).getPropertyValue('--mp-energy')) > .05");
+        await CheckWing(true);
+        await MouseClick(irisLatch, dy: 32);
+        await Visible(".mp-volume-range");
+        await Visible(".mp-progress input");
+        await MouseClick(".mp-play");
+        await Wait("!!part('label.idle') && !!part('volume')");
+        await CheckWing(true);
+        await MouseClick(irisLatch);
+        await Wait("!part('volume')");
+        await CheckWing(false);
+        Check(true, "IRIS 播放时两翼可见且收到音频电平，下拉展开、暂停保留控制台，收回后恢复穿透");
+        await Click(".desktop-bar [aria-label=退出桌面模式]");
+        await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
         await LoadDemo("潮汐", hasDecoration: false);
         const string tideVisible = """
             document.querySelector('.mp-player[data-state=paused]') &&

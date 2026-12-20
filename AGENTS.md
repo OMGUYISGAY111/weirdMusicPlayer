@@ -100,7 +100,7 @@
 | 55 | 图层分组与抽屉 | `layout.ts` 校验 Group、Target 和收起位置，`LayoutPlayer.vue` 管理单个皮肤实例的开合 | 1 处实现 | ✅ 已收编 |
 | 56 | WMP 皮肤导入 | `tools/import-wmp.py` 的 `convert` 只读取 BMP，生成常规布局和图片。内嵌队列复用 `QueuePanel.vue` 的选曲逻辑 | 1 处实现 | ✅ 已收编 |
 | 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions` 和 `actionOptions` 定义允许的绑定，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
-| 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性和生效手势 | 1 处判定 | ✅ 已收编 |
+| 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`LayoutPlayer.vue` 的 `waitDrawer` 跟踪实例过渡 | 1 处执行 | ✅ 已收编 |
 | 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 同时提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
 | 61 | 设置页皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`SkinThumbnail.vue` 复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
@@ -211,7 +211,7 @@ Get-ChildItem tools -File -Filter *.py | Select-String -Pattern 'def convert\(',
 # 57 自由布局事件绑定
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const EVENTS =','function actionOptions\(','function readInteractions\(','function gestureDirective\(','const VOLUME_STEP =','const SEEK_SECONDS ='
 # 58 皮肤内置条件
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const CONDITIONS =','function matchesCondition\(','function activeBindings\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const CONDITIONS =','function matchesCondition\(','function activeBindings\(','function canOpenWhen\('
 # 59 分组动作与动画串联
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const groupActions =','function runActions\(','const WAIT_DRAWER =','function waitDrawer\('
 # 60 皮肤速查表与播放变量

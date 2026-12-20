@@ -56,6 +56,7 @@ interface Box {
 export interface SkinPart extends Box {
   bindings?: Bindings
   visibleWhen?: Condition
+  openWhen?: Condition
   when?: Partial<Record<Gesture, Condition>>
   inline?: boolean
   group?: string
@@ -98,7 +99,7 @@ export function isDrawerHandle(item: SkinPart) {
 
 // 不跟随画布的抽屉可以独立开合，两端都要放得下。
 export function partExtent(item: SkinPart, closedGroup?: string) {
-  const follows = closedGroup && item.group === closedGroup && item.closed
+  const follows = closedGroup && item.group === closedGroup && !item.openWhen && item.closed
   return {
     width: (follows ? follows.x : Math.max(item.x, item.closed?.x ?? 0)) + item.width,
     height: (follows ? follows.y : Math.max(item.y, item.closed?.y ?? 0)) + item.height,

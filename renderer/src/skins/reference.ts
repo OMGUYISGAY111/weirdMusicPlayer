@@ -78,6 +78,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       rows: [
         ...Object.entries(CONDITIONS).map(([key, [label]]) => entry(key, label)),
         entry('VisibleWhen=Muted', '仅在静音时显示，播放键和独立表面不可用'),
+        entry('OpenWhen=Playing', '单层保持展开 · 仅限有收起坐标的非开关图层。条件满足时行程为 1，否则跟随分组。'),
         ...Object.entries(EVENTS).map(([key, label]) => entry(key + 'When=Playing', label + '仅在播放时生效')),
       ],
     },

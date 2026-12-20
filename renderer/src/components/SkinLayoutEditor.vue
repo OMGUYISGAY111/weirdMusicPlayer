@@ -14,7 +14,7 @@ import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import {
-  CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, fixedClick,
+  CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, canOpenWhen, fixedClick,
   groupPrefix, groupsFor, type Gesture,
 } from '@/skins/interactions'
 import { HOLD_MS } from '@/skins/gestures'
@@ -589,6 +589,12 @@ defineExpose({ requestClose })
                 <label v-for="axis in ['X', 'Y']" :key="axis">收起 {{ axis }}
                   <input type="number" :name="'Closed' + axis" :value="closedCoordinate('Closed' + axis)"
                     :placeholder="String(axis === 'X' ? item.x : item.y)" @change="update('Closed' + axis, $event)" />
+                </label>
+                <label v-if="canOpenWhen(item)" class="full">单层保持展开
+                  <select name="OpenWhen" :value="item.openWhen ?? ''" @change="update('OpenWhen', $event)">
+                    <option value="">跟随分组</option>
+                    <option v-for="([label], key) in CONDITIONS" :key="key" :value="key">{{ label }}</option>
+                  </select>
                 </label>
               </template>
             </template>

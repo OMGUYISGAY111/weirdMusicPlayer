@@ -1,0 +1,99 @@
+/* 镀铬支架和烤漆控制台 */
+[data-part="surface.railleft"], [data-part="surface.railright"] {
+  background-image: linear-gradient(90deg, #303435, #929594 15%, #fcf8e9 34%, #929594 60%, #272b2c 92%);
+  box-shadow: inset 0 2cqw 3cqw #080a0b99;
+}
+[data-part="surface.left"], [data-part="surface.right"],
+[data-part="surface.deckleft"], [data-part="surface.deckright"] {
+  background-image: linear-gradient(#fffef8, #efece2 20%, #e4e3da 56%, #c2c1b9 92%, #8a8d87 98%, #454949);
+  box-shadow: inset 0 .2cqw .15cqw #fff, inset 0 -.3cqw .45cqw #060c1480;
+}
+[data-part="surface.left"]::before, [data-part="surface.right"]::before {
+  content: "";
+  border-radius: 2.4cqw;
+  scale: .94 .9;
+  box-shadow: inset 0 0 0 .1cqw #393c3c85, 0 .18cqw .05cqw #fff9;
+}
+[data-part="surface.deckleft"] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+[data-part="surface.deckright"] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+[data-part="surface.deckleft"]::before, [data-part="surface.deckright"]::before {
+  content: "";
+  background-image: repeating-linear-gradient(90deg, #262929 0 .1cqw, transparent .1cqw 1cqw);
+  background-size: 100% 100%;
+  scale: .55 .05;
+  translate: 24% -9%;
+}
+[data-part="surface.deckright"]::before { scale: .47 .05; translate: 14% -9%; }
+[data-part="previous"], [data-part="next"], [data-part="mute"], [data-part="more"] {
+  background-image: linear-gradient(140deg, #fffef6, #e5e3da 50%, #b1b2aa);
+  box-shadow: 0 .25cqw .25cqw #12181959, inset 0 .24cqw .25cqw #fff, 0 0 0 .14cqw #595d5d;
+}
+[data-part="more"] { scale: .78; }
+[data-part="progress"] { background-color: #23292a; border-radius: 1cqw; }
+
+/* 琥珀显示屏和真实音频电平 */
+[data-part="shape.screen"] {
+  background-image: repeating-linear-gradient(transparent 0 .22cqw, #ffd99209 .22cqw .32cqw), linear-gradient(135deg, #2c2825, #101213 80%);
+  box-shadow: inset 0 0 0 .75cqw #262829, inset 0 .7cqw 2cqw #000, 0 .27cqw .1cqw #fff, 0 -.23cqw .32cqw #282c2d99;
+}
+[data-part="label.live"], [data-part="currenttime"], [data-part="title"] {
+  text-shadow: 0 0 1cqw #ff7d2ca1;
+}
+[data-part="shape.fill"] {
+  transform-origin: left;
+  scale: var(--mp-progress) 1;
+  box-shadow: 0 0 .85cqw #ff812a8c;
+}
+[data-part="image.gauge"] {
+  border-radius: 1.6cqw;
+  box-shadow: 0 .27cqw .1cqw #fff, 0 -.23cqw .32cqw #282c2d99;
+}
+[data-part="shape.needle"] {
+  transform-origin: center bottom;
+  rotate: calc(-40deg + min(1, var(--mp-energy, 0) * 1.8) * 80deg);
+  transition: rotate 80ms linear;
+  box-shadow: .35cqw .15cqw .22cqw #60331455;
+}
+
+/* 拨片拉开叶片，播放时保持开光圈。十片叶片使用同一张图。 */
+[data-part="surface.dial"] { box-shadow: 0 .6cqw 1.3cqw #03050596; }
+[data-part="shape.vinyl"] {
+  background-image: radial-gradient(circle, transparent 32%, #d5bc8f 32.6%, transparent 33%, transparent 37%, #b8a17f 37.5%, transparent 38%),
+    repeating-radial-gradient(circle, #1c1d1e 0 .18cqw, #393838 .22cqw, #16191b .36cqw);
+}
+[data-part="image.vane0"],
+[data-part="image.vane1"],
+[data-part="image.vane2"],
+[data-part="image.vane3"],
+[data-part="image.vane4"],
+[data-part="image.vane5"],
+[data-part="image.vane6"],
+[data-part="image.vane7"],
+[data-part="image.vane8"],
+[data-part="image.vane9"] {
+  transform-origin: 84.1% 50%;
+  rotate: calc(var(--mp-drawer) * -69deg);
+}
+[data-part="image.bezel"]::after {
+  content: "";
+  background-image: radial-gradient(circle at 50% 13%, #ff641b 0 1%, transparent 1.4%);
+  rotate: calc(var(--mp-progress) * 1turn);
+}
+[data-part="shape.playrim"] {
+  background-image: linear-gradient(#1a1b1c, #101214);
+  box-shadow: 0 0 0 .2cqw #c9c4b299, 0 .45cqw .55cqw #0007;
+}
+[data-part="play"] {
+  border-radius: 50%;
+  background-color: #f56a24;
+  box-shadow: 0 .4cqw 0 #702206, 0 .58cqw .35cqw #0009;
+}
+[data-part="play"]::after {
+  content: "";
+  border-radius: 50%;
+  box-shadow: inset 0 .42cqw .38cqw #fff9, inset 0 -.4cqw .6cqw #951f00aa;
+}
+[data-part="image.latch"] {
+  rotate: calc(var(--mp-drawer) * 180deg);
+  box-shadow: 0 .22cqw .25cqw #1116;
+}
