@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId } from '@/skins/external'
 import { PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
-import { type Slot, checkArtwork, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
-import { ancestors, canvasBox, groupLayers, parentKey, parentName } from '@/skins/layoutGeometry'
+import { type Slot, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
+import { ancestors, canvasBox, parentKey, parentName } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
+import SkinLayerTree from './skin-editor/SkinLayerTree.vue'
 import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
@@ -52,31 +53,6 @@ const reading = ref(false)
 const preview = computed<ExternalSkin>(() => ({ ...base, assets: assets.value, layout: layout.value }))
 const items = computed(() => [...(layout.value?.items ?? [])].reverse().sort((a, b) => b.zIndex - a.zIndex))
 const item = computed(() => layout.value?.items.find(p => p.key === selected.value))
-// 折叠只改变图层列表，画布、属性面板和草稿仍使用全部图层。
-const collapsedLayers = ref(new Set<string>())
-function toggleLayer(key: string) {
-  if (collapsedLayers.value.delete(key)) return
-  if (item.value && ancestors(items.value, item.value).some(p => p.key === key)) selected.value = key
-  collapsedLayers.value.add(key)
-}
-// 直接点画布、添加图层或更换父级时，让选中项在列表中可见。
-watch(item, current => {
-  if (!current || !collapsedLayers.value.size) return
-  for (const parent of ancestors(items.value, current)) collapsedLayers.value.delete(parent.key)
-})
-const rows = computed(() => {
-  const children = groupLayers(items.value, p => p)
-  const result: { p: SkinPart; depth: number; expanded?: boolean }[] = []
-  function visit(parent?: string, depth = 0) {
-    for (const p of children.get(parent) ?? []) {
-      const expanded = children.has(p.key) ? !collapsedLayers.value.has(p.key) : undefined
-      result.push({ p, depth, expanded })
-      if (expanded) visit(p.key, depth + 1)
-    }
-  }
-  visit()
-  return result
-})
 const parents = computed(() => items.value.filter(p => p.kind === 'container' &&
   p !== item.value && !ancestors(items.value, p).some(owner => owner === item.value)))
 function setParent(event: Event) {
@@ -129,14 +105,6 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
 const groups = computed(() => groupsFor(items.value))
 const images = computed(() => DECORATIONS.filter(key => assets.value[key]))
 const sizes = shallowRef<ArtworkSizes>({})
-const dpr = ref(window.devicePixelRatio)
-const check2x = ref(false)
-function updateDpr() { dpr.value = window.devicePixelRatio }
-onMounted(() => window.addEventListener('resize', updateDpr))
-onUnmounted(() => window.removeEventListener('resize', updateDpr))
-const quality = computed(() => layout.value
-  ? checkArtwork(layout.value, sizes.value, settings.skinFactor, check2x.value ? 2 : dpr.value) : [])
-const lowCount = computed(() => quality.value.filter(q => q.low).length)
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
   (kind !== 'image' || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
 const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, section]) => {
@@ -219,10 +187,7 @@ function update(key: string, event: Event) {
     else input.value = key.startsWith('Closed') ? closedCoordinate(key) : String(Reflect.get(part ?? current.layout, key) ?? '')
   }
 }
-function add(event: Event) {
-  const el = event.target as HTMLSelectElement
-  const key = el.value
-  el.value = ''
+function add(key: string) {
   const current = doc.value!
   if (hidden.value.includes(key)) {
     const values = current.sections.get(key)!
@@ -430,36 +395,8 @@ defineExpose({ requestClose })
       <button class="back" @click="requestClose">返回设置</button>
     </header>
     <div v-if="layout && doc" class="body" :inert="saving || discard || reading">
-      <aside class="layers">
-        <div class="group"><strong>图层</strong><span>{{ items.length }}</span></div>
-        <select class="add" aria-label="添加图层" @change="add">
-          <option value="">＋ 添加图层</option>
-          <optgroup v-if="hidden.length" label="恢复隐藏图层">
-            <option v-for="key in hidden" :key="key" :value="key">{{ key }}</option>
-          </optgroup>
-          <option v-for="kind in available" :key="kind" :value="kind">{{ names[kind] }}</option>
-        </select>
-        <button data-layer="window" :aria-pressed="selected === 'window'" @click="selected = 'window'">画布<span>W × H</span></button>
-        <div v-for="{ p, depth, expanded } in rows" :key="p.key" class="layer-row"
-          :style="{ '--indent': depth * 10 + 'px' }">
-          <button v-if="expanded !== undefined" class="disclosure" :aria-expanded="expanded"
-            :aria-label="(expanded ? '折叠 ' : '展开 ') + p.key" :title="expanded ? '折叠' : '展开'"
-            @click="toggleLayer(p.key)" />
-          <button :data-layer="p.key" :title="p.key" :aria-pressed="selected === p.key" @click="selected = p.key">
-            <b>{{ names[p.kind] }}{{ p.key.slice(p.kind.length) }}</b><span>{{ p.hotspot ? '热区' : p.zIndex }}</span>
-          </button>
-        </div>
-        <details v-if="quality.length" class="quality">
-          <summary>素材检查 · {{ lowCount ? lowCount + ' 项偏小' : '尺寸足够' }}</summary>
-          <p>皮肤 {{ settings.skinScale }}% · 屏幕 {{ +dpr.toFixed(2) }}×</p>
-          <label><input v-model="check2x" type="checkbox" />模拟 2× 屏幕</label>
-          <button v-for="q in quality" :key="q.layer + ':' + q.key" :class="{ low: q.low }"
-            @click="selected = q.layer">
-            {{ q.key }}.png<br />{{ q.image.width }} × {{ q.image.height }} px<br />
-            {{ q.low ? '偏小' : '足够' }} · 需 {{ q.w }} × {{ q.h }}
-          </button>
-        </details>
-      </aside>
+      <SkinLayerTree :items="items" :item="item" :available="available" :hidden="hidden"
+        :layout="layout" :sizes="sizes" @select="selected = $event" @add="add" />
       <main>
         <div class="bar">
           <select :value="zoom" aria-label="画布缩放" title="在画布上滚动滚轮缩放" @change="chooseZoom">
@@ -652,6 +589,7 @@ defineExpose({ requestClose })
   </section>
 </template>
 
+<style scoped src="./skin-editor/controls.css"></style>
 <style scoped>
 .layout-editor {
   display: flex; flex-direction: column; width: min(1160px, calc(100vw - 40px)); height: min(760px, calc(100dvh - 40px));
@@ -664,40 +602,10 @@ header { border-bottom: 1px solid var(--mp-border); }
 .heading, footer span, footer strong { flex: 1; min-width: 110px; }
 .heading strong { font-size: 18px; }
 .heading span { display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-span, p, code { color: var(--mp-dim); font-size: 12px; }
-button, input:not([type=checkbox]), select {
-  background: var(--mp-bg); border: 1px solid var(--mp-border); color: inherit; font: inherit;
-  min-width: 0; border-radius: 8px; padding: 6px 9px; height: 33px;
-}
-button:not(:disabled):hover, button[aria-pressed=true], .add { background: var(--mp-accent-soft); color: var(--mp-accent); }
-button:disabled { opacity: .48; }
 .body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--layer-width, 156px) minmax(0, 1fr) 210px; }
-aside { min-width: 0; padding: 14px; overflow: auto; overscroll-behavior: contain; }
-.layers { border-right: 1px solid var(--mp-border); padding-inline: 10px; }
-.group, .layers button, .readout { justify-content: space-between; }
-.layers button { display: flex; align-items: center; text-align: left; width: 100%; border: none; gap: 4px; }
-.layers button:not(:hover):not([aria-pressed=true]) { background: transparent; }
+.group, .readout { justify-content: space-between; }
 .body:has(.disclosure) { --layer-width: clamp(160px, 21vw, 182px); }
-.layers:has(.disclosure) { scrollbar-gutter: stable; scrollbar-width: thin; }
-.layers:has(.disclosure) .layer-row [data-layer]:first-child { padding-left: 22px; }
-.layer-row { display: flex; align-items: center; padding-left: min(var(--indent), 36%); border-radius: 8px; }
-.layer-row:has([aria-pressed=true]) { background: var(--mp-accent-soft); color: var(--mp-accent); }
-.layer-row button[aria-pressed=true] { background: transparent; }
-.layer-row [data-layer] { flex: 1; }
-.layers .disclosure { flex: 0 0 22px; padding: 0; justify-content: center; }
-.disclosure + [data-layer] { padding-left: 0; }
-.disclosure::before {
-  content: ''; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid;
-  transform: rotate(-45deg);
-}
-.disclosure[aria-expanded=true]::before { transform: translateY(-1px) rotate(45deg); }
-.layers b { font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.layers button[aria-pressed=true] b { font-weight: 600; }
-.add { width: 100%; margin: 12px 0 6px; }
-.quality { margin-top: 12px; border-top: 1px solid var(--mp-border); padding-top: 12px; font-size: 12px; }
-.quality summary { cursor: pointer; font-weight: 600; }
-.quality button { display: block; height: auto; overflow-wrap: anywhere; line-height: 1.5; padding: 6px; }
-.quality .low { color: var(--mp-danger); }
+aside { min-width: 0; padding: 14px; overflow: auto; overscroll-behavior: contain; }
 .hot-toggle { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
 main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--mp-page); }
 .bar, .readout { flex-wrap: wrap; padding: 10px 12px; }
@@ -753,7 +661,6 @@ code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .fields input, .fields select { width: 100%; }
 .fields input[type=color] { padding: 2px; }
 .full { grid-column: 1 / -1; }
-p { line-height: 1.7; }
 .invalid { margin: auto; }
 footer { border-top: 1px solid var(--mp-border); }
 footer input { width: 148px; }

@@ -68,6 +68,8 @@ app端/
 
 属性修改通过 `apply` 校验后生效。拖动从按下时的文档计算每一帧，越界保留最近的有效预览，松手只记一步，取消或回到起点不清空重做记录。保存沿用皮肤目录的 `saveDraft`，继续检查外部修改。
 
+[SkinLayerTree](../renderer/src/components/skin-editor/SkinLayerTree.vue) 按现有图层顺序和父子关系生成可见行，维护折叠状态及素材检查视图。选择和添加请求由编辑器处理，画布选中子图层后，列表只展开对应的祖先。
+
 ## 页面是怎么被加载的
 
 宿主有两种加载方式，由 `host/WebTarget.cs` 决定：

@@ -1,0 +1,8 @@
+span, p, code { color: var(--mp-dim); font-size: 12px; }
+button, input:not([type=checkbox]), select {
+  background: var(--mp-bg); border: 1px solid var(--mp-border); color: inherit; font: inherit;
+  min-width: 0; border-radius: 8px; padding: 6px 9px; height: 33px;
+}
+button:not(:disabled):hover, button[aria-pressed=true] { background: var(--mp-accent-soft); color: var(--mp-accent); }
+button:disabled { opacity: .48; }
+p { line-height: 1.7; }
