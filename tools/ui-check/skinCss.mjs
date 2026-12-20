@@ -258,7 +258,7 @@ async function checkSkinControls(page, check) {
   await run(`
     const { useSkinCatalog } = await import('/src/skins/catalog.ts')
     const { parseSkinFolders } = await import('/src/skins/external.ts')
-    const folder = { name: 'targets', ini: ${JSON.stringify(ini)}, assets: {} }
+    const folder = { name: 'targets', ini: ${JSON.stringify(ini + '\n[Toggle.extra]\nX=220\nWidth=24\nHeight=48\nSource=art-1')}, assets: {} }
     window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
     window.hostApi.saveSkinLayout = async (_name, _create, _before, text) => { folder.ini = text; return '' }
     const { definitions } = parseSkinFolders({ folders: [folder], warnings: [] })
@@ -266,6 +266,7 @@ async function checkSkinControls(page, check) {
     canvas.width = canvas.height = 16
     canvas.getContext('2d').fillRect(0, 0, 16, 16)
     definitions[0].assets.volume = canvas.toDataURL()
+    definitions[0].assets['art-1'] = canvas.toDataURL()
     definitions[0].assets.settings = definitions[0].assets['settings-hover'] =
       definitions[0].assets['settings-pressed'] = canvas.toDataURL()
     await useSkinCatalog().refresh(async () => definitions)
@@ -273,6 +274,25 @@ async function checkSkinControls(page, check) {
     await tick()
     await tick()
   `)
+  async function checkSwitchArt(label, selector, scale) {
+    const sizes = await run(`
+      settings.setSkinScale(${scale})
+      await tick()
+      const button = find('${selector}')
+      // 改变倍率也会触发收起位置的 translate 过渡，等拨片停稳再测量和点击。
+      await Promise.all(button.closest('.piece').getAnimations().filter(a => a.transitionProperty === 'translate')
+        .map(a => a.finished))
+      const img = button.querySelector('img')
+      if (!img) return null
+      await img.decode()
+      return [button, img].map(el => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return [x, y, width, height]
+      })
+    `)
+    check(label, sizes && sizes[0][2] > 0 && sizes[0].every((v, i) => Math.abs(v - sizes[1][i]) < .1), sizes)
+  }
+  await checkSwitchArt('普通分组开关图片按控件尺寸显示', '.queue-dock [data-part="toggle.extra"] button', 100)
   const mute = '.queue-dock [data-part="mute"] button'
   const { cx, cy } = await page.box(mute)
   const mouse = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left',
@@ -370,15 +390,22 @@ async function checkSkinControls(page, check) {
 
   if (process.env.WMP_SKINS) {
     const headspace = readFileSync(process.env.WMP_SKINS + '/WMP Headspace/skin.ini', 'utf8')
+    const switches = Object.fromEntries([4, 5, 6, 7].map(n => [
+      'art-' + n, 'data:image/png;base64,' + readFileSync(process.env.WMP_SKINS + '/WMP Headspace/art-' + n + '.png', 'base64'),
+    ]))
     await run(`
       const { useSkinCatalog } = await import('/src/skins/catalog.ts')
       const folder = { name: 'headspace', assets: {}, ini: ${JSON.stringify(headspace)} }
       window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
-      await useSkinCatalog().scan()
-      settings.selectSkin('external:headspace')
+      const { parseSkinFolders } = await import('/src/skins/external.ts')
+      const { definitions } = parseSkinFolders({ folders: [folder], warnings: [] })
+      Object.assign(definitions[0].assets, ${JSON.stringify(switches)})
+      await useSkinCatalog().refresh(async () => definitions)
+      settings.selectSkin(definitions[0].id)
       await tick()
     `)
     const ear = '.queue-dock [data-part="toggle.handletrack"] button'
+    await checkSwitchArt('Headspace 缩小后右耳收起图贴合拨片', ear, 60)
     const closed = await page.box(ear)
     await page.clickAt(closed.cx, closed.cy)
     const queueState = (delay = 0) => run(`
@@ -387,14 +414,18 @@ async function checkSkinControls(page, check) {
       return ['.embedded-queue', '.embedded-queue select', '[data-part="toggle.closetrack"] button']
         .map(selector => find('.queue-dock ' + selector)?.checkVisibility({ visibilityProperty: true }) ?? null)
     `)
-    check('Headspace 展开右耳显示列表和关闭键', (await queueState(300)).every(Boolean))
+    const shown = await queueState(300)
+    check('Headspace 展开右耳显示列表和关闭键', shown.every(Boolean), shown)
+    await checkSwitchArt('Headspace 右耳展开图贴合拨片', ear, 60)
     const open = await page.box(ear)
     const x = closed.cx + (open.cx - closed.cx) * .35
     await mouse('mousePressed', open.cx, open.cy)
     await mouse('mouseMoved', x, open.cy)
-    check('Headspace 回拉右耳时固定控件全部隐藏', (await queueState()).every(v => v === false))
+    const hidden = await queueState()
+    check('Headspace 回拉右耳时固定控件全部隐藏', hidden.every(v => v === false), hidden)
     await mouse('mouseReleased', x, open.cy)
     check('Headspace 收起后移除列表和关闭键', (await queueState(300)).every(v => v === null))
+    await checkSwitchArt('Headspace 放大后左耳收起图贴合拨片', '.queue-dock [data-part="toggle.handleaudio"] button', 150)
   }
 
   const vernier = new URL('../../examples/skins/游标/', import.meta.url)

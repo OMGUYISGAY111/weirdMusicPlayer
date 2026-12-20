@@ -92,7 +92,8 @@ const art = useArtwork()
   grid-template: inherit; place-items: center; border-radius: inherit;
   background-color: var(--mp-piece-bg, transparent);
 }
-.visual > :deep(:is(.decoration, .mp-cover, .mp-controls, .mp-volume, .mp-progress)),
+.visual :deep(.decoration),
+.visual > :deep(:is(.mp-cover, .mp-controls, .mp-volume, .mp-progress)),
 .piece :deep(button) { width: 100%; height: 100%; }
 .piece :deep(button), .piece :deep(input) { pointer-events: auto; }
 .piece[data-interactive] { pointer-events: auto; cursor: pointer; user-select: none; }
