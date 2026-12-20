@@ -32,3 +32,13 @@ node tools/ui-check/searchBar.mjs --skin-samples --chrome "C:\Program Files\Goog
 脚本使用独立浏览器配置。在同一播放条依次检查薄荷横条的双表面、夜航唱片的暂停角度、橘色磁带的双转速、轻触的封面开关、游标展开、声浪与潮汐换色，切回游标检查复位，再切到 IRIS 播放本地生成的 WAV，检查休眠、播放、手动展开和暂停后收回。缺少必需文件或解析出现诊断会失败。
 
 测试直接读取仓库样本，用内存中的图片替代宿主协议。加 `--screenshots` 可保存 IRIS 的三态截图。Windows 桌面测试另用 CEF 检查编辑器保存与重开、音频电平、拨片拖动和原生窗口穿透。
+
+## 抽屉动画回归
+
+启动 `pnpm dev:web` 后，在另一个终端运行以下命令。浏览器路径按本机调整。
+
+```powershell
+node tools/ui-check/searchBar.mjs --skin-motion --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+```
+
+测试用内存配置加载两个抽屉，控制 Chrome 实际生成的 CSS 过渡，检查动画结束前后、反向开合、原地重载、换肤和减少动态效果时的后续动作。测试使用独立浏览器配置，不需要在线音源或桌面宿主。
