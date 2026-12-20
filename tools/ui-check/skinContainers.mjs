@@ -21,11 +21,21 @@ export async function checkSkinContainers(page, check) {
   const scale = await page.evaluate('movement.edit()')
   for (const [name, passed] of await page.evaluate('movement.foldLayers()')) check(name, passed)
   const { cx, cy } = await page.box('.design [data-part="play"]')
-  for (const [type, dx] of [['mousePressed', 0], ['mouseMoved', 12], ['mouseReleased', 12]]) {
-    await page.send('Input.dispatchMouseEvent', {
-      type, x: cx + dx * scale, y: cy, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
-    })
-  }
+  const drag = (type, dx) => page.send('Input.dispatchMouseEvent', {
+    type, x: cx + dx * scale, y: cy, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+  })
+  await drag('mousePressed', 0)
+  await drag('mouseMoved', 6)
+  await drag('mouseMoved', 12)
+  check('拖动中实时预览，暂不入历史且不能保存', await page.evaluate('movement.position(50, true, true)'))
+  for (const type of ['keyDown', 'keyUp'])
+    await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', windowsVirtualKeyCode: 27 })
+  await drag('mouseReleased', 12)
+  check('Esc 恢复拖动前的文档，松手不会再提交', await page.evaluate('movement.position(38, true, true)'))
+  await drag('mousePressed', 0)
+  await drag('mouseMoved', 6)
+  await drag('mouseMoved', 12)
+  await drag('mouseReleased', 12)
   for (const [name, passed] of await page.evaluate('movement.verify()')) check(name, passed)
   await page.evaluate('movement.drawer()')
   const handle = '.queue-dock [data-part="toggle.gear"] button'
@@ -116,6 +126,10 @@ async function setup(ini) {
       await catalog.scan()
       await tick()
     },
+    position(x, undoDisabled, saveDisabled) {
+      return el('.layout-editor [name=x]').valueAsNumber === x &&
+        el('.layout-editor .undo').disabled === undoDisabled && el('.save-layout').disabled === saveDisabled
+    },
     async verify() {
       const result = []
       const x = () => el('.layout-editor [name=x]').valueAsNumber
@@ -126,7 +140,16 @@ async function setup(ini) {
       result.push(['拖动子图层只改本地坐标，选框与控件重合', selected() === 'play' && x() === 50 &&
         Math.abs(box('.design .selection').left - box('.design [data-part=play]').left) < 1])
       await click('.layout-editor .undo')
-      result.push(['撤销后播放键回到转盘中心', x() === 38])
+      result.push(['连续拖动只记一步，撤销后恢复干净草稿', this.position(38, true, true) && !el('.layout-editor .redo').disabled])
+      await select('.layout-editor [name=x]', '999')
+      result.push(['越界输入被拒绝，控件值和重做记录保留', this.position(38, true, true) && !el('.layout-editor .redo').disabled])
+      await click('.layout-editor .redo')
+      result.push(['重做恢复拖动终点，可保存', this.position(50, false, false)])
+      await click('.layout-editor .undo')
+      await select('.layout-editor [name=x]', '49')
+      result.push(['撤销后改属性会清掉旧的重做分支', this.position(49, false, false) && el('.layout-editor .redo').disabled])
+      await select('.layout-editor [name=x]', '50')
+      await click('.layout-editor .undo')
       await click('.layout-editor .redo')
       await select('[name=parent]', 'container.body')
       result.push(['更换父容器后仍在原位', x() === 50 && !!el('.design [data-part="container.body"] > [data-part=play]')])

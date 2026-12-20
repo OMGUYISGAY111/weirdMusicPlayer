@@ -60,6 +60,7 @@ dotnet run --project tools/download-check -c Release
 pnpm --filter renderer test # 测试使用 Node 22.18+ 的 TypeScript 类型擦除
 node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" # 从默认入口检查首屏和搜索栏点击（先 pnpm dev:web）
 node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" --compact # 临时配置和本地 WAV，检查两款皮肤、模式切换及歌单管理
+node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" --skin-containers # 用机芯检查图层折叠、拖动预览与取消、撤销重做及保存重开
 node tools/ui-check/searchBar.mjs --chrome "<chrome.exe 路径>" --skin-css # 临时配置中模拟文件读写和剪贴板，验证外部样式、选择器、预设与草稿隔离
 dotnet run --project tools/media-search-check # 离线检查第三站点的五条路径、代理选择、错误分类、响应解析与设置
 dotnet run --project tools/media-search-check -- --live # 实际请求所有注册站点，各取 3 条链接
