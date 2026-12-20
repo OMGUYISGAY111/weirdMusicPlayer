@@ -1,6 +1,6 @@
 import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
 import type { FeatureId } from '../features/registry'
-import type { IniSections } from './external'
+import type { IniSections, SkinAssets } from './external'
 import { isButtonArt } from './artwork'
 import { opensGroup, readInteractions, type Bindings, type Condition, type Gesture } from './interactions'
 
@@ -10,29 +10,68 @@ export const MAX_LAYOUT_SIZE = 4096
 export const PROGRESS_THUMB = { min: 10, ratio: 1.6 } as const
 export const DRAWER_PROGRESS = '--mp-drawer'
 
-// 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
-const features = ['volume', 'mode', 'search', 'queue', 'library', 'settings', 'more'] as const satisfies readonly (FeatureId | 'more')[]
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
-export const LAYOUT_PARTS = [
-  'play', 'previous', 'next', 'cover', 'title', 'artist', 'currenttime', 'duration', 'time',
-  'progress', 'mute', 'loading', 'error', 'image', 'label', 'shape', 'container', 'surface', 'visualizer', 'toggle', 'effects', 'stop', 'minimize', 'close', ...features,
-] as const
-type Part = typeof LAYOUT_PARTS[number]
-export const PART_NAMES = {
-  cover: '封面', play: '播放', previous: '上一首', next: '下一首', title: '标题', artist: '歌手',
-  currenttime: '当前时间', duration: '总时长', time: '时间', progress: '进度', mute: '静音',
-  loading: '加载提示', error: '错误提示', image: '图片', label: '文本', shape: '色块', container: '容器', surface: '独立表面', visualizer: '音乐可视化', toggle: '分组开关',
-  effects: '效果选择', stop: '停止', minimize: '最小化', close: '关闭窗口',
-  volume: '音量', mode: '播放模式', search: '搜索', queue: '队列', library: '歌单', settings: '设置', more: '更多',
-} satisfies Record<Part, string>
-export function repeatablePart(kind: Part) { return ['shape', 'label', 'image', 'container', 'surface', 'toggle'].includes(kind) }
-export function textPart(kind: Part) {
-  return ['title', 'artist', 'label', 'time', 'currenttime', 'duration', 'error', 'loading'].includes(kind)
+
+interface PartDefinition {
+  name: string
+  repeatable?: boolean
+  text?: boolean
+  animate?: boolean
+  hotspot?: boolean
+  requiresImage?: boolean
+  // 仅用于新增图层，旧配置的缺省尺寸仍由 parseLayout 决定。
+  size?: [number, number]
+  slider?: [keyof SkinAssets, string][]
 }
-export function canAnimate(kind: Part) { return kind === 'image' || kind === 'cover' || kind === 'shape' }
-export function canHotspot(kind: Part) { return ['toggle', 'stop', 'minimize', 'close', 'progress'].includes(kind) || isButtonArt(kind) }
-export function isLayoutFeature(kind: Part): kind is typeof features[number] {
-  return features.some(name => name === kind)
+
+// 可直接摆放的功能。行为、可用性和未摆放时的去向仍由功能层决定。
+const features = {
+  volume: { name: '音量', size: [144, 40], slider: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块']] },
+  mode: { name: '播放模式' },
+  search: { name: '搜索' },
+  queue: { name: '队列' },
+  library: { name: '歌单' },
+  settings: { name: '设置' },
+  more: { name: '更多' },
+} satisfies Partial<Record<FeatureId | 'more', PartDefinition>>
+
+const parts = {
+  play: { name: '播放' },
+  previous: { name: '上一首' },
+  next: { name: '下一首' },
+  cover: { name: '封面', animate: true },
+  title: { name: '标题', text: true },
+  artist: { name: '歌手', text: true },
+  currenttime: { name: '当前时间', text: true },
+  duration: { name: '总时长', text: true },
+  time: { name: '时间', text: true },
+  progress: { name: '进度', hotspot: true, size: [144, 8], slider: [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块']] },
+  mute: { name: '静音' },
+  loading: { name: '加载提示', text: true },
+  error: { name: '错误提示', text: true },
+  image: { name: '图片', repeatable: true, animate: true, requiresImage: true },
+  label: { name: '文本', repeatable: true, text: true },
+  shape: { name: '色块', repeatable: true, animate: true },
+  container: { name: '容器', repeatable: true, size: [160, 96] },
+  surface: { name: '独立表面', repeatable: true },
+  visualizer: { name: '音乐可视化' },
+  toggle: { name: '分组开关', repeatable: true, hotspot: true },
+  effects: { name: '效果选择' },
+  stop: { name: '停止', hotspot: true },
+  minimize: { name: '最小化', hotspot: true },
+  close: { name: '关闭窗口', hotspot: true },
+  ...features,
+} satisfies Record<string, PartDefinition>
+type Part = keyof typeof parts
+export const PART_DEFINITIONS: Readonly<Record<Part, PartDefinition>> = parts
+export const LAYOUT_PARTS = Object.keys(parts) as Part[]
+export const PART_NAMES = Object.fromEntries(LAYOUT_PARTS.map(k => [k, parts[k].name])) as Record<Part, string>
+export function repeatablePart(kind: Part) { return !!PART_DEFINITIONS[kind].repeatable }
+export function textPart(kind: Part) { return !!PART_DEFINITIONS[kind].text }
+export function canAnimate(kind: Part) { return !!PART_DEFINITIONS[kind].animate }
+export function canHotspot(kind: Part) { return !!PART_DEFINITIONS[kind].hotspot || isButtonArt(kind) }
+export function isLayoutFeature(kind: Part): kind is keyof typeof features {
+  return Object.hasOwn(features, kind)
 }
 export const DECORATIONS = ['art-1', 'art-2', 'art-3', 'art-4', 'art-5', 'art-6', 'art-7', 'art-8'] as const
 export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
@@ -229,7 +268,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const align = f.values.get('align')?.toLowerCase() ?? 'left'
     if (align !== 'left' && align !== 'right' && align !== 'center') return f.invalid('align')
     const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
-    const positionMap = kind === 'progress' || kind === 'volume' ? DECORATIONS.find(key => key === map) : undefined
+    const positionMap = PART_DEFINITIONS[kind].slider ? DECORATIONS.find(key => key === map) : undefined
     if (map && !positionMap) {
       const reason = '仅限进度和音量，请选择装饰图 PNG'
       if (!warn) f.invalid('positionmap', reason)
@@ -239,7 +278,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const hotspot = f.flag('hotspot', false)
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
     const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : DECORATIONS.find(asset => asset === src)
-    if (kind === 'image' && !source) f.invalid('source')
+    if (PART_DEFINITIONS[kind].requiresImage && !source) f.invalid('source')
     const rotation = f.number('rotation', -360, 360, 0)
     if ((kind === 'surface' || kind === 'container') && rotation) f.invalid('rotation')
     const spinRPM = f.number('spinrpm', -120, 120, 0)

@@ -5,7 +5,7 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId } from '@/skins/external'
-import { PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
 import { type Slot, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey, parentName } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
@@ -66,7 +66,7 @@ const groups = computed(() => groupsFor(items.value))
 const images = computed(() => DECORATIONS.filter(key => assets.value[key]))
 const sizes = shallowRef<ArtworkSizes>({})
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
-  (kind !== 'image' || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
+  (!PART_DEFINITIONS[kind].requiresImage || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
 const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, section]) => {
   if (['skin', 'window', 'colors'].includes(key) || items.value.some(p => p.key === key)) return []
   const parent = parentKey(section.entries.get('parent')?.value)
@@ -169,8 +169,10 @@ function add(key: string) {
   const parent = container ?? canvas.items.find(p => p.kind === 'surface' && p.key === selected.value)
     ?? canvas.items.find(p => p.kind === 'surface')
   const area = parent ?? canvas
-  const width = Math.min(area.width, kind === 'container' ? 160 : textPart(kind) || kind === 'progress' || kind === 'volume' ? 144 : 40)
-  const height = Math.min(area.height, kind === 'container' ? 96 : kind === 'progress' ? 8 : textPart(kind) ? 28 : 40)
+  const definition = PART_DEFINITIONS[kind]
+  const [w, h] = definition.size ?? (definition.text ? [144, 28] : [40, 40])
+  const width = Math.min(area.width, w)
+  const height = Math.min(area.height, h)
   const fields: Record<string, number | string> = {
     X: (container ? 0 : parent?.x ?? 0) + Math.floor((area.width - width) / 2),
     Y: (container ? 0 : parent?.y ?? 0) + Math.floor((area.height - height) / 2), Width: width, Height: height,
@@ -179,7 +181,7 @@ function add(key: string) {
   if (kind === 'surface' && !parent) Object.assign(fields, { X: 0, Y: 0, Width: canvas.width, Height: canvas.height })
   if (kind === 'label') fields.Text = '新文本'
   if (kind === 'shape') fields.Background = '#9183ed'
-  if (kind === 'image') fields.Source = images.value[0]
+  if (definition.requiresImage) fields.Source = images.value[0]
   change(editSection(current, name, fields), name)
 }
 function hide() {

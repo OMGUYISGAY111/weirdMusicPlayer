@@ -64,6 +64,9 @@ app端/
 
 ## 皮肤布局编辑器
 
+自由布局在 `skins/layout.ts` 的 `PART_DEFINITIONS` 登记名称、重复、文本、旋转、热区、图片要求和滑杆素材。添加菜单、参数校验、素材面板和速查表共用这些声明。新建尺寸只用于放入画布，旧 INI 缺省尺寸继续按原规则解析。功能类组件仍由 `FeatureSlot` 实际挂载时占位，纯视觉图层不影响更多菜单。
+
+
 每次打开 `SkinLayoutEditor.vue` 都创建一份独立的 [useLayoutDocument](../renderer/src/skins/editor/useLayoutDocument.ts) 草稿。INI 原文和图片差异共同参与撤销，最多保留 80 步。选中项、缩放和模拟播放状态由界面管理。
 
 属性修改通过 `apply` 校验后生效。拖动从按下时的文档计算每一帧，越界保留最近的有效预览，松手只记一步，取消或回到起点不清空重做记录。保存沿用皮肤目录的 `saveDraft`，继续检查外部修改。

@@ -77,7 +77,7 @@
 | 32 | 外部皮肤文件与图片协议 | `host/SkinLibrary.cs` → `Scan` 和 `Create` 共用当前数据目录的图片快照 | 1 处扫描 | ✅ 已收编 |
 | 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 和 `parseSkinFolders` 定义可用素材并解析配置，`SkinView.vue` 解码后通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
 | 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
-| 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
+| 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `PART_DEFINITIONS` 登记组件能力与新建尺寸，`parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
 | 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转，`skins/PositionMap.vue` 统一处理进度和音量的灰度取值与点亮 | 1 处计算 | ✅ 已收编 |
 | 37 | 皮肤按钮状态图 | `renderer/src/skins/artwork.ts` 的 `buttonKeys` 派生文件名，`ButtonArtwork.vue` 处理按下、悬停和普通图标的显示顺序 | 1 处选图 | ✅ 已收编 |
 | 38 | 皮肤随播放旋转 | `renderer/src/skins/layout.ts` 校验 `SpinRPM`，`SkinView.vue` 根据 `player.playing` 统一控制 `mp-spin` | 1 处动画 | ✅ 已收编 |
@@ -189,7 +189,7 @@ Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'string SaveFile\
 # 46 皮肤音乐响应
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const MUSIC_CHANNELS','function musicSource','function createMeter','\.createAnalyser\(','function musicChannels'
 # 47 布局编辑与保存
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const LAYOUT_PARTS','function dragBox\(','function dragCanvas\(','function zoomAt\(','const collapsedLayers =','function useLayoutDocument\(','function remember\(before:','function editSection\(','function saveDraft\(','host\.saveSkinLayout\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const PART_DEFINITIONS', 'const LAYOUT_PARTS','function dragBox\(','function dragCanvas\(','function zoomAt\(','const collapsedLayers =','function useLayoutDocument\(','function remember\(before:','function editSection\(','function saveDraft\(','host\.saveSkinLayout\('
 # 48 图层换图
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function chooseImage\(','function decodeArtwork\(','function buttonKeys\('
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'byte\[\]> ReadEdits\(','string SaveSkinLayoutWithImages\('

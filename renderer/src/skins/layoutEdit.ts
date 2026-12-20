@@ -1,7 +1,7 @@
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections, type SkinAssets } from './external'
 import { allowsOverflow, canvasBox, parentName, partExtent } from './layoutGeometry'
-import { MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { PART_DEFINITIONS, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -179,18 +179,18 @@ function button(name: ButtonArt, label: string): [Slot, string][] {
 }
 export function imageSlots(layout: SkinLayout, item?: SkinPart): [Slot, string][] {
   const map: [Slot, string] = ['positionMap', '灰度位置图']
-  if (item?.hotspot && (item.kind === 'progress' || item.kind === 'volume')) return [map]
+  const slider = item && PART_DEFINITIONS[item.kind].slider
+  if (item?.hotspot && slider) return [map]
   if (item?.hotspot || item?.inline || (item && ['visualizer', 'effects', 'stop', 'minimize', 'close'].includes(item.kind))) return []
   const kind = item?.kind
   if (!kind) return layout.split ? [] : [['background', '画布背景']]
   if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
-  if (kind === 'mute' || kind === 'volume') {
-    const slots: [Slot, string][] = kind === 'volume' ? [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块'], map] : []
-    if (kind === 'volume' && hasSeparateMute(layout)) return slots
-    return [...slots, ...button('volume', '音量'), ...button('mute', '静音')]
+  if (slider || kind === 'mute') {
+    const slots: [Slot, string][] = slider ? [...slider, map] : []
+    if (kind === 'mute' || (kind === 'volume' && !hasSeparateMute(layout))) slots.push(...button('volume', '音量'), ...button('mute', '静音'))
+    return slots
   }
   if (isButtonArt(kind)) return button(kind, '按钮')
-  if (kind === 'progress') return [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块'], map]
   if (kind === 'cover') return [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']]
   return [['source', '图层图片']]
 }

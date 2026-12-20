@@ -17,7 +17,7 @@ after(() => vite.close())
 afterEach(() => { delete globalThis.window })
 const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalog.ts')
 const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
-const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork, imageSlots } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
 const { useLayoutDocument } = await vite.ssrLoadModule('/src/skins/editor/useLayoutDocument.ts')
 const { canvasBox } = await vite.ssrLoadModule('/src/skins/layoutGeometry.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
@@ -26,6 +26,19 @@ const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 
 const { runActions, activeBindings, matchesCondition } = await vite.ssrLoadModule('/src/skins/interactions.ts')
 const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
+test('布局定义驱动滑杆素材、功能占位和图片能力', async () => {
+  const { PART_DEFINITIONS, canAnimate, repeatablePart, isLayoutFeature } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const { layout } = layoutDocument('[Window]\nWidth=480\nHeight=160\n[Play]\n[Progress]\n[Volume]\n[Mute]\n[Image.a]\nSource=art-1')
+  const keys = kind => imageSlots(layout, layout.items.find(p => p.kind === kind)).map(([key]) => key)
+  assert.deepEqual(keys('progress'), ['progress-track', 'progress-fill', 'progress-thumb', 'positionMap'])
+  assert.deepEqual(keys('volume'), ['volume-track', 'volume-thumb', 'positionMap'])
+  assert.equal(isLayoutFeature('volume'), true)
+  assert.equal(isLayoutFeature('progress'), false)
+  assert.equal(canAnimate('image') && repeatablePart('image'), true)
+  assert.deepEqual(PART_DEFINITIONS.progress.size, [144, 8])
+  assert.equal(layout.items.find(p => p.kind === 'progress').height, 6)
+})
+
 test('速查表覆盖真实清单，并按当前图层、分组、素材和样式变化', async () => {
   const { referenceSections } = await vite.ssrLoadModule('/src/skins/reference.ts')
   const { LAYOUT_PARTS, DRAWER_PROGRESS } = await vite.ssrLoadModule('/src/skins/layout.ts')
