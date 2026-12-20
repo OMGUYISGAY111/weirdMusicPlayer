@@ -258,7 +258,7 @@ async function checkSkinControls(page, check) {
   await run(`
     const { useSkinCatalog } = await import('/src/skins/catalog.ts')
     const { parseSkinFolders } = await import('/src/skins/external.ts')
-    const folder = { name: 'targets', ini: ${JSON.stringify(ini + '\n[Toggle.extra]\nX=220\nWidth=24\nHeight=48\nSource=art-1')}, assets: {} }
+    const folder = { name: 'targets', ini: ${JSON.stringify(ini + '\n[Toggle.extra]\nX=220\nWidth=24\nHeight=48\nSource=art-1\nClosedSource=art-2')}, assets: {} }
     window.hostApi.listSkins = async () => JSON.stringify({ folders: [folder], warnings: [] })
     window.hostApi.saveSkinLayout = async (_name, _create, _before, text) => { folder.ini = text; return '' }
     const { definitions } = parseSkinFolders({ folders: [folder], warnings: [] })
@@ -269,6 +269,8 @@ async function checkSkinControls(page, check) {
     definitions[0].assets['art-1'] = canvas.toDataURL()
     definitions[0].assets.settings = definitions[0].assets['settings-hover'] =
       definitions[0].assets['settings-pressed'] = canvas.toDataURL()
+    canvas.getContext('2d').clearRect(0, 0, 8, 8)
+    definitions[0].assets['art-2'] = canvas.toDataURL()
     await useSkinCatalog().refresh(async () => definitions)
     settings.selectSkin(definitions[0].id)
     await tick()
@@ -293,6 +295,17 @@ async function checkSkinControls(page, check) {
     check(label, sizes && sizes[0][2] > 0 && sizes[0].every((v, i) => Math.abs(v - sizes[1][i]) < .1), sizes)
   }
   await checkSwitchArt('普通分组开关图片按控件尺寸显示', '.queue-dock [data-part="toggle.extra"] button', 100)
+  check('常显开关按目标组切换收起图和展开图', await run(`
+    const button = find('.queue-dock [data-part="toggle.extra"] button')
+    const matches = key => button.querySelector('img')?.src === settings.activeSkin.assets[key]
+    const closed = matches('art-2')
+    button.click()
+    await tick()
+    const open = matches('art-1')
+    button.click()
+    await tick()
+    return closed && open && matches('art-2')
+  `))
   const mute = '.queue-dock [data-part="mute"] button'
   const { cx, cy } = await page.box(mute)
   const mouse = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left',

@@ -224,8 +224,10 @@ function isClosed(item: SkinPart) {
   return !editing && !!item.group && !expanded.value.has(item.group)
 }
 function switchArt(item: SkinPart) {
-  const key = isClosed(item) && item.closedSource || item.source
-  return key && art.value[key]
+  if (!editing && item.target && !expanded.value.has(item.target) && item.closedSource) {
+    return art.value[item.closedSource] ?? (item.source && art.value[item.source])
+  }
+  return item.source && art.value[item.source]
 }
 const visible = computed(() => placed.value.filter(({ item }) =>
   (editing || matchesCondition(item.visibleWhen, player)) && (item.closed || !isClosed(item))))
