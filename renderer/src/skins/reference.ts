@@ -1,3 +1,4 @@
+import { BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS, type MusicLevels } from '@/playback/music'
 import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
 import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, groupsFor } from './interactions'
@@ -57,7 +58,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       note: '用于 skin.ini 的自由布局。可重复的组件用不同后缀命名。画布内必须保留可见的 [Play]。',
       rows: LAYOUT_PARTS.map(kind => entry(`[${kind}${repeatablePart(kind) ? '.1' : ''}]`, [
         PART_NAMES[kind], repeatablePart(kind) && '可重复', canBind(kind) && '手势', canHide(kind) && '条件显示',
-        canHotspot(kind) && '热区', canAnimate(kind) && '旋转绑定',
+        canHotspot(kind) && '热区', canAnimate(kind) && '数值绑定',
       ].filter(Boolean).join(' · '))),
     },
     {
@@ -104,7 +105,11 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry(`[Toggle.${group}]\nX=120\nClosedX=20\nText=拖动`, '可拖动开关 · 未写 Group 时跟随自己的目标组'),
         entry('ClosedX=0\nClosedY=0', '分组收起位置 · 有独立表面时还需 AlphaClip=1'),
         entry('SpinRPM=6', '随播放每分钟旋转 6 圈，负数反向'),
-        entry('Bind=Progress\nRotationFrom=-30\nRotationTo=30', '旋转绑定 · 跟随进度，可改用 Volume'),
+        ...BIND_TARGETS.map(({ name, label, from, to }) => {
+          const keys = bindingKeys(name)
+          return entry(`${keys.source}=Progress\n${keys.from}=${from}\n${keys.to}=${to}\n${keys.inputFrom}=0\n${keys.inputTo}=1`,
+            label + '绑定 · 可选 ' + sourceNames.join(' / ') + '，输入为 0–1')
+        }),
         entry('PlayingOpacity=1\nPlayingRotation=15\nTransition=300', '播放时的不透明度、角度与过渡毫秒数'),
         ...EASINGS.map(value => entry('Easing=' + value, '过渡曲线')),
         ...Object.entries(VISUALIZERS).map(([key, label]) => entry('Effect=' + key, '音乐可视化 · ' + label)),

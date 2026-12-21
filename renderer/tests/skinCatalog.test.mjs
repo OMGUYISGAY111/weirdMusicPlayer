@@ -374,6 +374,58 @@ test('转速和静态角度分别解析，装饰可逆转，按钮和裁切面�
   }
 })
 
+test('同层四种映射支持反向、限幅、归位和单独清空，沿用 CSS 的进度和有效音量', async () => {
+  const { resolvePose, BIND_SOURCES, bindingKeys } = await vite.ssrLoadModule('/src/skins/bindings.ts')
+  const { PLAYBACK_VARIABLES } = await vite.ssrLoadModule('/src/skins/skinCss.ts')
+  for (const [name, source] of Object.entries(BIND_SOURCES)) assert.equal(source, PLAYBACK_VARIABLES['--mp-' + name])
+  const doc = layoutDocument(`[Window]
+Width=320
+Height=100
+[Play]
+[Shape.arm]
+Rotation=-4
+PlayingRotation=13
+Opacity=0
+PlayingOpacity=0.9
+Bind=Progress
+RotationFrom=0
+RotationTo=20
+OffsetXBind=PROGRESS
+OffsetXInputFrom=0.25
+OffsetXInputTo=0.75
+OffsetXFrom=0
+OffsetXTo=100
+OffsetYBind=Volume
+OffsetYInputFrom=1
+OffsetYInputTo=0
+OffsetYFrom=0
+OffsetYTo=-40
+OpacityBind=Volume
+OpacityFrom=1
+OpacityTo=0`)
+  const pose = (playing, value, effectiveVolume, layer = doc) =>
+    resolvePose(layer.layout.items[1], { playing, effectiveVolume }, { value })
+  assert.deepEqual(pose(false, 0, 0), { Rotation: -4, OffsetX: 0, OffsetY: -40, Opacity: 1 })
+  assert.deepEqual(pose(true, .5, .75), { Rotation: 23, OffsetX: 50, OffsetY: -10, Opacity: .25 })
+  assert.deepEqual(pose(true, 1, 1), { Rotation: 33, OffsetX: 100, OffsetY: 0, Opacity: 0 })
+  const reset = layoutDocument(editSection(doc, 'shape.arm', Object.fromEntries(
+    Object.values(bindingKeys('Opacity')).map(key => [key, '']))))
+  assert.deepEqual(pose(true, .5, .75, reset), { Rotation: 23, OffsetX: 50, OffsetY: -10, Opacity: .9 })
+  assert.equal(pose(false, .5, 1, reset).Opacity, 0)
+})
+
+test('数值绑定对范围、缺项、图层类型和未知来源给出原行诊断', () => {
+  const base = '[Window]\nWidth=320\nHeight=100\n[Play]\n'
+  const valid = 'OffsetXBind=Progress\nOffsetXFrom=0\nOffsetXTo=1'
+  for (const bad of ['OffsetXBind=Script', 'OffsetXFrom=42', 'OpacityBind=Volume\nOpacityFrom=0\nOpacityTo=2',
+    valid + '\nOffsetXInputFrom=1', valid + '\nOffsetXInputTo=-1', valid.replace('To=1', 'To=4097')]) {
+    assert.throws(() => layoutDocument(base + '[Cover]\n' + bad), /第 \d+ 行 \[Cover\]/)
+  }
+  assert.throws(() => layoutDocument(base + valid), /仅支持 Image/)
+  assert.equal(layoutDocument(base + '[Cover]\nBind=\nRotationFrom=\nRotationTo=').layout.items[1].motion, undefined)
+  assert.equal(layoutDocument(base + '[Cover]\nOpacity=0\nOpacityBind=Volume\nOpacityFrom=0\nOpacityTo=1').layout.items.length, 2)
+})
+
 test('运动支点允许在图层外，隐藏的灯可以随播放亮起，绑定与过渡参数受限', () => {
   const base = '[Window]\nWidth=300\nHeight=100\n[Play]\nX=100\n'
   const valid = readLayout(base + `[Shape.Lamp]
@@ -389,7 +441,7 @@ RotationTo=-45`)
   assert.deepEqual(valid.issues, [])
   assert.deepEqual(valid.definitions[0].layout.items[1].motion, {
     originX: 18, originY: -12, playingOpacity: 1, playingRotation: 0,
-    transition: 600, easing: 'ease-in-out', binding: { source: 'volume', from: 45, to: -45 },
+    transition: 600, easing: 'ease-in-out', bindings: { Rotation: { source: 'volume', from: 45, to: -45, inputFrom: 0, inputTo: 1 } },
   })
   for (const field of ['OriginX=1px', 'OriginY=4097', 'PlayingOpacity=-1', 'PlayingRotation=361',
     'Transition=-1', 'Transition=60001', 'Easing=linear;color:red', 'Bind=Script',

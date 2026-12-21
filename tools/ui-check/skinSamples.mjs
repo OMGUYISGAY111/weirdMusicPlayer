@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 // 每款样本显式列出必需文件，文件被误删时直接报告路径。
 export async function checkSkinSamples(page, check) {
   const images = {}
-  const folders = ['薄荷横条', '夜航唱片', '橘色磁带', '轻触', '游标', '声浪', '潮汐', 'IRIS'].map(name => {
+  const folders = ['薄荷横条', '夜航唱片', '橘色磁带', '仪表', '轻触', '游标', '声浪', '潮汐', 'IRIS'].map(name => {
     const read = file => readFileSync(new URL('../../examples/skins/' + name + '/' + file, import.meta.url))
     const assets = {}
     const keys = name === 'IRIS' ? ['background', 'art-1', 'art-2', 'art-3', 'art-4']
@@ -130,6 +130,21 @@ async function exercise({ folders, images }) {
   await expect('磁带替换唱片，卷轴转速不同', () =>
     !part('shape.arm') && part('image.cassette')?.querySelector('img')?.naturalWidth &&
     spin('shape.lefta') && spin('shape.righta') && spin('shape.lefta') !== spin('shape.righta'))
+  await select('仪表')
+  const volume = part('volume').querySelector('input')
+  const setVolume = value => {
+    volume.value = value
+    volume.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const previous = volume.value
+  setVolume(volume.min)
+  await expect('仪表最低音量时指针和灯光复位', () =>
+    part('shape.needle').style.transform === 'rotate(-60deg)' && part('shape.lamp').style.opacity === '0.15')
+  setVolume(volume.max)
+  await expect('仪表满音量时指针反向、灯光点亮，未知时长的游标在起点', () =>
+    part('shape.needle').style.transform === 'rotate(60deg)' && part('shape.lamp').style.opacity === '1' &&
+    getComputedStyle(part('shape.cursor').querySelector('.visual')).left === '0px')
+  setVolume(previous)
   await select('轻触')
   await expect('轻触初始隐藏歌手', () => !part('artist')?.getClientRects().length)
   part('cover').click()

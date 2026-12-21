@@ -7,6 +7,7 @@ import { formatTimecode } from '@/lib/format'
 import { useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
+import { resolvePose } from './bindings'
 import { useSkinMotion } from './useSkinMotion'
 import { useDrawerDrag } from './useDrawerDrag'
 import { ancestors, groupLayers } from './layoutGeometry'
@@ -185,19 +186,13 @@ function placement(item: SkinPart): CSSProperties {
     '--mp-spin-direction': item.spinRPM < 0 ? 'reverse' : undefined,
   }
 }
-// 有播放角度的唱针在暂停时归位。独立仪表不受播放开关影响。
 function pose(item: SkinPart): CSSProperties {
-  const motion = item.motion
-  const playing = motion && player.playing
-  let angle = playing ? motion.playingRotation ?? item.rotation : item.rotation
-  const binding = motion?.binding
-  if (binding && (playing || motion.playingRotation === undefined)) {
-    const value = binding.source === 'progress' ? ratio.value : player.effectiveVolume
-    angle += binding.from + (binding.to - binding.from) * value
-  }
+  const { Rotation, Opacity, OffsetX, OffsetY } = resolvePose(item, player, ratio)
   return {
-    opacity: playing ? motion.playingOpacity ?? item.opacity : item.opacity,
-    transform: angle || motion ? `rotate(${angle}deg)` : undefined,
+    opacity: Opacity,
+    transform: Rotation || item.motion ? `rotate(${Rotation}deg)` : undefined,
+    '--mp-offset-x': OffsetX ? units(OffsetX) : undefined,
+    '--mp-offset-y': OffsetY ? units(OffsetY) : undefined,
   }
 }
 const drawerGroups = computed(() => new Set(layout.items.filter(isDrawerHandle).map(item => item.group)))

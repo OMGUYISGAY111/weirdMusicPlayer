@@ -1,3 +1,4 @@
+import { BIND_TARGETS, bindingKeys, sourceNames, type MotionBindings } from './bindings'
 import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
 import type { FeatureId } from '../features/registry'
 import type { IniSections, SkinAssets } from './external'
@@ -109,7 +110,7 @@ interface Motion {
   playingOpacity?: number
   transition: number
   easing: typeof EASINGS[number]
-  binding?: { source: 'progress' | 'volume'; from: number; to: number }
+  bindings: MotionBindings
 }
 
 interface Box {
@@ -218,21 +219,37 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       const playingOpacity = optional('playingopacity', 0, 1)
       const transition = optional('transition', 0, 60000) ?? 0
       const raw = read('easing')?.toLowerCase() ?? 'ease'
-      const source = read('bind')?.toLowerCase()
-      const from = optional('rotationfrom', -360, 360)
-      const to = optional('rotationto', -360, 360)
+      const bindings: MotionBindings = {}
+      for (const target of BIND_TARGETS) {
+        const keys = bindingKeys(target.name)
+        const key = keys.source.toLowerCase()
+        const from = keys.from.toLowerCase(), to = keys.to.toLowerCase()
+        const start = keys.inputFrom.toLowerCase(), end = keys.inputTo.toLowerCase()
+        const sourceName = values.get(key)?.toLowerCase()
+        // 编辑器清空键以保留原始行和注释。整组为空时不启用动画。
+        if (!sourceName) {
+          const extra = [from, to, start, end].find(field => values.get(field))
+          if (extra) return invalid(extra, '需要指定 ' + keys.source)
+          continue
+        }
+        read(key)
+        const source = sourceNames.find(name => name === sourceName)
+        if (!source) return invalid(key, '请使用 ' + sourceNames.join(' 或 '))
+        if (!values.get(from) || !values.get(to))
+          return invalid(key, '请同时填写 ' + keys.from + ' 和 ' + keys.to)
+        const inputFrom = values.get(start) ? number(start, 0, 1) : 0
+        const inputTo = values.get(end) ? number(end, 0, 1) : 1
+        if (inputFrom === inputTo) return invalid(values.get(end) ? end : start, '输入起点和终点不能相同')
+        bindings[target.name] = {
+          source, inputFrom, inputTo,
+          from: number(from, target.min, target.max),
+          to: number(to, target.min, target.max),
+        }
+      }
       if (!configured) return
       const easing = EASINGS.find(value => value === raw || value.replaceAll('-', '') === raw)
       if (!easing) return invalid('easing', `请使用 ${EASINGS.join('、')}`)
-      let binding: Motion['binding']
-      if (source !== undefined) {
-        if (source !== 'progress' && source !== 'volume') return invalid('bind', '请使用 Progress 或 Volume')
-        if (from === undefined || to === undefined) return invalid('bind', '请同时填写 RotationFrom 和 RotationTo')
-        binding = { source, from, to }
-      } else if (from !== undefined || to !== undefined) {
-        invalid(from !== undefined ? 'rotationfrom' : 'rotationto', '需要指定 Bind')
-      }
-      return { originX, originY, playingRotation, playingOpacity, transition, easing, binding }
+      return { originX, originY, playingRotation, playingOpacity, transition, easing, bindings }
     }
     return { values, invalid, number, flag, color, box, motion }
   }
@@ -317,7 +334,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     }
     const opacity = f.number('opacity', 0, 1, 1)
     const motion = f.motion(kind, box)
-    if (!opacity && !motion?.playingOpacity) return
+    if (!opacity && !motion?.playingOpacity && !motion?.bindings.Opacity) return
     const target = kind === 'toggle' ? f.values.get('target')?.toLowerCase() ?? name.slice(kind.length + 1) : undefined
     const closedX = f.values.get('closedx')
     const closedY = f.values.get('closedy')

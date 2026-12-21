@@ -294,7 +294,14 @@ Easing = EaseOut
 | `PlayingRotation`、`PlayingOpacity` | 播放时的基础角度和透明度。省略时沿用 `Rotation` 和 `Opacity`。角度 −360 到 360 度，透明度 0–1。 |
 | `Transition`、`Easing` | 过渡时长用毫秒，0–60000，默认 0。缓动可填 `Linear`、`Ease`（默认）、`EaseIn`、`EaseOut`、`EaseInOut`。 |
 | `Bind` | `Progress` 跟随歌曲进度，无法获取有效进度时按 0 处理。`Volume` 跟随实际音量，静音按 0 处理。 |
-| `RotationFrom`、`RotationTo` | 与 `Bind` 一起填写。分别指定 0% 和 100% 对应的角度偏移，各为 −360 到 360 度，允许倒序。 |
+| `RotationFrom`、`RotationTo` | 与 `Bind` 一起填写。分别指定输入起点和终点对应的角度偏移，各为 −360 到 360 度，允许倒序。 |
+| `OffsetXBind`、`OffsetXFrom`、`OffsetXTo` | 水平偏移，设计像素 −4096 到 4096。用 `OffsetY` 替换前缀可配置垂直偏移。向右、向下为正。 |
+| `OpacityBind`、`OpacityFrom`、`OpacityTo` | 不透明度 0–1。绑定生效时覆盖 `Opacity` 和 `PlayingOpacity`，清空绑定后恢复原值。 |
+| `RotationInputFrom`、`RotationInputTo` | 默认 0 和 1。其他目标用 `OffsetX`、`OffsetY` 或 `Opacity` 替换 `Rotation`。 |
+
+四种绑定可以共存，各自选择 `Progress` 或 `Volume`。输入区间两端在 0–1 之间，不能相同。输入和输出都允许倒序，超出输入区间时停在对应端点。每组需要来源和两个输出值，清空整组即解除绑定。非法来源、缺项或越界会报告区块和行号，播放器按原规则回退。
+
+[仪表](../examples/skins/仪表/skin.ini)的指针跟随音量，灯光在音量达到 20% 时全亮。进度游标用 `OffsetXBind=Progress`、`OffsetXFrom=0`、`OffsetXTo=396` 走完 396 像素的轨道。偏移沿图层自身的坐标轴移动内部外观，再随外层一起旋转、跟随抽屉和皮肤缩放。它不改变原始选框、点击位置、画布尺寸或裁切范围。手势应放在固定热区上。皮肤 CSS 变换和 `SpinRPM` 仍作用在内部，CSS 不透明度与外层不透明度相乘。`Transition` 只平滑外层角度和不透明度。
 
 **唱针如何归位**　绑定的角度偏移加在基础角度上。单独用 `Bind` 时，暂停后指针仍跟随数值。同时写了 `PlayingRotation` 时，只在播放期间叠加偏移，暂停时回到 `Rotation`。
 

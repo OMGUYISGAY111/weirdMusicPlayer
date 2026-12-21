@@ -83,7 +83,7 @@
 | 38 | 皮肤随播放旋转 | `renderer/src/skins/layout.ts` 校验 `SpinRPM`，`SkinView.vue` 根据 `player.playing` 统一控制 `mp-spin` | 1 处动画 | ✅ 已收编 |
 | 39 | 皮肤缩放范围、按皮肤存档与拖动 | `renderer/src/stores/settings.ts` 的 `SKIN_SCALE`、`setSkinScale` 与 `skinFactor` 提供倍率，`components/QueuePlayer.vue` 的 `resizeSkin` 处理边缘拖动 | 1 处存档和范围校验 | ✅ 已收编 |
 | 40 | 皮肤制作模式和配置诊断 | `host/MainForm.cs` 的 `SetSkinPreview` 通知文件变化，`renderer/src/skins/catalog.ts` 合并刷新，`external.ts` 的 `IniSection` 记录实际读取的键和行号 | 1 处监听，沿用原扫描与解析 | ✅ 已收编 |
-| 41 | 自由布局支点、状态过渡与角度绑定 | `renderer/src/skins/layout.ts` 的 `motion` 校验参数，`LayoutPlayer.vue` 的 `pose` 从 `useProgress` 和 `SkinPlayer` 派生角度与透明度 | 1 处校验和派生 | ✅ 已收编 |
+| 41 | 自由布局支点、状态过渡与数值绑定 | `renderer/src/skins/layout.ts` 的 `motion` 校验参数，`skins/bindings.ts` 的 `BIND_SOURCES`、`BIND_TARGETS`、`bindingKeys` 和 `resolvePose` 统一提供信号、目标、配置键与映射结果 | 1 处校验和派生 | ✅ 已收编 |
 | 42 | 外部皮肤 CSS | `renderer/src/skins/skinCss.ts` 的 `compileSkinCss` 校验规则，`useSkinCss` 隔离实例，`SkinView.vue` 提供播放数据 | 1 处编译与挂载 | ✅ 已收编 |
 | 43 | CSS 编辑与模拟播放 | `renderer/src/components/SkinCssEditor.vue` 管理草稿与预设，`skins/useSkinPreview.ts` 提供独立快照，`skinCss.ts` 的 `partSelector` 从实际图层生成选择器 | 复用皮肤视图与播放状态派生 | ✅ 已收编 |
 | 44 | 皮肤 CSS 与布局文件保存 | `host/SkinLibrary.cs` 的 `SaveFile` 检查目录、原文和大小，`skins/catalog.ts` 的 `saveDraft` 复用 `externalSkinId` 并检查扫描结果 | 1 处写入 | ✅ 已收编 |
@@ -102,7 +102,7 @@
 | 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions` 和 `actionOptions` 定义允许的绑定，`components/skin-editor/SkinInteractionEditor.vue` 编排动作、条件和等待，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`skins/useSkinMotion.ts` 的 `useSkinMotion` 按实例和分组管理过渡等待与取消 | 1 处执行 | ✅ 已收编 |
-| 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 同时提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
+| 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 复用 `BIND_SOURCES` 提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
 | 61 | 设置页皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`SkinThumbnail.vue` 复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
 | 62 | IRIS 实验与试听音频 | `experiments/Iris.vue` 的 `irisForm` 从播放与展开状态派生，`playback/demoTone.ts` 的 `createDemoTone` 生成试听文件 | 复用 `usePlayer` 与 `useProgress`，测试页共用琶音 | ✅ 已收编 |
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
@@ -179,8 +179,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 40 制作模式与诊断
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'new FileSystemWatcher','SetSkinPreview\('
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'class IniSection','function scheduleScan\(','function togglePreview\('
-# 41 支点、状态过渡和角度绑定
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function motion\(','function pose\(','const EASINGS =','binding\.from'
+# 41 支点、状态过渡和数值绑定
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function motion\(','function pose\(','const EASINGS =','const BIND_SOURCES =','const BIND_TARGETS =','function bindingKeys\(','function resolvePose\('
 # 42 外部皮肤 CSS
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function compileSkinCss','function useSkinCss','adoptedStyleSheets\.push'
 # 43–45 编辑器、保存和复制文本

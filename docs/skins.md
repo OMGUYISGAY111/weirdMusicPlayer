@@ -51,7 +51,7 @@
 
 在 `[Image.名称]`、`[Cover]` 或 `[Shape.名称]` 中设置 `SpinRPM = 8`，播放时每分钟顺时针旋转 8 圈。暂停时保持角度，恢复后继续。填负数反转，填 0 关闭。经典简约的封面和自由布局均尊重系统的减少动态效果偏好。
 
-同一组图层支持[旋转支点、播放过渡和数值绑定](skin-layout.md#旋转支点播放过渡和数值绑定)。用 `OriginX`、`OriginY` 定位支点，`PlayingRotation`、`PlayingOpacity` 指定播放时的角度和透明度。`Bind=Progress` 复用进度条的比例，`Bind=Volume` 读取静音后的实际音量。INI 的过渡只控制角度和透明度，既有控件的命中区域和桌面裁切保持固定。
+同一组图层支持[旋转支点、播放过渡和数值绑定](skin-layout.md#旋转支点播放过渡和数值绑定)。用 `OriginX`、`OriginY` 定位支点，`PlayingRotation`、`PlayingOpacity` 指定播放时的角度和透明度。`Bind=Progress` 复用进度条的比例，`Bind=Volume` 读取静音后的实际音量。也能用同一组数据驱动水平偏移、垂直偏移和不透明度，见[仪表](../examples/skins/仪表/skin.ini)。INI 的过渡只控制角度和透明度，既有控件的命中区域和桌面裁切保持固定。
 
 ### 用一张 PNG 制作皮肤
 

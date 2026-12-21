@@ -1,14 +1,15 @@
-import { shallowRef, watch } from 'vue'
+import { BIND_SOURCES } from './bindings.ts'
+import { shallowRef, watch, type Ref } from 'vue'
 import { MUSIC_CHANNELS, type MusicLevels, type MusicSource } from '../playback/music.ts'
 import type { SkinPlayer } from './usePlayer'
 
 export const PLAYBACK_VARIABLES = {
-  '--mp-progress': { hint: '播放进度 · 0–1，时长未知时为 0', read: (_p, ratio) => ratio },
-  '--mp-volume': { hint: '有效音量 · 0–1，静音时为 0', read: p => p.effectiveVolume },
+  '--mp-progress': BIND_SOURCES.progress,
+  '--mp-volume': BIND_SOURCES.volume,
   '--mp-current-time': { hint: '当前播放时间 · 秒', read: p => p.currentTime },
   '--mp-duration': { hint: '总时长 · 秒', read: p => p.duration },
   '--mp-scale': { hint: '皮肤缩放倍率 · 默认 1', read: () => 'var(--mp-skin-factor, 1)' },
-} satisfies Record<string, { hint: string; read: (player: SkinPlayer, ratio: number) => number | string }>
+} satisfies Record<string, { hint: string; read: (player: SkinPlayer, ratio: Readonly<Ref<number>>) => number | string }>
 
 export function cssState(player: SkinPlayer) {
   return player.errorMessage ? 'error' : player.loading ? 'loading' : player.playing ? 'playing' : 'paused'

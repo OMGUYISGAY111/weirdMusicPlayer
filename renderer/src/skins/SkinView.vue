@@ -56,7 +56,7 @@ const skinStyle = computed(() => {
   const palette = colors.value
   return {
     ...(scope.value && Object.fromEntries(Object.entries(PLAYBACK_VARIABLES)
-      .map(([key, variable]) => [key, variable.read(props.player, ratio.value)]))),
+      .map(([key, variable]) => [key, variable.read(props.player, ratio)]))),
     ...Object.fromEntries(Object.entries(artwork.value).map(([key, value]) => [artVariable(key), `url("${value}")`])),
     ...Object.fromEntries((Object.keys(COLOR_VARIABLES) as (keyof typeof COLOR_VARIABLES)[])
       .map(key => [COLOR_VARIABLES[key], palette?.[key]])),

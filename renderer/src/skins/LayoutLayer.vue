@@ -42,7 +42,7 @@ const art = useArtwork()
       v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
       :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
       :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
-      <div class="visual" :inert="editing">
+      <div class="visual" :inert="editing" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
         <slot :item="item" :text="text" :handle="handle" />
       </div>
       <!-- 子项相对外层定位，独立于装饰层的 CSS 变换和编辑态 inert。 -->
@@ -92,6 +92,9 @@ const art = useArtwork()
   grid-template: inherit; place-items: center; border-radius: inherit;
   background-color: var(--mp-piece-bg, transparent);
 }
+/* 相对定位只移动外观，保留外层命中框、抽屉 translate 和内部皮肤 CSS。 */
+.visual.shifted { left: var(--mp-offset-x, 0px); top: var(--mp-offset-y, 0px); }
+.visual.shifted, .visual.shifted :deep(*) { pointer-events: none; }
 .visual :deep(.decoration),
 .visual > :deep(:is(.mp-cover, .mp-controls, .mp-volume, .mp-progress)),
 .piece :deep(button) { width: 100%; height: 100%; }
