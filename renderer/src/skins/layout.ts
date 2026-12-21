@@ -1,3 +1,4 @@
+import { TEXT_SOURCES, textSources, type TextSource } from './textBindings'
 import { BIND_TARGETS, bindingKeys, sourceNames, type MotionBindings } from './bindings'
 import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
 import type { FeatureId } from '../features/registry'
@@ -44,7 +45,7 @@ const features = {
     name: '音量', size: [144, 40], colors: SLIDER_COLORS,
     images: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块'], positionMapSlot],
   },
-  mode: { name: '播放模式' },
+  mode: { name: TEXT_SOURCES.mode.name },
   search: { name: '搜索' },
   queue: { name: '队列' },
   library: { name: '歌单' },
@@ -57,18 +58,18 @@ const parts = {
   previous: { name: '上一首' },
   next: { name: '下一首' },
   cover: { name: '封面', animate: true, images: [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']] },
-  title: { name: '标题', text: true, images: layerImages },
-  artist: { name: '歌手', text: true, images: layerImages },
-  currenttime: { name: '当前时间', text: true, images: layerImages },
-  duration: { name: '总时长', text: true, images: layerImages },
-  time: { name: '时间', text: true, images: layerImages },
+  title: { name: TEXT_SOURCES.title.name, text: true, images: layerImages },
+  artist: { name: TEXT_SOURCES.artist.name, text: true, images: layerImages },
+  currenttime: { name: TEXT_SOURCES.currenttime.name, text: true, images: layerImages },
+  duration: { name: TEXT_SOURCES.duration.name, text: true, images: layerImages },
+  time: { name: TEXT_SOURCES.time.name, text: true, images: layerImages },
   progress: {
     name: '进度', hotspot: true, size: [144, 8], colors: SLIDER_COLORS,
     images: [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块'], positionMapSlot],
   },
   mute: { name: '静音' },
   loading: { name: '加载提示', text: true, images: layerImages },
-  error: { name: '错误提示', text: true, images: layerImages },
+  error: { name: TEXT_SOURCES.error.name, text: true, images: layerImages },
   image: { name: '图片', repeatable: true, animate: true, requiresImage: true, images: layerImages },
   label: { name: '文本', repeatable: true, text: true, images: layerImages },
   shape: { name: '色块', repeatable: true, animate: true, images: layerImages },
@@ -147,6 +148,7 @@ export interface SkinPart extends Box {
   bold: boolean
   align: 'left' | 'center' | 'right'
   text?: string
+  textBind?: TextSource
   positionMap?: Decoration
   colors?: PartColors
   source?: Decoration
@@ -321,6 +323,13 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (!warn) f.invalid('positionmap', reason)
       else warn(`${f.values.at('positionmap')} PositionMap ${reason}`)
     }
+    const requestedText = f.values.get('textbind')?.toLowerCase()
+    const textBind = kind === 'label' ? textSources.find(key => key === requestedText) : undefined
+    if (requestedText && !textBind) {
+      const reason = kind === 'label' ? '未知文本来源 ' + requestedText : '仅支持 Label'
+      if (!warn) f.invalid('textbind', reason)
+      else warn(`${f.values.at('textbind')} TextBind ${reason}，已忽略`)
+    }
     const src = f.values.get('source')?.toLowerCase().replace(/\.png$/, '')
     const hotspot = f.flag('hotspot', false)
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
@@ -359,7 +368,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
-      text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
+      textBind, text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),
     }
   }

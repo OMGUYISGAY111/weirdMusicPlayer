@@ -1,0 +1,35 @@
+import type { Ref } from 'vue'
+import type { FeatureMap } from '../features/registry'
+import { formatTimecode } from '../lib/format'
+import { cssState, CSS_STATES } from './skinCss'
+import type { SkinPlayer } from './usePlayer'
+import type { SkinPart } from './layout'
+
+interface TextContext {
+  player: SkinPlayer
+  time: Readonly<Ref<string>>
+  entries: () => FeatureMap
+}
+
+// 只读取当前播放器提供的数据。独立播放器没有队列时，使用作者填写的备用文本。
+export const TEXT_SOURCES = {
+  title: { name: '标题', read: c => c.player.displayTitle },
+  artist: { name: '歌手', read: c => c.player.displayArtist },
+  currenttime: { name: '当前时间', read: c => formatTimecode(c.player.currentTime) },
+  duration: { name: '总时长', read: c => formatTimecode(c.player.duration) },
+  time: { name: '时间', read: c => c.time.value },
+  state: { name: '播放状态', read: c => CSS_STATES[cssState(c.player)] },
+  error: { name: '错误提示', read: c => c.player.errorMessage },
+  mode: { name: '播放模式', read: c => c.entries().mode?.hint },
+  queuesource: { name: '队列来源歌单', read: c => c.entries().queue?.sourcePlaylist },
+  queuesize: { name: '队列歌曲数', read: c => c.entries().queue?.hint },
+  playlistcount: { name: '歌单总数', read: c => c.entries().library?.hint },
+} satisfies Record<string, { name: string; read: (context: TextContext) => string | undefined }>
+export type TextSource = keyof typeof TEXT_SOURCES
+export const textSources = Object.keys(TEXT_SOURCES) as TextSource[]
+
+export function caption(item: SkinPart, context: TextContext) {
+  if (item.kind === 'loading') return context.player.loading ? item.text || '加载中…' : ''
+  if (item.kind === 'label') return (item.textBind && TEXT_SOURCES[item.textBind].read(context)) || item.text
+  if (Object.hasOwn(TEXT_SOURCES, item.kind)) return TEXT_SOURCES[item.kind as TextSource].read(context)
+}

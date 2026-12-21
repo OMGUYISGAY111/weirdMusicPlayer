@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 export async function checkSkinBindings(page, check) {
   const ini = readFileSync(new URL('../../examples/skins/仪表/skin.ini', import.meta.url), 'utf8')
   const run = fn => page.evaluate('(' + fn.toString() + ')(' + JSON.stringify(ini) + ')')
+  await run(setupEditor)
   check('读取旧旋转键、模拟音量与进度、保留原始命中框', await run(openMeter))
   async function shot(name) {
     if (!process.argv.includes('--screenshots')) return
@@ -30,12 +31,12 @@ export async function checkSkinBindings(page, check) {
   })()`))
 }
 
-async function openMeter(ini) {
+export async function setupEditor(ini, name = '仪表', id = 'external:meter') {
   const { hostBridge } = await import('/src/bridge/host.ts')
   const { useSettingsStore } = await import('/src/stores/settings.ts')
   const { useSkinCatalog } = await import('/src/skins/catalog.ts')
   const settings = useSettingsStore(), catalog = useSkinCatalog()
-  const folder = { name: '仪表', ini, assets: {} }
+  const folder = { name, ini, assets: {} }
   const playback = []
   window.hostApi = {
     recordPlaybackLog: async json => { playback.push(JSON.parse(json)) },
@@ -49,7 +50,7 @@ async function openMeter(ini) {
   }
   hostBridge.ready = true
   await catalog.scan()
-  settings.selectSkin('external:meter')
+  settings.selectSkin(id)
   settings.open = true
   const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   const get = selector => {
@@ -68,6 +69,10 @@ async function openMeter(ini) {
   window.meter = { playback, folder, get, click, field, set, settings, catalog, tick }
   await tick()
   await click('.edit-layout')
+}
+
+async function openMeter() {
+  const { click, get, field, set } = window.meter
   await click('[data-layer="shape.needle"]')
   const needle = '[data-part="shape.needle"]'
   const real = get('.queue-dock ' + needle).style.transform

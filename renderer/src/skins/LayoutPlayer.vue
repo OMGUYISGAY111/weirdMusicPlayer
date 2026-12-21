@@ -3,7 +3,7 @@ import { computed, ref, watch, type CSSProperties } from 'vue'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
-import { formatTimecode } from '@/lib/format'
+import { caption } from './textBindings'
 import { useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
@@ -67,6 +67,7 @@ const gestures = gestureDirective(action => runActions(action, {
 }))
 const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
+const textContext = { player, time, entries: features.entries }
 const splitVolume = computed(() => hasSeparateMute(layout))
 const progress = computed(() => `${ratio.value * 100}%`)
 const BUTTON_TARGET = 36
@@ -213,7 +214,7 @@ const placed = computed(() => layout.items.map(item => {
   const bindings = editing || preview ? undefined : activeBindings(item, player)
   const clickable = bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
   const handle = !editing && isDrawerHandle(item)
-  return { item, bindings, clickable, handle, get style() { return style.value }, get text() { return caption(item) } }
+  return { item, bindings, clickable, handle, get style() { return style.value }, get text() { return caption(item, textContext) } }
 }))
 function isClosed(item: SkinPart) {
   return !editing && !!item.group && !expanded.value.has(item.group)
@@ -247,18 +248,6 @@ watch([canvas, visible], ([root], _, cleanup) => {
     parts.forEach(el => { el.inert = false })
   })
 }, { flush: 'post' })
-function caption(item: SkinPart) {
-  switch (item.kind) {
-    case 'title': return player.displayTitle
-    case 'artist': return player.displayArtist
-    case 'currenttime': return formatTimecode(player.currentTime)
-    case 'duration': return formatTimecode(player.duration)
-    case 'time': return time.value
-    case 'loading': return player.loading ? item.text || '加载中…' : ''
-    case 'error': return player.errorMessage
-    case 'label': return item.text
-  }
-}
 </script>
 
 <template>

@@ -16,6 +16,7 @@ import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
 import { useLayoutDocument } from '@/skins/editor/useLayoutDocument'
+import { TEXT_SOURCES } from '@/skins/textBindings'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
@@ -416,6 +417,19 @@ defineExpose({ requestClose })
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
         <SkinBindingEditor v-if="item && canAnimate(item.kind)" :key="item.key" :item="item" :player="player" @patch="patchLayer" />
+        <div v-if="item?.kind === 'label'" class="fields text-binding">
+          <label class="full">文本来源
+            <select name="textBind" :value="item.textBind ?? ''" @change="update('textBind', $event)">
+              <option value="">固定文本</option>
+              <option v-for="(source, key) in TEXT_SOURCES" :key="key" :value="key">{{ source.name }}</option>
+            </select>
+          </label>
+          <label class="full">{{ item.textBind ? '无数据时显示' : '文本' }}
+            <input name="text" :value="item.text" @change="update('text', $event)" />
+          </label>
+          <p v-if="item.source" class="full">已设置图层图片，显示图片时会遮住文本。</p>
+          <p v-else-if="item.textBind === 'queuesource'" class="full">显示播放队列来自哪个歌单，浏览其他歌单不会改变这里。</p>
+        </div>
         <label v-if="item && canHotspot(item.kind)" class="hot-toggle">
           <input type="checkbox" :checked="item.hotspot"
             @change="change(editSection(doc, selected, { Hotspot: item.hotspot ? 0 : 1 }))" />透明热区
@@ -510,7 +524,7 @@ defineExpose({ requestClose })
             <label v-if="textPart(item.kind)">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
             <label v-if="!definition?.requiresImage && (!slider || (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))">
               {{ slider ? '喇叭颜色' : '颜色' }}<input type="color" name="color" :value="item.color ?? (slider ? iconColor : '#222222')" @change="update('color', $event)" /></label>
-            <label v-if="item.kind === 'label' || item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
+            <label v-if="item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
           </template>
         </div>
         <p>{{ item ? '拖动图层移动，拖动选框调整大小。方向键微调，按住 Shift 每次移动 10 px。' : '拖动手柄调整画布宽高。缩小时会停在最外侧图层的边界。' }}</p>
@@ -596,6 +610,8 @@ code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .part-colors small { display: block; color: var(--mp-dim); font-size: 11px; }
 .part-colors button { font-size: 12px; padding: 2px 6px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
+.text-binding { margin-bottom: 14px; }
+.text-binding p { margin: 0; }
 .fields label { display: grid; gap: 4px; font-size: 12px; }
 .fields input, .fields select { width: 100%; }
 .fields input[type=color] { padding: 2px; }

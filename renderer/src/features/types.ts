@@ -6,6 +6,7 @@ type FeatureView = Component<{ player: SkinPlayer; inMenu: boolean }>
 interface FeatureInfo {
   label: string
   hint?: string
+  readonly sourcePlaylist?: string
   title?: string
   disabled?: boolean
   result?: { ok: boolean; text: string; detail: string } | null

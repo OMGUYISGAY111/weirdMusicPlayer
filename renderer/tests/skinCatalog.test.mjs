@@ -30,7 +30,7 @@ const { COMPONENT_TEMPLATES, parseTemplate, insertTemplate, captureTemplate, rea
   await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')
 const templateBase = '[Window]\r\nWidth=640\r\nHeight=180\r\n; 保留这里\r\n[Play]\r\n'
 
-test('三款组件模板插入普通图层，重复插入不覆盖隐藏项，整组只记一步历史', () => {
+test('组件模板插入普通图层，重复插入不覆盖隐藏项，整组只记一步历史', () => {
   for (const { ini } of COMPONENT_TEMPLATES) {
     const template = parseTemplate(ini)
     const { root, items } = template
@@ -46,7 +46,7 @@ test('三款组件模板插入普通图层，重复插入不覆盖隐藏项，�
     const placed = draft.layout.value.items
     assert.equal(placed.length, 1 + items.length * 2)
     assert.equal(placed.filter(p => p.parent === second.key).length, items.length - 1)
-    assert.ok(placed.some(p => p.motion?.bindings))
+    assert.ok(placed.some(p => p.motion?.bindings || p.textBind))
     draft.history(false)
     assert.equal(draft.doc.value.text, first.text)
     draft.history(false)
@@ -118,6 +118,37 @@ test('模板缺图、单例冲突、容器过小或外部依赖给出诊断，�
   assert.equal(doc.text, original)
   assert.throws(() => readTemplates('[{"name":"broken"}]'))
   assert.deepEqual(readTemplates(null), [])
+})
+
+test('动态文本沿用播放器状态、旧图层读法和功能上下文，缺少队列时使用备用文本', async () => {
+  const { caption, TEXT_SOURCES } = await vite.ssrLoadModule('/src/skins/textBindings.ts')
+  const player = { displayTitle: '春天', displayArtist: '乐队', currentTime: 24, duration: 60, playing: true }
+  const context = { player, time: { value: '0:24 / 1:00' }, entries: () => ({}) }
+  const show = textBind => caption({ kind: 'label', textBind, text: '备用' }, context)
+  for (const kind of ['title', 'artist', 'time', 'currenttime', 'duration']) {
+    assert.equal(show(kind), caption({ kind }, context))
+  }
+  assert.equal(show('state'), '播放')
+  player.loading = true
+  assert.equal(show('state'), '加载')
+  player.errorMessage = '读取失败'
+  assert.equal(show('state'), '错误')
+  assert.equal(show('error'), '读取失败')
+  assert.equal(show('queuesource'), '备用')
+  context.entries = () => ({ queue: { sourcePlaylist: '午后', hint: '12 首' }, library: { hint: '3 份歌单' }, mode: { hint: '列表循环' } })
+  assert.deepEqual(['queuesource', 'queuesize', 'playlistcount', 'mode'].map(show), ['午后', '12 首', '3 份歌单', '列表循环'])
+  const base = templateBase + '[Label.one]\nText=备用\nTextBind='
+  for (const key of Object.keys(TEXT_SOURCES)) {
+    const doc = layoutDocument(base + key.toUpperCase())
+    assert.equal(doc.layout.items[1].textBind, key)
+    const cleared = layoutDocument(editSection(doc, 'label.one', { TextBind: '' }))
+    assert.equal(caption(cleared.layout.items[1], context), '备用')
+  }
+  assert.throws(() => layoutDocument(base + 'constructor'), /未知文本来源/)
+  assert.throws(() => layoutDocument(templateBase + '[Title]\nTextBind=artist'), /仅支持 Label/)
+  const scan = readLayout(base + 'bad')
+  assert.match(scan.issues[0], /TextBind/)
+  assert.equal(scan.definitions[0].layout.items[1].text, '备用')
 })
 
 test('滑杆配色可独立覆盖和清空，不改变旧 Color 或其他图层', () => {

@@ -117,9 +117,10 @@ export function useQueueFeatures() {
     },
     queue: {
       get label() { return playlist.queueName },
+      get sourcePlaylist() { return playlist.queueSource },
       get hint() { return playlist.state.items.length + ' 首' },
       get title() {
-        const source = playlist.queueSource
+        const source = this.sourcePlaylist
         return this.label + '（' + this.hint + '）' + (source ? ' · 从「' + source + '」载入' : '')
       },
       paths: ['M4 6.6h11.2M4 12h11.2M4 17.4h6.6', 'M15.6 14v6l5-3Z'],

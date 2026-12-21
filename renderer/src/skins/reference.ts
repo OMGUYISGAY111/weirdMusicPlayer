@@ -1,3 +1,4 @@
+import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS, type MusicLevels } from '@/playback/music'
 import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
@@ -94,6 +95,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('X=20\nY=20\nWidth=80\nHeight=80', '位置与尺寸'),
         entry('Background=#203040\nRadius=16\nOpacity=0.9\nZIndex=2', '背景、圆角、不透明度与层级'),
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
+        ...textSources.map(key => entry('TextBind=' + key, '文本图层 · ' + TEXT_SOURCES[key].name + '，无数据时显示 Text')),
         entry('Source=art-1.png', '图片图层 · 需提供同名文件'),
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
