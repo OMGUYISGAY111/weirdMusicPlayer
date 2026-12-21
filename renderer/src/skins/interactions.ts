@@ -118,6 +118,7 @@ const seekStep = {
 } as const
 const panels = Object.entries(PANEL_LABELS).map(([value, label]) => ({ value, label }))
 const percent = (value: string) => parseFloat(value) / 100
+export const NEXT_EFFECT = { key: 'NextEffect', label: '切换可视化效果' } as const
 const actions = {
   Play: { label: '播放', run: ({ player }) => { if (player.canPlay && !player.canPause) void player.play() } },
   Pause: { label: '暂停', run: ({ player }) => { if (player.canPause) player.pause() } },
@@ -168,7 +169,7 @@ const actions = {
     run: (ctx, value) => ctx.openPanel(value as PanelId),
   },
   Stop: { label: '停止', run: ctx => ctx.stop() },
-  NextEffect: { label: '切换可视化效果', run: ctx => ctx.nextEffect() },
+  [NEXT_EFFECT.key]: { label: NEXT_EFFECT.label, run: ctx => ctx.nextEffect() },
 } satisfies Record<string, ActionDescription>
 
 type ActionName = keyof typeof actions
@@ -229,8 +230,18 @@ export function canBindEvent(kind: SkinPart['kind'], event: Gesture) {
   return event === 'OnRowActivate' ? kind === 'queue' : canBind(kind)
 }
 
-export function groupsFor(items: SkinPart[]) {
-  return [...new Set(items.flatMap(p => [p.target, p.group]).filter((key): key is string => !!key))]
+export function groupsFor(items: SkinPart[], exampleGroup?: string) {
+  const groups = [...new Set(items.flatMap(p => [p.target, p.group]).filter((key): key is string => !!key))]
+  if (!groups.length && exampleGroup) groups.push(exampleGroup)
+  return groups
+}
+
+export function groupOptions(group: string) {
+  return prefixes.map(prefix => {
+    const key = prefix + group
+    const [label, open] = groupActions[prefix]
+    return { key, label: label + ' · ' + group, open }
+  })
 }
 
 interface ActionOption {
@@ -250,13 +261,8 @@ export function actionOptions(items: SkinPart[], exampleGroup?: string): ActionO
       ? available.filter(s => parameter.unit === 'either' || parameter.unit === s.unit) : undefined
     return { name, label, parameter, sources, key: required ? name + ':' + parameter.initial : name }
   })
-  const groups = groupsFor(items)
-  if (!groups.length && exampleGroup) groups.push(exampleGroup)
-  for (const group of groups) {
-    for (const prefix of prefixes) {
-      const key = prefix + group
-      options.push({ name: key, key, label: groupActions[prefix][0] + ' · ' + group })
-    }
+  for (const group of groupsFor(items, exampleGroup)) {
+    for (const { key, label } of groupOptions(group)) options.push({ name: key, key, label })
   }
   return options
 }

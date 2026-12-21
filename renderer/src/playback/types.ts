@@ -52,8 +52,20 @@ export interface PlaybackSource {
   url?: string
 }
 
+export type PlaybackStatus = 'idle' | 'resolving' | 'loading' | 'buffering' | 'playing' | 'paused' | 'ended' | 'error'
+
+export function isPlaybackActive(status: PlaybackStatus): boolean {
+  return status === 'playing' || status === 'buffering'
+}
+
+export interface PlaybackPhase {
+  track: string | File | null
+  status: PlaybackStatus
+}
+
 /** 皮肤和组件公开方法共用的操作。队列负责播放意图，控制器负责实际媒体。 */
 export interface PlayerPlayback {
+  readonly phase: PlaybackPhase
   readonly canPlay: boolean
   readonly canPause: boolean
   readonly playing: boolean

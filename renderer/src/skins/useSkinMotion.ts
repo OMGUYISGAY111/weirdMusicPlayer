@@ -15,6 +15,20 @@ export function useSkinMotion(canvas: Ref<HTMLElement | undefined>) {
   }
   onScopeDispose(cancelAll)
 
+  function scheduleClose(group: string, seconds: number, close: () => void) {
+    cancel(group)
+    const timer = setTimeout(() => {
+      if (pending.get(group) !== stop) return
+      pending.delete(group)
+      close()
+    }, seconds * 1000)
+    function stop() {
+      clearTimeout(timer)
+      pending.delete(group)
+    }
+    pending.set(group, stop)
+  }
+
   function waitDrawer(group: string): Promise<boolean> {
     cancel(group)
     return new Promise(resolve => {
@@ -48,5 +62,5 @@ export function useSkinMotion(canvas: Ref<HTMLElement | undefined>) {
     })
   }
 
-  return { waitDrawer, cancel, cancelAll }
+  return { waitDrawer, scheduleClose, cancel, cancelAll }
 }

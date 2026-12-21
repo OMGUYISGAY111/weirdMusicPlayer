@@ -212,8 +212,10 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
     wantsPlay = false
     ++loadGeneration
     stopErrorCheck()
+    // 失败时的内部停播不属于用户暂停。先标记错误，兼容同步和异步的 pause 通知。
+    state = { ...state, error: message }
     el.pause()
-    patch({ error: message, loading: false, playing: false }, 'error')
+    patch({ loading: false, playing: false }, 'error')
   }
 
   function startErrorCheck(): void {
@@ -260,7 +262,7 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
   el.addEventListener('play', () => { if (!recovery.active()) { wantsPlay = true; patch({ playing: true, loading: false }, 'play'); record('media_play') } })
   el.addEventListener('pause', () => {
     // 切歌或快速恢复后，上一条 pause 事件可能才到达。
-    if (sourceUrl && el.paused !== false && !recovery.active()) patch({ playing: false }, 'pause')
+    if (!state.error && sourceUrl && el.paused !== false && !recovery.active()) patch({ playing: false }, 'pause')
   })
 
   el.addEventListener('ended', () => {

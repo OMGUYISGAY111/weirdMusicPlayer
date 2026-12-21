@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { effectScope, shallowRef } from 'vue'
+import { effectScope, shallowRef, watch } from 'vue'
 import { createPlaylist } from '../src/playlist/playlist.ts'
 import { connectPlaylistPlayback, createQueuePlayback } from '../src/playlist/playbackAdapter.ts'
 import { createMediaElementController } from '../src/playback/mediaElementController.ts'
@@ -238,4 +238,17 @@ test('取消失败倒计时再继续，会重新解析并回到原进度', async
   assert.equal(audio.src, 'track-2')
   assert.equal(player.currentTime, 44)
   assert.equal(player.playing, true)
+})
+
+test('缓冲中媒体失败直接进入错误状态，不产生中间暂停', async t => {
+  const { audio, player } = mount(t)
+  await player.play()
+  const statuses = []
+  const stop = watch(() => player.phase.status, status => statuses.push(status), { flush: 'sync' })
+  audio.dispatchEvent(new Event('waiting'))
+  audio.dispatchEvent(new Event('waiting'))
+  audio.dispatchEvent(new Event('error'))
+  t.mock.timers.tick(2000)
+  stop()
+  assert.deepEqual(statuses, ['buffering', 'error'])
 })

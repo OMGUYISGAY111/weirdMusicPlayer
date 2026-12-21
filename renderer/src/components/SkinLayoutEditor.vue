@@ -23,6 +23,7 @@ import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
 import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
+import SkinLifecycleEditor from './skin-editor/SkinLifecycleEditor.vue'
 import SkinInteractionEditor from './skin-editor/SkinInteractionEditor.vue'
 
 const { skin } = defineProps<{ skin: Skin }>()
@@ -531,6 +532,7 @@ defineExpose({ requestClose })
             <label v-if="item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
           </template>
         </div>
+        <SkinLifecycleEditor v-if="!item" :layout="layout" @patch="patchLayer" />
         <p>{{ item ? '拖动图层移动，拖动选框调整大小。方向键微调，按住 Shift 每次移动 10 px。' : '拖动手柄调整画布宽高。缩小时会停在最外侧图层的边界。' }}</p>
       </aside>
     </div>

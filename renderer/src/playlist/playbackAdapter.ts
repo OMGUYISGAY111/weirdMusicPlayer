@@ -1,4 +1,4 @@
-import type { PlaybackController, PlayerPlayback } from '../playback/types'
+import { isPlaybackActive, type PlaybackController, type PlayerPlayback } from '../playback/types.ts'
 import { canPausePlayback, isPreparing, type createPlaylist, type PlaylistState } from './playlist.ts'
 
 type Queue = ReturnType<typeof createPlaylist>
@@ -6,12 +6,14 @@ type Queue = ReturnType<typeof createPlaylist>
 /** 读取 store 订阅的快照，避免用旧媒体的 playing / error 决定下一次操作。 */
 export function createQueuePlayback(queue: Queue, snapshot: () => PlaylistState): PlayerPlayback {
   return {
+    get phase() {
+      const { currentId, status, source } = snapshot()
+      // 切换歌单时先恢复游标，直到真正请求曲目才算切歌。
+      return { track: status === 'paused' && !source ? null : currentId, status }
+    },
     get canPlay() { return snapshot().items.length > 0 },
     get canPause() { return canPausePlayback(snapshot().status) },
-    get playing() {
-      const { status } = snapshot()
-      return status === 'playing' || status === 'buffering'
-    },
+    get playing() { return isPlaybackActive(snapshot().status) },
     get loading() { return isPreparing(snapshot().status) },
     get hasSource() { return !!snapshot().source },
     get error() { return snapshot().error },
@@ -36,6 +38,8 @@ export function connectPlaylistPlayback(queue: Queue, controller: PlaybackContro
   const off = [
     controller.on('statechange', () => {
       const state = controller.snapshot()
+      // 失败或自然结束由专用事件收尾，不能先把缓冲结束误报为暂停。
+      if (state.error || controller.element?.ended) return
       queue.syncBuffering(state.loading, state.playing)
     }),
     controller.on('ended', () => { void queue.ended() }),

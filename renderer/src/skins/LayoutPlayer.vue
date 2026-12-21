@@ -8,6 +8,7 @@ import { useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
 import { musicFrameKey, resolvePose } from './bindings'
+import { lifecycleChanges } from './lifecycle'
 import { useSkinMotion } from './useSkinMotion'
 import { useDrawerDrag } from './useDrawerDrag'
 import { ancestors, groupLayers } from './layoutGeometry'
@@ -55,6 +56,21 @@ watch(() => layout, () => {
 })
 watch(dragging, (drag, before) => {
   if (drag && !before) motion.cancel(drag.group)
+}, { flush: 'sync' })
+
+// 自动切歌会在同一轮更新中经过 ended 和 resolving。同步观察完整快照，挂载时不回放。
+watch(() => layout.lifecycle && !editing && !preview ? player.phase : undefined, (after, before) => {
+  if (!after || !before) return
+  for (const event of lifecycleChanges(before, after)) {
+    const action = layout.lifecycle?.[event]
+    // 只更新本实例的视觉状态，不经过能控制播放器和面板的手势执行器。
+    if (action?.kind === 'effect') cycle(1)
+    if (action?.kind === 'group') toggle(action.group, action.open)
+    if (action?.kind === 'show') {
+      toggle(action.group, true)
+      motion.scheduleClose(action.group, action.seconds, () => toggle(action.group, false))
+    }
+  }
 }, { flush: 'sync' })
 
 const features = useFeatures()

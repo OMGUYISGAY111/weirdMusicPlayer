@@ -586,6 +586,74 @@ function readLayout(ini) {
   return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
 }
 
+test('生命周期按状态边沿触发，缓冲、切歌、重试和重复快照不产生多余事件', async () => {
+  const { lifecycleChanges } = await vite.ssrLoadModule('/src/skins/lifecycle.ts')
+  const step = (from, to, track = 'a') => lifecycleChanges({ track: 'a', status: from }, { track, status: to })
+  for (const s of ['idle', 'resolving', 'loading', 'playing', 'paused', 'buffering', 'ended', 'error'])
+    assert.deepEqual(step(s, s), [])
+  assert.deepEqual(step('playing', 'resolving', 'b'), ['OnTrackChange'])
+  assert.deepEqual(step('resolving', 'loading'), [])
+  assert.deepEqual(step('loading', 'playing'), ['OnPlay'])
+  assert.deepEqual(step('playing', 'paused'), ['OnPause'])
+  assert.deepEqual(step('paused', 'playing'), ['OnPlay'])
+  assert.deepEqual(step('playing', 'buffering'), ['OnBufferStart'])
+  assert.deepEqual(step('buffering', 'playing'), ['OnBufferEnd'])
+  assert.deepEqual(step('buffering', 'paused'), ['OnBufferEnd', 'OnPause'])
+  assert.deepEqual(step('buffering', 'resolving', 'b'), ['OnBufferEnd', 'OnTrackChange'])
+  assert.deepEqual(step('buffering', 'error'), ['OnBufferEnd', 'OnError'])
+  assert.deepEqual(step('error', 'resolving'), [])
+  assert.deepEqual(step('playing', 'ended'), ['OnEnded'])
+  assert.deepEqual(step('ended', 'resolving'), [])
+  assert.deepEqual(step('playing', 'idle', null), [])
+})
+
+test('限时展开按组覆盖，重载与销毁皮肤实例后不再执行回调', async t => {
+  const { useSkinMotion } = await vite.ssrLoadModule('/src/skins/useSkinMotion.ts')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const scope = effectScope()
+  const motion = scope.run(() => useSkinMotion({ value: undefined }))
+  const closed = []
+  motion.scheduleClose('a', 1, () => closed.push('旧 a'))
+  motion.scheduleClose('b', 1, () => closed.push('b'))
+  motion.scheduleClose('a', 2, () => closed.push('新 a'))
+  t.mock.timers.tick(1000)
+  assert.deepEqual(closed, ['b'])
+  motion.cancelAll()
+  motion.scheduleClose('b', 1, () => closed.push('旧 b'))
+  scope.stop()
+  t.mock.timers.tick(3000)
+  assert.deepEqual(closed, ['b'])
+})
+
+test('画布生命周期允许单个视觉动作，拒绝播放、外部操作、链式执行和越界计时', async () => {
+  const ini = raw => templateBase.replace('[Play]', 'OnPlay=' + raw + '\nOnPause=CloseGroup:g\n[Play]') +
+    '[Toggle.g]\n[Visualizer]\n'
+  const parse = raw => layoutDocument(ini(raw)).layout.lifecycle
+  assert.equal(parse('NextEffect').OnPlay.kind, 'effect')
+  assert.equal(parse('opengroup:G').OnPlay.open, true)
+  assert.equal(parse('ToggleGroup:g').OnPlay.open, undefined)
+  assert.equal(parse('ShowGroup:g:.1').OnPlay.seconds, .1)
+  assert.equal(parse('ShowGroup:g:60').OnPlay.seconds, 60)
+  for (const bad of ['Play', 'Pause', 'Next', 'OpenPanel:queue', 'Download', 'OpenFolder', 'CloseWindow',
+    'Minimize', 'WaitDrawer', 'OnPlay', 'OpenGroup:g,Play', 'OpenGroup:missing', 'SetVolume:@player.progress',
+    'ShowGroup:g:0', 'ShowGroup:g:61', 'ShowGroup:g:Infinity', 'ShowGroup:g:@input.x', 'ShowGroup:g:1,Next']) {
+    assert.throws(() => parse(bad), /第 5 行.*OnPlay/)
+    const { issues, definitions } = readLayout(ini(bad))
+    assert.match(issues.join(), /OnPlay.*已忽略/)
+    assert.deepEqual(Object.keys(definitions[0].layout.lifecycle), ['OnPause'])
+  }
+  const sample = readFileSync(new URL('../../examples/skins/事件/skin.ini', import.meta.url), 'utf8')
+  const { definitions, issues } = readLayout(sample)
+  assert.deepEqual(issues, [])
+  const { lifecycle, items } = definitions[0].layout
+  const { referenceSections } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const codes = referenceSections(items, [], {}, '').flatMap(s => s.rows.map(row => row.code))
+  assert.equal(Object.keys(lifecycle).length, 7)
+  for (const name of Object.keys(lifecycle)) assert.ok(codes.includes(name + '='))
+  assert.ok(codes.includes('ShowGroup:info:3'))
+  assert.equal(layoutDocument(templateBase).layout.lifecycle, undefined)
+})
+
 test('交互绑定沿用 INI 覆盖和撤销语义，封面也能作为分组开关', () => {
   const base = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Cover]\nOnClick=Next\nONCLICK=togglegroup:INFO\nOnWheelUp=volumeup'
   const doc = layoutDocument(base + '\n[Artist]\nGroup=info')

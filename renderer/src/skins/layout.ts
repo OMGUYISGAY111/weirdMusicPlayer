@@ -1,3 +1,4 @@
+import { readLifecycle, type Lifecycle } from './lifecycle'
 import { readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
 import { TEXT_SOURCES, textSources, type TextSource } from './textBindings'
 import { BIND_TARGETS, bindingKeys, sourceNames, type MotionBindings } from './bindings'
@@ -157,6 +158,7 @@ export interface SkinPart extends Box {
   source?: Decoration
 }
 export interface SkinLayout extends Box {
+  lifecycle?: Lifecycle
   items: SkinPart[]
   split: boolean
   alphaClip: boolean
@@ -390,6 +392,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   if (!items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
   readInteractions(items, sections, warn)
+  const lifecycle = readLifecycle(items, sections, warn)
   for (const item of items) {
     if (!item.parent) continue
     const path = ancestors(items, item)
@@ -409,6 +412,8 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     }
   }
   function checkOpening(key: string, group?: string) {
+    if (lifecycle && Object.values(lifecycle).some(a =>
+      a.kind !== 'effect' && a.group === group && (a.kind === 'show' || a.open !== false))) return
     if (group && !items.some(p => opensGroup(p, group) && [p, ...ancestors(items, p)].every(a => !a.group || a.closed)))
       fields(key).invalid('group', '缺少开关 [Toggle.' + group + ']')
   }
@@ -438,5 +443,5 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       }
     }
   }
-  return { ...canvas, items, alphaClip, split: !alphaClip && surfaces.length > 0, fold }
+  return { ...canvas, items, alphaClip, split: !alphaClip && surfaces.length > 0, fold, lifecycle }
 }

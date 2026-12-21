@@ -1,5 +1,5 @@
-import { computed, onScopeDispose, reactive, readonly, ref, shallowRef } from 'vue'
-import type { PlaybackController, PlayerPlayback } from '../playback/types'
+import { computed, onScopeDispose, reactive, readonly, ref, shallowRef, watch } from 'vue'
+import type { PlaybackController, PlaybackPhase, PlayerPlayback } from '../playback/types'
 import { clamp01 } from '../playback/levels.ts'
 import { musicSource } from '../playback/music.ts'
 
@@ -73,7 +73,21 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
     mediaError.value = state.value.error ?? ''
   }
 
+  const track = () => props.file || props.src || null
+  const phase = shallowRef<PlaybackPhase>({ track: track(), status: 'idle' })
+  if (!props.playback) watch(track, value => { phase.value = { track: value, status: 'idle' } })
+  function mark(status: PlaybackPhase['status']) {
+    if (!props.playback && phase.value.status !== status) phase.value = { track: track(), status }
+  }
+  function syncPhase() {
+    refresh()
+    if (state.value.error) mark('error')
+    else if (state.value.playing) mark(state.value.loading ? 'buffering' : 'playing')
+    // playing 变为 false 可能是卸载旧音源。暂停和结束只认对应的媒体事件。
+  }
+
   const standalone: PlayerPlayback = {
+    get phase() { return phase.value },
     get hasSource() { return Boolean(props.file || props.src) },
     get canPlay() { return standalone.hasSource || !!props.canResume },
     get canPause() { return standalone.hasSource && state.value.playing },
@@ -122,7 +136,7 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
   }
 
   const off = [
-    controller.on('statechange', refresh),
+    controller.on('statechange', syncPhase),
     controller.on('timeupdate', () => {
       sync()
       emit('timeupdate', currentTime.value, duration.value)
@@ -132,20 +146,25 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
       emit('loaded', duration.value)
       if (props.autoplay && !props.playback) void play()
     }),
-    controller.on('play', () => emit('play')),
-    controller.on('pause', () => emit('pause')),
-    controller.on('ended', () => { refresh(); emit('ended') }),
+    controller.on('play', () => { syncPhase(); emit('play') }),
+    controller.on('pause', () => {
+      if (!controller.element?.ended && !state.value.error && phase.value.status !== 'ended') mark('paused')
+      emit('pause')
+    }),
+    controller.on('ended', () => { refresh(); mark('ended'); emit('ended') }),
     controller.on('error', () => {
       refresh()
+      mark('error')
       mediaError.value ||= '音频加载失败'
       emit('error', mediaError.value)
     }),
   ]
-  refresh()
+  syncPhase()
   onScopeDispose(() => off.forEach(unsubscribe => unsubscribe()))
 
   return readonly(reactive({
     music: controller.capabilities.audioData && controller.element ? musicSource(controller.element) : null,
+    phase: computed(() => playback.value.phase),
     displayTitle,
     displayArtist: computed(() => props.artist || (props.file ? '本地文件' : '')),
     cover: computed(() => props.cover),

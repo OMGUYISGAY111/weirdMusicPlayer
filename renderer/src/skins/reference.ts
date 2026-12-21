@@ -1,3 +1,4 @@
+import { LIFECYCLE_EVENTS, lifecycleOptions, SHOW_SECONDS } from './lifecycle'
 import { ROW_ACTIONS, ROW_COLORS, ROW_FIELDS, ROW_PRESETS } from './queueRows'
 import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
@@ -80,6 +81,14 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry(WAIT_DRAWER, '等待上一步的分组动画完成，再执行下一步'),
         entry('OnDoubleClick=ToggleMute', '示例 · 双击切换静音'),
         entry(`OnClick=OpenGroup:${group},${WAIT_DRAWER},NextEffect`, '示例 · 展开分组后切换可视化'),
+      ],
+    },
+    {
+      title: '播放器事件', css: false,
+      note: `写在 [Window]，每项选一个视觉动作。限时展开可设 ${SHOW_SECONDS.min}–${SHOW_SECONDS.max} 秒，重复触发重新计时。`,
+      rows: [
+        ...Object.entries(LIFECYCLE_EVENTS).map(([key, label]) => entry(key + '=', label)),
+        ...lifecycleOptions(items, '组名').map(a => entry(a.kind === 'show' ? a.key + ':' + a.seconds : a.key, a.label)),
       ],
     },
     {

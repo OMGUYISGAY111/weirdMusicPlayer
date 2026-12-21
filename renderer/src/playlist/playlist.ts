@@ -1,4 +1,4 @@
-import type { PlaybackSource } from '../playback/types'
+import type { PlaybackSource, PlaybackStatus } from '../playback/types'
 import type { RemoteSourceKey } from '../search/sourceKeys'
 import { mergeTrackMetadata, pushHistory } from './library.ts'
 import { DEFAULT_PLAYBACK_MODE, type PlaybackMode } from './modes.ts'
@@ -32,7 +32,7 @@ export interface PlaylistData {
 export interface PlaylistState {
   items: readonly PlaylistTrack[]
   currentId: string | null
-  status: 'idle' | 'resolving' | 'loading' | 'buffering' | 'playing' | 'paused' | 'ended' | 'error'
+  status: PlaybackStatus
   error: string
   source: PlaybackSource | null
   mode: PlaybackMode

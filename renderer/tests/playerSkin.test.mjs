@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { effectScope, reactive } from 'vue'
+import { effectScope, nextTick, reactive, watch } from 'vue'
 import { usePlayer } from '../src/skins/usePlayer.ts'
 
 function mount(props) {
@@ -15,6 +15,7 @@ function mount(props) {
     listeners.get(event)?.()
   }
   const controller = {
+    element: { ended: false },
     snapshot: () => state,
     capabilities: { seek: true, buffered: true },
     on(event, handler) {
@@ -32,7 +33,7 @@ function mount(props) {
   }
   const scope = effectScope()
   const player = scope.run(() => usePlayer(controller, props, (...args) => events.push(args)))
-  return { player, update, events, listeners, scope }
+  return { player, update, events, listeners, scope, controller }
 }
 
 test('常驻播放条在空队列时禁用播放，首次加载音源后沿用同一份订阅', () => {
@@ -86,5 +87,31 @@ test('皮肤共用播放、进度、静音和音量边界，恢复队列由调�
   props.src = ''
   player.onPlayButton()
   assert.deepEqual(events, [['resume']])
+  scope.stop()
+})
+
+test('独立播放按音源识别切歌，忽略同一状态刷新和自然结束前的暂停', async () => {
+  const props = reactive({ src: 'a.wav', title: '标题' })
+  const { player, update, controller, scope } = mount(props)
+  const phases = []
+  scope.run(() => watch(() => player.phase, ({ track, status }) => phases.push([track, status]), { flush: 'sync' }))
+  props.title = '更新标题'
+  update({ currentTime: 17 })
+  update({ loading: true })
+  update({ loading: true })
+  update({ loading: false })
+  update({ playing: false }, 'pause')
+  update({ playing: true }, 'play')
+  controller.element.ended = true
+  update({ playing: false }, 'pause')
+  update({}, 'ended')
+  props.src = 'b.wav'
+  await nextTick()
+  update({ error: '媒体失败' })
+  update({}, 'error')
+  assert.deepEqual(phases, [
+    ['a.wav', 'buffering'], ['a.wav', 'playing'], ['a.wav', 'paused'], ['a.wav', 'playing'],
+    ['a.wav', 'ended'], ['b.wav', 'idle'], ['b.wav', 'error'],
+  ])
   scope.stop()
 })
