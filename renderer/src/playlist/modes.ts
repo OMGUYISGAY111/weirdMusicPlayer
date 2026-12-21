@@ -4,7 +4,7 @@
  * 放在最底层，是因为三处都要用它，而它们不该互相依赖：
  *   - 数据层（`library.ts` 的校验和默认值）
  *   - 播放核心（`playlist.ts` 的状态机和类型）
- *   - UI（`features/queueFeatures.ts` 的顺序、标签和图标）
+ *   - UI（`features/registry.ts` 的顺序、标签和图标）
  * 这和 `search/sourceKeys.ts` 是同一个思路：谁都不想 import 谁，就把共同的那点东西放到最下面。
  *
  * 加一个模式：往 `PLAYBACK_MODES` 加键（类型和校验自动跟上），然后补 UI 那张

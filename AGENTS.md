@@ -60,9 +60,9 @@
 | 15 | 播放器界面的状态订阅与公共操作 | `renderer/src/skins/usePlayer.ts` → `usePlayer` + `SkinPlayer` | 1 处实现 | ✅ 已收编 |
 | 16 | 默认音量、进度与音量的比例限制 | `renderer/src/playback/levels.ts` → `DEFAULT_VOLUME` + `clamp01` | 1 处实现 | ✅ 已收编 |
 | 17 | 皮肤偏好、本机存档与当前生效皮肤 | `renderer/src/stores/settings.ts` → `selectedSkinId` + `selectSkin`，`activeSkin` 由目录派生 | 1 处存档 | ✅ 已收编 |
-| 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入 | 每项 1 处注册 | ✅ 已收编 |
+| 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，`PanelId` 按面板组件派生，`PANEL_LABELS` 和 `MODE_VIEWS` 共用面板短名与模式文案，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入 | 每项 1 处注册 | ✅ 已收编 |
 | 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
-| 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 管理状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
+| 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 的 `openPanel` 和 `toggle` 管理入口与状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
 | 21 | 搜索条件、请求和结果 | `renderer/src/stores/search.ts` → `useSearchStore`，输入绑定由 `components/SearchBar.vue` 负责 | 1 处实现 | ✅ 已收编 |
 | 22 | 搜索结果的播放和加入歌单 | `renderer/src/components/SearchResults.vue` → `onPlay` + `onAdd` | 1 处实现 | ✅ 已收编 |
 | 23 | 皮肤播放操作契约与队列接线 | `renderer/src/playback/types.ts` → `PlayerPlayback`，`playlist/playbackAdapter.ts` → `createQueuePlayback`，独立实例由 `skins/usePlayer.ts` 提供默认实现 | 每种场景 1 处 | ✅ 已收编 |
@@ -99,7 +99,7 @@
 | 54 | 音乐可视化 | `layout.ts` 的 `VISUALIZERS` 登记效果，`MusicVisualizer.vue` 读取 `useSkinCss` 分发的音乐变量 | 1 处实现 | ✅ 已收编 |
 | 55 | 图层分组与抽屉 | `layout.ts` 校验 Group、Target 和收起位置，`LayoutPlayer.vue` 管理单个皮肤实例的开合 | 1 处实现 | ✅ 已收编 |
 | 56 | WMP 皮肤导入 | `tools/import-wmp.py` 的 `convert` 只读取 BMP，生成常规布局和图片。内嵌队列复用 `QueuePanel.vue` 的选曲逻辑 | 1 处实现 | ✅ 已收编 |
-| 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions` 和 `actionOptions` 定义允许的绑定，`components/skin-editor/SkinInteractionEditor.vue` 编排动作、条件和等待，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
+| 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions`、`actionOptions` 和 `readStep` 定义动作参数、默认值与校验，`components/skin-editor/SkinInteractionEditor.vue` 编排动作、条件和等待，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`skins/useSkinMotion.ts` 的 `useSkinMotion` 按实例和分组管理过渡等待与取消 | 1 处执行 | ✅ 已收编 |
 | 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 复用 `BIND_SOURCES` 提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
@@ -154,7 +154,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 16、17 默认值、比例与皮肤存档
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function clamp01','DEFAULT_VOLUME =','initialVolume = 0.8','defaultVolume: 0.8','music-player\.skin\.','function selectSkin'
 # 18、19、20 播放功能注册、回退与公共面板
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function playerFeatures','function useQueueFeatures','type FeatureId =','function createLayout','const MODE_VIEWS','host\.downloadTrack\(','<FeaturePanel','function provideFeatures'
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function playerFeatures','function useQueueFeatures','type FeatureId =','function createLayout','const MODE_VIEWS','type PanelId =','const PANEL_LABELS =','function openPanel\(','host\.downloadTrack\(','<FeaturePanel','function provideFeatures'
 # 21、22 搜索入口与结果操作
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "defineStore\('search'",'storeToRefs\(useSearchStore','trackFromSearch\(item\)','playlist\.playNow\(','playlist\.addTo\('
 # 23、24 队列操作 / 失败处理。直接操作控制器只在独立播放器和队列适配器中出现。
@@ -213,7 +213,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 56 WMP 皮肤导入
 Get-ChildItem tools -File -Filter *.py | Select-String -Pattern 'def convert\(','def headspace\(','def davinci\('
 # 57 自由布局事件绑定
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const EVENTS =','function actionOptions\(','function readInteractions\(','function saveActions\(','function gestureDirective\(','const VOLUME_STEP =','const SEEK_SECONDS ='
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const EVENTS =','const actions = \{','function readStep\(','function parameterHint\(','function actionOptions\(','function readInteractions\(','function saveActions\(','function gestureDirective\(','const VOLUME_STEP =','const SEEK_SECONDS ='
 # 58 皮肤内置条件
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const CONDITIONS =','function matchesCondition\(','function activeBindings\(','function canOpenWhen\('
 # 59 分组动作与动画串联

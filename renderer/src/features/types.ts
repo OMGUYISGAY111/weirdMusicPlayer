@@ -1,4 +1,5 @@
 import type { Component } from 'vue'
+import type { PlaybackMode } from '../playlist/modes'
 import type { SkinPlayer } from '../skins/usePlayer'
 
 type FeatureView = Component<{ player: SkinPlayer; inMenu: boolean }>
@@ -17,5 +18,5 @@ interface FeatureInfo {
 export type Feature = FeatureInfo & (
   | { control: FeatureView }
   | { paths: readonly string[]; panel: Component; size?: 'large' }
-  | { paths: readonly string[]; closeOnRun?: boolean; run: (player: SkinPlayer) => void | string | Promise<void> }
+  | { paths: readonly string[]; closeOnRun?: boolean; setMode?: (mode: PlaybackMode) => void; run: (player: SkinPlayer) => void | string | Promise<void> }
 )

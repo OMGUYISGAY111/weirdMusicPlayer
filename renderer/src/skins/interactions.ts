@@ -1,4 +1,6 @@
-import { SEEK_SECONDS, VOLUME_STEP } from '@/playback/levels'
+import { MODE_VIEWS, PANEL_LABELS, type PanelId } from '@/features/registry'
+import { DEFAULT_PLAYBACK_MODE, PLAYBACK_MODES, type PlaybackMode } from '@/playlist/modes'
+import { DEFAULT_VOLUME, SEEK_SECONDS, VOLUME_STEP } from '@/playback/levels'
 import type { IniSections } from './external'
 import type { SkinPart } from './layout'
 import type { SkinPlayer } from './usePlayer'
@@ -44,25 +46,82 @@ export function activeBindings(item: SkinPart, player: SkinPlayer) {
 
 interface Controls {
   player: SkinPlayer
-  nextMode(): void
+  nextMode(target?: PlaybackMode): void
+  openPanel(id: PanelId): void
   stop(): void
   nextEffect(): void
   waitDrawer(group: string): Promise<boolean>
   toggle(group: string, open?: boolean): void
 }
+type Parameter =
+  | { kind: 'choice'; label: string; options: { value: string; label: string }[]; initial: string }
+  | { kind: 'number'; label: string; unit: 'seconds' | 'percent' | 'either'; initial: string; optional?: boolean; positive?: boolean }
+interface ActionDescription {
+  label: string
+  parameter?: Parameter
+  run(ctx: Controls, value: string): void
+}
+
+const volumeStep = {
+  kind: 'number', label: '步长', unit: 'percent', initial: VOLUME_STEP * 100 + '%', optional: true, positive: true,
+} as const
+const seekStep = {
+  kind: 'number', label: '秒数', unit: 'seconds', initial: String(SEEK_SECONDS), optional: true, positive: true,
+} as const
+const panels = Object.entries(PANEL_LABELS).map(([value, label]) => ({ value, label }))
+const percent = (value: string) => parseFloat(value) / 100
 const actions = {
-  PlayPause: ['播放 / 暂停', ({ player }) => { if (player.canPlay) void player.onPlayButton() }],
-  Previous: ['上一首', ({ player }) => { if (player.transport && player.canPrevious) player.previous() }],
-  Next: ['下一首', ({ player }) => { if (player.transport && player.canNext) player.next() }],
-  ToggleMute: ['切换静音', ({ player }) => player.toggleMute()],
-  VolumeUp: [`音量 +${VOLUME_STEP * 100}%`, ({ player }) => player.setVolume(player.effectiveVolume + VOLUME_STEP)],
-  VolumeDown: [`音量 −${VOLUME_STEP * 100}%`, ({ player }) => player.setVolume(player.effectiveVolume - VOLUME_STEP)],
-  SeekForward: [`快进 ${SEEK_SECONDS} 秒`, ({ player }) => player.seekTo(player.currentTime + SEEK_SECONDS)],
-  SeekBackward: [`快退 ${SEEK_SECONDS} 秒`, ({ player }) => player.seekTo(player.currentTime - SEEK_SECONDS)],
-  NextMode: ['切换播放模式', ctx => ctx.nextMode()],
-  Stop: ['停止', ctx => ctx.stop()],
-  NextEffect: ['切换可视化效果', ctx => ctx.nextEffect()],
-} satisfies Record<string, [string, (ctx: Controls) => void]>
+  Play: { label: '播放', run: ({ player }) => { if (player.canPlay && !player.canPause) void player.play() } },
+  Pause: { label: '暂停', run: ({ player }) => { if (player.canPause) player.pause() } },
+  PlayPause: { label: '播放 / 暂停', run: ({ player }) => { if (player.canPlay) void player.onPlayButton() } },
+  Previous: { label: '上一首', run: ({ player }) => { if (player.transport && player.canPrevious) player.previous() } },
+  Next: { label: '下一首', run: ({ player }) => { if (player.transport && player.canNext) player.next() } },
+  ToggleMute: { label: '切换静音', run: ({ player }) => player.toggleMute() },
+  SetVolume: {
+    label: '设置音量', parameter: { kind: 'number', label: '目标音量', unit: 'percent', initial: DEFAULT_VOLUME * 100 + '%' },
+    run: ({ player }, value) => player.setVolume(percent(value)),
+  },
+  VolumeUp: {
+    label: '增大音量', parameter: volumeStep,
+    run: ({ player }, value) => player.setVolume(player.effectiveVolume + percent(value)),
+  },
+  VolumeDown: {
+    label: '减小音量', parameter: volumeStep,
+    run: ({ player }, value) => player.setVolume(player.effectiveVolume - percent(value)),
+  },
+  SeekForward: {
+    label: '快进', parameter: seekStep,
+    run: ({ player }, value) => player.seekTo(player.currentTime + Number(value)),
+  },
+  SeekBackward: {
+    label: '快退', parameter: seekStep,
+    run: ({ player }, value) => player.seekTo(player.currentTime - Number(value)),
+  },
+  SeekTo: {
+    label: '跳转播放', parameter: { kind: 'number', label: '位置', unit: 'either', initial: '0' },
+    run: ({ player }, value) => {
+      if (player.hasDuration) player.seekTo(value.endsWith('%') ? player.duration * percent(value) : Number(value))
+    },
+  },
+  NextMode: { label: '切换播放模式', run: ctx => ctx.nextMode() },
+  SetMode: {
+    label: '设置播放模式',
+    parameter: { kind: 'choice', label: '模式', initial: DEFAULT_PLAYBACK_MODE,
+      options: PLAYBACK_MODES.map(value => ({ value, label: MODE_VIEWS[value].label })) },
+    run: (ctx, value) => ctx.nextMode(value as PlaybackMode),
+  },
+  OpenPanel: {
+    label: '打开功能面板',
+    parameter: { kind: 'choice', label: '功能', initial: panels[0].value, options: panels },
+    run: (ctx, value) => ctx.openPanel(value as PanelId),
+  },
+  Stop: { label: '停止', run: ctx => ctx.stop() },
+  NextEffect: { label: '切换可视化效果', run: ctx => ctx.nextEffect() },
+} satisfies Record<string, ActionDescription>
+
+type ActionName = keyof typeof actions
+const names = Object.keys(actions) as ActionName[]
+const descriptions: Record<ActionName, ActionDescription> = actions
 
 export const MAX_ACTIONS = 8
 const groupActions = {
@@ -71,7 +130,7 @@ const groupActions = {
   'CloseGroup:': ['收起分组', false],
 } as const
 type GroupPrefix = keyof typeof groupActions
-type Action = keyof typeof actions | `${GroupPrefix}${string}`
+type Action = ActionName | `${ActionName}:${string}` | `${GroupPrefix}${string}`
 export const WAIT_DRAWER = 'WaitDrawer'
 type Step = Action | typeof WAIT_DRAWER
 const prefixes = Object.keys(groupActions) as GroupPrefix[]
@@ -88,7 +147,11 @@ export async function runActions(sequence: Step[], ctx: Controls) {
       const group = action.slice(prefix.length)
       ctx.toggle(group, groupActions[prefix][1])
       if (sequence[index + 1] === WAIT_DRAWER && !await ctx.waitDrawer(group)) return
-    } else actions[action as keyof typeof actions][1](ctx)
+    } else {
+      const [name, value] = action.split(':')
+      const description = descriptions[name as ActionName]
+      description.run(ctx, value ?? description.parameter?.initial ?? '')
+    }
   }
 }
 
@@ -101,16 +164,58 @@ export function groupsFor(items: SkinPart[]) {
   return [...new Set(items.flatMap(p => [p.target, p.group]).filter((key): key is string => !!key))]
 }
 
-export function actionOptions(items: SkinPart[], exampleGroup?: string) {
-  const options = (Object.keys(actions) as (keyof typeof actions)[]).map(key =>
-    ({ key: key as Action, label: actions[key][0] }))
+interface ActionOption {
+  name: string
+  key: string
+  label: string
+  parameter?: Parameter
+}
+
+export function actionOptions(items: SkinPart[], exampleGroup?: string): ActionOption[] {
+  const options: ActionOption[] = names.map(name => {
+    const { label, parameter } = descriptions[name]
+    const required = parameter && (parameter.kind === 'choice' || !parameter.optional)
+    return { name, label, parameter, key: required ? name + ':' + parameter.initial : name }
+  })
   const groups = groupsFor(items)
   if (!groups.length && exampleGroup) groups.push(exampleGroup)
   for (const group of groups) {
-    for (const prefix of prefixes)
-      options.push({ key: `${prefix}${group}`, label: groupActions[prefix][0] + ' · ' + group })
+    for (const prefix of prefixes) {
+      const key = prefix + group
+      options.push({ name: key, key, label: groupActions[prefix][0] + ' · ' + group })
+    }
   }
   return options
+}
+
+export function parameterHint(param: Parameter): string {
+  if (param.kind === 'choice') return param.label + '可选 ' + param.options.map(item => item.value).join('、')
+  if (param.unit === 'either') return '位置应为非负秒数或 0–100%'
+  if (param.unit === 'percent') return param.positive ? '步长应大于 0 且不超过 100%' : '目标音量应在 0–100% 之间'
+  return '秒数应大于 0'
+}
+
+// 原始绑定仍保存为字符串。只有描述表声明的动作可以带参数，分组只允许当前布局中已有的 ID。
+function readStep(token: string, allowed: Map<string, ActionOption>): Step | undefined {
+  if (token === WAIT_DRAWER.toLowerCase()) return WAIT_DRAWER
+  const colon = token.indexOf(':')
+  const option = allowed.get(token) ?? (colon < 0 ? undefined : allowed.get(token.slice(0, colon)))
+  if (!option) return
+  const { name, parameter } = option
+  if (!parameter) return token === name.toLowerCase() ? name as Step : undefined
+  if (colon < 0) return parameter.kind === 'number' && parameter.optional ? name as Step : undefined
+  const raw = token.slice(colon + 1).trim()
+  if (parameter.kind === 'choice') {
+    const found = parameter.options.find(item => item.value === raw)
+    if (found) return (name + ':' + found.value) as Step
+    return
+  }
+  const match = /^(\d+(?:\.\d+)?|\.\d+)(%?)$/.exec(raw)
+  if (!match || (match[2] && parameter.unit === 'seconds')) return
+  const number = Number(match[1])
+  const ratio = parameter.unit === 'percent' || !!match[2]
+  if (number > (ratio ? 100 : Number.MAX_SAFE_INTEGER) || (parameter.positive && !number)) return
+  return (name + ':' + match[1] + (ratio ? '%' : '')) as Step
 }
 
 export function fixedClick(kind: SkinPart['kind'], event: Gesture) {
@@ -124,8 +229,7 @@ export function opensGroup(part: SkinPart, group: string) {
 
 // 扫描时逐条降级，编辑器则在写入前提示具体行号。
 export function readInteractions(items: SkinPart[], sections: IniSections, warn?: (message: string) => void) {
-  const allowed = new Map<string, Step>(actionOptions(items).map(({ key }) => [key.toLowerCase(), key]))
-  allowed.set(WAIT_DRAWER.toLowerCase(), WAIT_DRAWER)
+  const allowed = new Map(actionOptions(items).map(option => [option.name.toLowerCase(), option]))
   for (const item of items) {
     const section = sections.get(item.key)!
     function readCondition(key: string, supported: boolean) {
@@ -147,12 +251,15 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       const value = section.get(key)
       const condition = readCondition(key + 'when', !!value && !fixedClick(item.kind, event))
       if (!value || condition === false) continue
-      const sequence = value.split(',').map(token => allowed.get(token.trim().toLowerCase()))
+      const tokens = value.split(',').map(token => token.trim().toLowerCase())
+      const sequence = tokens.map(token => readStep(token, allowed))
       if (!canBind(item.kind) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||
           sequence.some((step, n) => step === WAIT_DRAWER &&
             (!n || n === sequence.length - 1 || !groupPrefix(sequence[n - 1]!))) ||
           (fixedClick(item.kind, event) && (sequence.length !== 1 || sequence[0] !== 'PlayPause'))) {
-        const message = `${section.at(key)} 不支持 ${event}=${value}`
+        const invalid = tokens[sequence.indexOf(undefined)]
+        const parameter = invalid && allowed.get(invalid.split(':')[0])?.parameter
+        const message = `${section.at(key)} 不支持 ${event}=${value}` + (parameter ? '，' + parameterHint(parameter) : '')
         if (!warn) throw new Error(message)
         warn(message + '，已忽略')
         continue

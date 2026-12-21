@@ -3,9 +3,9 @@ import type { Bindings } from './interactions'
 
 export const HOLD_MS = 550
 const DOUBLE_MS = 300
-type Dispatch = (action: NonNullable<Bindings[keyof Bindings]>) => void
+type Sequence = NonNullable<Bindings[keyof Bindings]>
 
-function listen(el: HTMLElement, bindings: Bindings, dispatch: Dispatch) {
+function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence) => void) {
   const controller = new AbortController()
   const { signal } = controller
   const { OnClick, OnDoubleClick, OnLongPress, OnWheelUp, OnWheelDown } = bindings
@@ -90,12 +90,12 @@ function listen(el: HTMLElement, bindings: Bindings, dispatch: Dispatch) {
 }
 
 // 每个图层独立计时。换肤、收起图层和卸载都要撤销尚未执行的动作。
-export function gestureDirective(dispatch: Dispatch): ObjectDirective<HTMLElement, Bindings | undefined> {
+export function gestureDirective(dispatch: (action: Sequence, source: HTMLElement) => void): ObjectDirective<HTMLElement, Bindings | undefined> {
   const active = new WeakMap<HTMLElement, () => void>()
   function reset(el: HTMLElement, bindings?: Bindings) {
     active.get(el)?.()
     active.delete(el)
-    if (bindings) active.set(el, listen(el, bindings, dispatch))
+    if (bindings) active.set(el, listen(el, bindings, action => dispatch(action, el)))
   }
   return {
     mounted: (el, { value }) => reset(el, value),

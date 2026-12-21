@@ -14,16 +14,22 @@ function createContext(player: SkinPlayer, entries: () => FeatureMap) {
     trigger.value = null
   }
 
-  function toggle(id: FeatureId | 'more', event: MouseEvent) {
-    if (panel.value === id) return close(true)
-    // 从菜单进入子面板时保留原来的入口，Esc 后焦点仍有落点。
-    if (!(event.currentTarget as HTMLElement).closest('.feature-panel')) {
-      trigger.value = event.currentTarget as HTMLElement
+  function openPanel(id: FeatureId | 'more', source: HTMLElement) {
+    if (id !== 'more') {
+      const entry = entries()[id]
+      if (!entry || !('panel' in entry) || entry.disabled) return
     }
+    // 从菜单进入子面板时保留原来的入口，Esc 后焦点仍有落点。
+    if (!source.closest('.feature-panel')) trigger.value = source
     panel.value = id
   }
 
-  return { player, entries, ...layout, panel, trigger, toggle, close }
+  function toggle(id: FeatureId | 'more', event: MouseEvent) {
+    if (panel.value === id) return close(true)
+    openPanel(id, event.currentTarget as HTMLElement)
+  }
+
+  return { player, entries, ...layout, panel, trigger, openPanel, toggle, close }
 }
 
 const key: InjectionKey<ReturnType<typeof createContext>> = Symbol('player-features')

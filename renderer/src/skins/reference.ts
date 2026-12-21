@@ -3,7 +3,7 @@ import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
 import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
-import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, groupsFor } from './interactions'
+import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
   DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
@@ -65,7 +65,16 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       rows: [
         ...Object.entries(EVENTS).map(([key, label]) =>
           entry(key + '=', label + (key === 'OnLongPress' ? ` · ${HOLD_MS} 毫秒` : ''))),
-        ...actionOptions(items, '组名').map(({ key, label }) => entry(key, label)),
+        ...actionOptions(items, '组名').flatMap(({ name, key, label, parameter }) => {
+          if (!parameter) return [entry(key, label)]
+          if (parameter.kind === 'choice')
+            return parameter.options.map(option => entry(name + ':' + option.value, label + ' · ' + option.label))
+          const rows = [entry(key, label + ' · ' + parameterHint(parameter))]
+          if (parameter.optional) rows.push(entry(name + ':' + parameter.initial, label + ' · 默认步长，可修改'))
+          if (parameter.unit === 'either') rows.push(entry(name + ':50%', label + ' · 按总时长比例'))
+          return rows
+        }),
+        entry('OnClick=SeekForward:30', '示例 · 单击快进 30 秒'),
         entry(WAIT_DRAWER, '等待上一步的分组动画完成，再执行下一步'),
         entry('OnDoubleClick=ToggleMute', '示例 · 双击切换静音'),
         entry(`OnClick=OpenGroup:${group},${WAIT_DRAWER},NextEffect`, '示例 · 展开分组后切换可视化'),

@@ -2,44 +2,12 @@ import { computed, ref, watch } from 'vue'
 import { host, hostBridge } from '@/bridge/host'
 import { usePlaylistStore } from '@/stores/playlist'
 import { useSettingsStore } from '@/stores/settings'
-import { PLAYBACK_MODES, type PlaybackMode } from '@/playlist/modes'
+import { PLAYBACK_MODES } from '@/playlist/modes'
+import { MODE_VIEWS } from './registry'
 import type { Feature } from './types'
 import SearchPanel from './SearchPanel.vue'
 import QueuePanel from './QueuePanel.vue'
 import LibraryPanel from './LibraryPanel.vue'
-
-/** 每个模式的文案和图标（`<path d>` 列表，24×24 视角，描边用 currentColor 跟随主题色） */
-const MODE_VIEWS = {
-  // 顺序播放：从上往下依次播
-  sequential: {
-    label: '顺序播放',
-    paths: ['M4 6.5h9M4 12h9M4 17.5h6', 'M17.5 6.5v10.3', 'm15 14.4 2.5 2.5 2.5-2.5'],
-  },
-  // 列表循环：首尾相接的循环箭头
-  'repeat-all': {
-    label: '列表循环',
-    paths: [
-      'M4.5 10.5V9a3 3 0 0 1 3-3h11', 'm15.6 2.9 3 3-3 3',
-      'M19.5 13.5V15a3 3 0 0 1-3 3h-11', 'm8.4 21.1-3-3 3-3',
-    ],
-  },
-  // 单曲循环：循环箭头中间一个 1
-  'repeat-one': {
-    label: '单曲循环',
-    paths: [
-      'M4.5 10.5V9a3 3 0 0 1 3-3h11', 'm15.6 2.9 3 3-3 3',
-      'M19.5 13.5V15a3 3 0 0 1-3 3h-11', 'm8.4 21.1-3-3 3-3',
-      'm11.3 10.4 1.7-1.2v5.4',
-    ],
-  },
-  // 随机播放：交叉的两支箭头
-  shuffle: {
-    label: '随机播放',
-    paths: [
-      'M15.5 4H20v4.5', 'M4 20 20 4', 'M20 15.5V20h-4.5', 'm14.5 14.5 5.5 5.5', 'M4 4l5 5',
-    ],
-  },
-} satisfies Record<PlaybackMode, { label: string; paths: readonly string[] }>
 
 /** 队列级操作只初始化一次，换肤和收起面板都不重置进行中的下载。 */
 export function useQueueFeatures() {
@@ -49,6 +17,7 @@ export function useQueueFeatures() {
   function readDirectory() {
     if (!settings.snapshot && !settings.loading) void settings.refresh()
   }
+  const setMode = playlist.setMode
   const mode = computed(() => MODE_VIEWS[playlist.state.mode])
   const downloading = ref(false)
   const result = ref<{ ok: boolean; text: string; detail: string } | null>(null)
@@ -99,13 +68,14 @@ export function useQueueFeatures() {
   return {
     mode: {
       label: '播放模式',
+      setMode,
       get hint() { return mode.value.label },
       get paths() { return mode.value.paths },
       get title() { return this.label + '：' + this.hint + '（点击切换）' },
       run() {
         const index = PLAYBACK_MODES.indexOf(playlist.state.mode)
         const next = PLAYBACK_MODES[(index + 1) % PLAYBACK_MODES.length]!
-        playlist.setMode(next)
+        setMode(next)
         return MODE_VIEWS[next].label
       },
     },

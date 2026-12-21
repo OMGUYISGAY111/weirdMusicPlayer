@@ -59,11 +59,14 @@ watch(dragging, (drag, before) => {
 
 const features = useFeatures()
 const frame = inject(musicFrameKey)
-const gestures = gestureDirective(action => runActions(action, {
+const gestures = gestureDirective((action, source) => runActions(action, {
   player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
-  nextMode() {
+  openPanel: id => features.openPanel(id, source.querySelector('button') ?? source),
+  nextMode(target) {
     const mode = features.entries().mode
-    if (mode && 'run' in mode && !mode.disabled) void mode.run(player)
+    if (!mode || !('run' in mode) || mode.disabled) return
+    if (target) mode.setMode?.(target)
+    else void mode.run(player)
   },
 }))
 const art = useArtwork()

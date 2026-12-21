@@ -2,7 +2,7 @@ import { readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
 import { TEXT_SOURCES, textSources, type TextSource } from './textBindings'
 import { BIND_TARGETS, bindingKeys, sourceNames, type MotionBindings } from './bindings'
 import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
-import type { FeatureId } from '../features/registry'
+import { PANEL_LABELS, type FeatureId } from '../features/registry'
 import type { IniSections, SkinAssets } from './external'
 import { isButtonArt } from './artwork'
 import { opensGroup, readInteractions, type Bindings, type Condition, type Gesture } from './interactions'
@@ -48,9 +48,9 @@ const features = {
     images: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块'], positionMapSlot],
   },
   mode: { name: TEXT_SOURCES.mode.name },
-  search: { name: '搜索' },
-  queue: { name: '队列', colors: ROW_COLORS },
-  library: { name: '歌单' },
+  search: { name: PANEL_LABELS.search },
+  queue: { name: PANEL_LABELS.queue, colors: ROW_COLORS },
+  library: { name: PANEL_LABELS.library },
   settings: { name: '设置' },
   more: { name: '更多' },
 } satisfies Partial<Record<FeatureId | 'more', PartDefinition>>

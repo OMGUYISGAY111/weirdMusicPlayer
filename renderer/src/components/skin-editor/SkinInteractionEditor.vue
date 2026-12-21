@@ -18,12 +18,18 @@ function setCondition(key: string, previous: string | undefined, event: Event) {
 }
 
 const actions = computed(() => actionOptions(items))
+function describe(key: string, wait: boolean) {
+  const option = actions.value.find(a => a.name === key || (a.parameter && key.startsWith(a.name + ':')))!
+  const param = option.parameter
+  const value = key === option.name ? param?.initial ?? '' : key.slice(option.name.length + 1)
+  return { key, wait, option, param, value: value.replace(/%$/, ''), percent: value.endsWith('%') }
+}
 // 等待跟随前一项移动，避免重排产生悬空的 WaitDrawer。
-type ActionRow = { key: string; wait: boolean }
+type ActionRow = ReturnType<typeof describe>
 const gestures = computed(() => (Object.keys(EVENTS) as Gesture[]).map(event => {
   const sequence = item.bindings?.[event] ?? []
   const rows = sequence.flatMap((key, index): ActionRow[] =>
-    key === WAIT_DRAWER ? [] : [{ key, wait: sequence[index + 1] === WAIT_DRAWER }])
+    key === WAIT_DRAWER ? [] : [describe(key, sequence[index + 1] === WAIT_DRAWER)])
   const fixed = fixedClick(item.kind, event)
   const canAdd = !rows.length || (!fixed && sequence.length < MAX_ACTIONS)
   return { event, rows, count: sequence.length, fixed, fields: canAdd ? [...rows, null] : rows }
@@ -41,10 +47,30 @@ function selectAction(event: Gesture, rows: ActionRow[], index: number, input: E
   const el = input.target as HTMLSelectElement
   const key = el.value
   // 先还原选择框，拒绝移除最后一个分组入口时也与草稿一致。
-  el.value = rows[index]?.key ?? ''
+  el.value = rows[index]?.option.name ?? ''
   const next = rows.slice()
-  if (key) next[index] = { key, wait: rows[index]?.wait ?? false }
+  if (key) next[index] = describe(actions.value.find(a => a.name === key)!.key, rows[index]?.wait ?? false)
   else next.splice(index, 1)
+  saveActions(event, next)
+}
+
+function setParameter(event: Gesture, rows: ActionRow[], index: number, input: Event, unit = false) {
+  const el = input.target as HTMLInputElement | HTMLSelectElement
+  const row = rows[index]
+  const param = row.param!
+  let value = el.value
+  const before = row.value
+  if (unit) {
+    el.value = row.percent ? '%' : 's'
+    value = before + (value === '%' ? '%' : '')
+  } else {
+    el.value = before
+    if (value && row.percent) value += '%'
+  }
+  const reset = param.kind === 'number' && param.optional && !value
+  const key = row.option.name + (reset ? '' : ':' + value)
+  const next = rows.slice()
+  next[index] = describe(key, row.wait)
   saveActions(event, next)
 }
 
@@ -80,15 +106,36 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
         </label>
         <template v-for="(row, index) in fields" :key="index">
           <div class="step">
-            <select :name="index ? event + index : event" :value="row?.key ?? ''" :disabled="fixed"
+            <select :name="index ? event + index : event" :value="row?.option.name ?? ''" :disabled="fixed"
               :aria-label="EVENTS[event] + (row ? '动作 ' + (index + 1) : count ? '追加动作' : '动作')"
               :class="{ append: !row && count }" @change="selectAction(event, rows, index, $event)">
               <option value="">{{ fixed ? '播放 / 暂停' : !row && count ? '＋ 追加动作' : rows.length > 1 ? '移除此动作' : '默认操作' }}</option>
-              <option v-for="action in actions" :key="action.key" :value="action.key">{{ action.label }}</option>
+              <option v-for="action in actions" :key="action.name" :value="action.name">{{ action.label }}</option>
             </select>
             <button v-if="row && index" type="button" title="上移" :aria-label="'上移动作 ' + (index + 1)"
               @click="moveEarlier(event, rows, index)">↑</button>
           </div>
+          <div v-if="row?.param" class="parameter">
+            <label>
+              {{ row.param.label }}
+              <select v-if="row.param.kind === 'choice'" :name="event + index + 'Value'" :value="row.value"
+                @change="setParameter(event, rows, index, $event)">
+                <option v-for="item in row.param.options" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+              <input v-else type="number" step="any" min="0" :max="row.percent ? 100 : undefined"
+                :name="event + index + 'Value'" :value="row.value"
+                @change="setParameter(event, rows, index, $event)" />
+            </label>
+            <select v-if="row.param.kind === 'number' && row.param.unit === 'either'"
+              :name="event + index + 'Unit'" aria-label="跳转单位" :value="row.percent ? '%' : 's'"
+              @change="setParameter(event, rows, index, $event, true)">
+              <option value="s">秒</option><option value="%">%</option>
+            </select>
+            <span v-else-if="row.percent">%</span>
+          </div>
+          <p v-if="row?.param?.kind === 'number' && row.param.optional && row.key !== row.option.name">
+            清空恢复默认 {{ row.param.initial }}{{ row.percent ? '' : ' 秒' }}
+          </p>
           <label v-if="row && groupPrefix(row.key) && index + 1 < rows.length" class="wait">
             <input type="checkbox" :checked="row.wait" :disabled="!row.wait && count >= MAX_ACTIONS"
               @change="setWait(event, rows, index)" />等待抽屉动画结束
@@ -112,6 +159,11 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
 .interaction .step, .interaction .when, .interaction .wait { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
 .interaction .when, .interaction .wait { color: var(--mp-dim); white-space: nowrap; }
 .interaction .when select { flex: 1; }
+.parameter, .parameter label { display: flex; align-items: center; gap: 5px; }
+.parameter { margin: 5px 0 0 5px; border-left: 2px solid var(--mp-border); padding-left: 7px; }
+.parameter label { flex: 1; min-width: 0; white-space: nowrap; margin: 0; }
+.parameter label > * { flex: 1; }
+.parameter > select { width: 52px; }
 .interaction .append { color: var(--mp-accent); border-style: dashed; }
 .interaction .step button { flex: none; width: 30px; padding: 0; }
 .interaction select { width: 100%; text-overflow: ellipsis; }

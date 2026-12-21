@@ -264,6 +264,72 @@ test('速查表覆盖真实清单，并按当前图层、分组、素材和样�
   assert.ok(!fresh.includes('OpenGroup:info') && !fresh.includes(partSelector('shape.唱臂')))
 })
 
+const bindAction = value => layoutDocument(templateBase + '[Cover]\nOnClick=' + value).layout.items[1].bindings.OnClick
+
+test('步长沿用播放器默认值，秒数、比例和百分比支持小数，零值保留', async () => {
+  const { VOLUME_STEP, SEEK_SECONDS } = await vite.ssrLoadModule('/src/playback/levels.ts')
+  const volume = [], seeks = []
+  const player = {
+    currentTime: 50, effectiveVolume: .5, duration: 120, hasDuration: true,
+    setVolume: value => volume.push(value), seekTo: value => seeks.push(value),
+  }
+  await runActions(bindAction('VolumeUp,VolumeDown,SeekForward,SeekBackward'), { player })
+  assert.deepEqual(volume, [.5 + VOLUME_STEP, .5 - VOLUME_STEP])
+  assert.deepEqual(seeks, [50 + SEEK_SECONDS, 50 - SEEK_SECONDS])
+  await runActions(bindAction('SetVolume:0, VolumeUp:12.5%,VolumeDown:25,seekforward:30,SeekBackward:2.5,SeekTo:0,SeekTo:50%,SeekTo:3.5'), { player })
+  assert.deepEqual(volume.slice(2), [0, .625, .25])
+  assert.deepEqual(seeks.slice(2), [80, 47.5, 0, 60, 3.5])
+  player.hasDuration = false
+  await runActions(bindAction('SeekTo:25%,SeekTo:30'), { player })
+  assert.equal(seeks.length, 7)
+})
+
+test('播放与暂停只在状态允许时执行，原切换和切歌语义保留', async () => {
+  const calls = []
+  const player = {
+    canPlay: true, canPause: false, canPrevious: true, canNext: true, transport: true,
+    play() { this.canPause = true; calls.push('play') }, pause() { this.canPause = false; calls.push('pause') },
+    previous: () => calls.push('previous'), next: () => calls.push('next'), onPlayButton: () => calls.push('toggle'),
+  }
+  await runActions(bindAction('Play,Play,Pause,Pause,PlayPause,Previous,Next'), { player })
+  player.canPlay = player.transport = false
+  await runActions(bindAction('Play,Pause,PlayPause,Previous,Next'), { player })
+  assert.deepEqual(calls, ['play', 'pause', 'toggle', 'previous', 'next'])
+})
+
+test('播放模式和面板选项只来自已有注册表，速查表示例均能写回动作', async () => {
+  const { PLAYBACK_MODES } = await vite.ssrLoadModule('/src/playlist/modes.ts')
+  const { PANEL_LABELS } = await vite.ssrLoadModule('/src/features/registry.ts')
+  const { referenceSections } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const examples = referenceSections([], [], {}, '').flatMap(section => section.rows.map(row => row.code))
+  const calls = []
+  for (const [action, values] of [['SetMode', PLAYBACK_MODES], ['OpenPanel', Object.keys(PANEL_LABELS)]]) {
+    for (const value of values) {
+      const key = action + ':' + value
+      assert.ok(examples.includes(key))
+      await runActions(bindAction(key.toUpperCase()), {
+        nextMode: mode => calls.push('SetMode:' + mode), openPanel: id => calls.push('OpenPanel:' + id),
+      })
+      assert.equal(calls.at(-1), key)
+    }
+  }
+  const sequence = bindAction('SeekForward:30,SetMode:repeat-one,OpenPanel:queue')
+  assert.deepEqual(sequence, ['SeekForward:30', 'SetMode:repeat-one', 'OpenPanel:queue'])
+})
+
+test('无效参数拒绝整条手势，扫描保留同层的其他事件，播放键单击仍受保护', () => {
+  for (const bad of ['Play:1', 'Next:', 'SetMode', 'SetMode:other', 'OpenPanel:download', 'OpenPanel:logs',
+    'OpenPanel:constructor', 'VolumeUp:0', 'VolumeDown:-1', 'SetVolume:101%', 'SetVolume:', 'SeekForward:20%',
+    'SeekForward:NaN', 'SeekBackward:0', 'SeekTo:-1', 'SeekTo:100.01%', 'SeekTo:1e4', 'SeekTo:30:0', 'SeekTo:']) {
+    const ini = templateBase + '[Cover]\nOnClick=Next,' + bad + '\nOnWheelUp=VolumeUp:10%'
+    assert.throws(() => layoutDocument(ini), /OnClick/)
+    const scan = readLayout(ini)
+    assert.match(scan.issues.join(), /OnClick/)
+    assert.deepEqual(scan.definitions[0].layout.items[1].bindings, { OnWheelUp: ['VolumeUp:10%'] })
+  }
+  assert.throws(() => layoutDocument(templateBase + 'OnClick=Play'), /OnClick/)
+})
+
 test('组合动作按序执行，只有打开或切换才能提供分组入口', () => {
   const doc = layoutDocument(combo + 'OpenGroup:info, NextEffect, closegroup:INFO')
   const calls = []
