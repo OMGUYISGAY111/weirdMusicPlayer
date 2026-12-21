@@ -83,7 +83,7 @@
 | 38 | 皮肤随播放旋转 | `renderer/src/skins/layout.ts` 校验 `SpinRPM`，`SkinView.vue` 根据 `player.playing` 统一控制 `mp-spin` | 1 处动画 | ✅ 已收编 |
 | 39 | 皮肤缩放范围、按皮肤存档与拖动 | `renderer/src/stores/settings.ts` 的 `SKIN_SCALE`、`setSkinScale` 与 `skinFactor` 提供倍率，`components/QueuePlayer.vue` 的 `resizeSkin` 处理边缘拖动 | 1 处存档和范围校验 | ✅ 已收编 |
 | 40 | 皮肤制作模式和配置诊断 | `host/MainForm.cs` 的 `SetSkinPreview` 通知文件变化，`renderer/src/skins/catalog.ts` 合并刷新，`external.ts` 的 `IniSection` 记录实际读取的键和行号 | 1 处监听，沿用原扫描与解析 | ✅ 已收编 |
-| 41 | 自由布局支点、状态过渡与数值绑定 | `renderer/src/skins/layout.ts` 的 `motion` 校验参数，`skins/bindings.ts` 的 `BIND_SOURCES`、`BIND_TARGETS`、`bindingKeys` 和 `resolvePose` 统一提供信号、目标、配置键与映射结果 | 1 处校验和派生 | ✅ 已收编 |
+| 41 | 自由布局支点、状态过渡与数值绑定 | `renderer/src/skins/layout.ts` 的 `motion` 校验参数，`skins/bindings.ts` 的 `BIND_SOURCES`、`BIND_TARGETS`、`bindingKeys` 和 `resolvePose` 统一提供信号、目标、配置键与映射结果，`components/skin-editor/SkinBindingEditor.vue` 负责编辑和模拟调节 | 1 处校验和派生 | ✅ 已收编 |
 | 42 | 外部皮肤 CSS | `renderer/src/skins/skinCss.ts` 的 `compileSkinCss` 校验规则，`useSkinCss` 隔离实例，`SkinView.vue` 提供播放数据 | 1 处编译与挂载 | ✅ 已收编 |
 | 43 | CSS 编辑与模拟播放 | `renderer/src/components/SkinCssEditor.vue` 管理草稿与预设，`skins/useSkinPreview.ts` 提供独立快照，`skinCss.ts` 的 `partSelector` 从实际图层生成选择器 | 复用皮肤视图与播放状态派生 | ✅ 已收编 |
 | 44 | 皮肤 CSS 与布局文件保存 | `host/SkinLibrary.cs` 的 `SaveFile` 检查目录、原文和大小，`skins/catalog.ts` 的 `saveDraft` 复用 `externalSkinId` 并检查扫描结果 | 1 处写入 | ✅ 已收编 |
@@ -180,7 +180,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'new FileSystemWatcher','SetSkinPreview\('
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'class IniSection','function scheduleScan\(','function togglePreview\('
 # 41 支点、状态过渡和数值绑定
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function motion\(','function pose\(','const EASINGS =','const BIND_SOURCES =','const BIND_TARGETS =','function bindingKeys\(','function resolvePose\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function motion\(','function pose\(','const EASINGS =','const BIND_SOURCES =','const BIND_TARGETS =','function bindingKeys\(','function resolvePose\(','<SkinBindingEditor','function patchLayer\('
 # 42 外部皮肤 CSS
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function compileSkinCss','function useSkinCss','adoptedStyleSheets\.push'
 # 43–45 编辑器、保存和复制文本

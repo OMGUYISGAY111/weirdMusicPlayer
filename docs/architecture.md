@@ -73,6 +73,8 @@ app端/
 
 [SkinLayerTree](../renderer/src/components/skin-editor/SkinLayerTree.vue) 按现有图层顺序和父子关系生成可见行，维护折叠状态及素材检查视图。选择和添加请求由编辑器处理，画布选中子图层后，列表只展开对应的祖先。
 
+[SkinBindingEditor](../renderer/src/components/skin-editor/SkinBindingEditor.vue) 按组件的动画资格显示。数据来源、目标、配置键与最终值均取自 [bindings.ts](../renderer/src/skins/bindings.ts)，正式播放器和编辑器共用同一套映射。调整来源、反向或解绑时，相关字段作为一次修改提交。预览滑杆只操作 `useSkinPreview` 的播放器。新增归一化信号时，在来源表提供读法、补齐模拟操作并检查 CSS 变量和速查表。列表和指令保留各自的交互语义。
+
 [SkinInteractionEditor](../renderer/src/components/skin-editor/SkinInteractionEditor.vue) 根据 `interactions.ts` 提供的手势、动作和条件生成编辑项。等待标记跟随前一个分组动作移动。重排、删除动作和清除关联条件产生的字段变化一次提交，统一校验和撤销。
 
 ## 页面是怎么被加载的

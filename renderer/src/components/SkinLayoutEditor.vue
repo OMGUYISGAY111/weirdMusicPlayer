@@ -17,6 +17,7 @@ import SkinImagePicker from './SkinImagePicker.vue'
 import { useLayoutDocument } from '@/skins/editor/useLayoutDocument'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
+import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
 import SkinInteractionEditor from './skin-editor/SkinInteractionEditor.vue'
 
 const { skin } = defineProps<{ skin: Skin }>()
@@ -58,8 +59,11 @@ function setParent(event: Event) {
   input.value = item.value!.parent ?? ''
   change(reparent(doc.value!, item.value!, parent))
 }
-function patchInteraction(changes: Record<string, string>) {
-  change(editSection(doc.value!, selected.value, changes))
+function patchLayer(changes: Record<string, string>) {
+  const docNow = doc.value!
+  const entries = docNow.sections.get(selected.value)?.entries
+  const fields = Object.entries(changes).filter(([key, value]) => value || entries?.has(key.toLowerCase()))
+  change(editSection(docNow, selected.value, Object.fromEntries(fields)))
 }
 
 const groups = computed(() => groupsFor(items.value))
@@ -424,7 +428,8 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
-        <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchInteraction" />
+        <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
+        <SkinBindingEditor v-if="item && canAnimate(item.kind)" :key="item.key" :item="item" :player="player" @patch="patchLayer" />
         <label v-if="item && canHotspot(item.kind)" class="hot-toggle">
           <input type="checkbox" :checked="item.hotspot"
             @change="change(editSection(doc, selected, { Hotspot: item.hotspot ? 0 : 1 }))" />透明热区
