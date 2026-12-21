@@ -22,7 +22,9 @@ async function openMeter(ini) {
   const { useSkinCatalog } = await import('/src/skins/catalog.ts')
   const settings = useSettingsStore(), catalog = useSkinCatalog()
   const folder = { name: '仪表', ini, assets: {} }
+  const playback = []
   window.hostApi = {
+    recordPlaybackLog: async json => { playback.push(JSON.parse(json)) },
     listSkins: async () => JSON.stringify({ folders: [folder], warnings: [] }),
     saveSkinLayout: async (_, __, previous, text) => {
       if (previous !== folder.ini) throw Error('原文不匹配')
@@ -49,7 +51,7 @@ async function openMeter(ini) {
     el.dispatchEvent(new Event(el.type === 'range' ? 'input' : 'change', { bubbles: true }))
     await tick()
   }
-  window.meter = { folder, get, click, field, set, settings, catalog, tick }
+  window.meter = { playback, folder, get, click, field, set, settings, catalog, tick }
   await tick()
   await click('.edit-layout')
   await click('[data-layer="shape.needle"]')
@@ -116,13 +118,14 @@ async function editMeter(ini) {
 }
 
 async function playMeter() {
-  const { get, tick } = window.meter
+  const { get, tick, playback } = window.meter
   const { usePlaylistStore } = await import('/src/stores/playlist.ts')
   const { createDemoTone } = await import('/src/playback/demoTone.ts')
   await usePlaylistStore().playNow({ id: 'meter-tone', title: 'Meter', source: { kind: 'audio', file: createDemoTone(20) } })
   const seek = get('.queue-dock .mp-progress input')
-  for (let i = 0; i < 90 && Number(seek.max) !== 20; i++) await tick()
-  if (Number(seek.max) !== 20) throw Error('未加载本地音频')
+  const playing = () => Number(seek.max) === 20 && playback.some(log => log.event === 'media_playing')
+  for (let i = 0; i < 90 && !playing(); i++) await tick()
+  if (!playing()) throw Error('本地音频未开始播放')
   seek.value = 15
   seek.dispatchEvent(new Event('input', { bubbles: true }))
   const cursor = get('.queue-dock [data-part="shape.cursor"]')
@@ -130,7 +133,8 @@ async function playMeter() {
     await tick()
     const dx = cursor.querySelector('.visual').getBoundingClientRect().left - cursor.getBoundingClientRect().left
     const width = get('.queue-dock .layout-canvas').getBoundingClientRect().width
-    if (Math.abs(dx / width * 600 - 198) < 14) return true
+    if (Math.abs(dx / width * 600 - 198) < 14 &&
+        playback.some(log => log.event === 'seek_requested' && log.data.targetTime === 15)) return true
   }
   return false
 }
