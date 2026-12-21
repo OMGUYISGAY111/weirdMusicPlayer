@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { buttonKeys, useArtwork, type ButtonArt } from './artwork'
+import { computed, inject } from 'vue'
+import { buttonKeys, stateArtKey, useArtwork, type ButtonArt } from './artwork'
 
 const { name } = defineProps<{ name?: ButtonArt }>()
 const art = useArtwork()
+const override = inject(stateArtKey, undefined)
 const images = computed(() => {
   if (!name) return
   const keys = buttonKeys(name)
-  return { normal: art.value[keys.normal], hover: art.value[keys.hover], pressed: art.value[keys.pressed] }
+  return { normal: override?.value ?? art.value[keys.normal], hover: art.value[keys.hover], pressed: art.value[keys.pressed] }
 })
 </script>
 

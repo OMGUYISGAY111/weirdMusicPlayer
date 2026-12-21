@@ -2,11 +2,12 @@
 import { computed, ref } from 'vue'
 import { decodeArtwork } from '@/skins/artwork'
 import type { SkinAssets } from '@/skins/external'
-import { PART_DEFINITIONS, DECORATIONS, type SkinLayout, type SkinPart } from '@/skins/layout'
+import { PART_DEFINITIONS, DECORATIONS, type SkinLayout, type ImageSlot, type SkinPart } from '@/skins/layout'
 import { imageSlots, isImageField, slotAsset, type Slot } from '@/skins/layoutEdit'
 
 const props = defineProps<{
   item?: SkinPart
+  single?: ImageSlot
   layout: SkinLayout
   assets: SkinAssets
   edits: SkinAssets
@@ -18,7 +19,7 @@ const emit = defineEmits<{
 }>()
 const file = ref<HTMLInputElement>()
 const gallery = ref(false)
-const slots = computed(() => imageSlots(props.layout, props.item))
+const slots = computed(() => props.single ? [props.single] : imageSlots(props.layout, props.item))
 // 切换图层时由父级 key 重建，优先展示已绑定的位置图。
 const index = ref(props.item?.positionMap ? slots.value.findIndex(([name]) => name === 'positionMap') : 0)
 const slot = computed(() => slots.value[index.value]?.[0] ?? slots.value[0]?.[0])
@@ -66,7 +67,7 @@ async function load(event: Event) {
 
 <template>
   <section v-if="slots.length" class="picture">
-    <div v-if="item?.target" class="switch-images" role="group" aria-label="开关图片">
+    <div v-if="item?.target && !single" class="switch-images" role="group" aria-label="开关图片">
       <button v-for="([field, label], i) in slots" :key="field" type="button"
         :aria-pressed="slot === field" @click="index = i; gallery = false">
         {{ label }}

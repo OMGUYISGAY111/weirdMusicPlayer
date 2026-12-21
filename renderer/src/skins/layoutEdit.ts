@@ -1,7 +1,8 @@
+import { stateKey } from './states'
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
 import { allowsOverflow, canvasBox, parentName, partExtent } from './layoutGeometry'
-import { IMAGE_FIELDS, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -212,10 +213,10 @@ export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<t
 
 export type Slot = ImageSlot[0]
 export function isImageField(slot: Slot): slot is ImageField {
-  return IMAGE_FIELDS.some(field => field === slot)
+  return imageFields().some(field => field === slot)
 }
 export function slotAsset(slot: Slot, item?: SkinPart) {
-  return isImageField(slot) ? item?.[slot] : slot
+  return isImageField(slot) ? layerImage(item, slot) : slot
 }
 function button(name: ButtonArt, label: string): ImageSlot[] {
   const keys = buttonKeys(name)
@@ -236,7 +237,14 @@ export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
 
 // 按正式播放的设计倍率估算，编辑器缩放和临时窗口限宽不影响结果。
 export function checkArtwork(layout: SkinLayout, sizes: ArtworkSizes, factor: number, dpr: number) {
-  return [undefined, ...layout.items].flatMap(item => imageSlots(layout, item).flatMap(([slot]) => {
+  function allSlots(item?: SkinPart) {
+    const slots = imageSlots(layout, item)
+    for (const rule of item?.states ?? []) {
+      if (rule.values.Source) slots.push([stateKey(rule.index, 'Source'), '状态图片'])
+    }
+    return slots
+  }
+  return [undefined, ...layout.items].flatMap(item => allSlots(item).flatMap(([slot]) => {
     const key = slotAsset(slot, item)
     if (slot === 'closedSource' && key === item?.source) return []
     const image = key && sizes[key]

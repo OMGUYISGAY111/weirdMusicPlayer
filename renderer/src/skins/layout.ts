@@ -1,3 +1,4 @@
+import { canUseStates, STATE_SLOTS, stateKey, readStates, type StateRule, type StateIndex } from './states'
 import { readLifecycle, type Lifecycle } from './lifecycle'
 import { readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
 import { TEXT_SOURCES, textSources, type TextSource } from './textBindings'
@@ -24,7 +25,14 @@ type ColorField = typeof SLIDER_COLORS[number] | typeof ROW_COLORS[number]
 type PartColors = Partial<Record<ColorField['key'], string>>
 
 export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
-export type ImageField = typeof IMAGE_FIELDS[number]
+export type ImageField = typeof IMAGE_FIELDS[number] | `State${StateIndex}Source`
+export function imageFields(): ImageField[] {
+  return [...IMAGE_FIELDS, ...STATE_SLOTS.map(n => stateKey(n, 'Source'))]
+}
+export function layerImage(item: SkinPart | undefined, field: ImageField) {
+  if (field === 'source' || field === 'closedSource' || field === 'positionMap') return item?.[field]
+  return item?.states?.find(rule => stateKey(rule.index, 'Source') === field)?.values.Source
+}
 export type ImageSlot = [keyof SkinAssets | ImageField, string]
 const layerImages: ImageSlot[] = [['source', '图层图片']]
 const positionMapSlot: ImageSlot = ['positionMap', '灰度位置图']
@@ -127,6 +135,7 @@ export interface SkinPart extends Box {
   parent?: string
   clip?: boolean
   bindings?: Bindings
+  states?: StateRule[]
   visibleWhen?: Condition
   openWhen?: Condition
   when?: Partial<Record<Gesture, Condition>>
@@ -212,7 +221,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       function read(key: string) {
         const value = values.get(key)
         if (value !== undefined) {
-          if (!canAnimate(kind)) invalid(key, '仅支持 Image、Cover 和 Shape')
+          if (!canAnimate(kind) && !(canUseStates(kind) && ['transition', 'easing'].includes(key))) invalid(key, '仅支持 Image、Cover 和 Shape')
           configured = true
         }
         return value
@@ -354,7 +363,8 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     }
     const opacity = f.number('opacity', 0, 1, 1)
     const motion = f.motion(kind, box)
-    if (!opacity && !motion?.playingOpacity && !motion?.bindings.Opacity) return
+    const states = readStates(kind, f, warn)
+    if (!opacity && !motion?.playingOpacity && !motion?.bindings.Opacity && (kind === 'play' || !states?.some(r => r.values.Opacity))) return
     const target = kind === 'toggle' ? f.values.get('target')?.toLowerCase() ?? name.slice(kind.length + 1) : undefined
     const closedX = f.values.get('closedx')
     const closedY = f.values.get('closedy')
@@ -374,7 +384,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
     return {
-      parent, clip,
+      parent, clip, states,
       rows, inline: kind === 'queue' && f.flag('inline', false),
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,

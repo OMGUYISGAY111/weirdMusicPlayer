@@ -4,13 +4,9 @@ import type { SkinPlayer } from '@/skins/usePlayer'
 import ButtonArtwork from '@/skins/ButtonArtwork.vue'
 
 const props = defineProps<{ player: SkinPlayer; inMenu: boolean; part?: 'mute' | 'range' }>()
-const { effectiveVolume, muteLabel, silent } = toRefs(props.player)
+const { effectiveVolume, muteLabel, silent, volumeIcon } = toRefs(props.player)
 const { setVolume, toggleMute } = props.player
 const volumeExpanded = ref(false)
-const volumeIcon = computed<'mute' | 'low' | 'high'>(() => {
-  if (silent.value) return 'mute'
-  return effectiveVolume.value < 0.5 ? 'low' : 'high'
-})
 const volumeTrackStyle = computed(() => {
   const percent = `${(effectiveVolume.value * 100).toFixed(1)}%`
   return {

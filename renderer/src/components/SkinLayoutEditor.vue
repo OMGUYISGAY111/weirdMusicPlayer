@@ -5,7 +5,7 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId } from '@/skins/external'
-import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, imageFields, layerImage, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
 import { isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
@@ -21,6 +21,8 @@ import type { MusicLevels } from '@/playback/music'
 import { TEXT_SOURCES } from '@/skins/textBindings'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
+import { canUseStates, resolveState, statePosition } from '@/skins/states'
+import SkinStateEditor from './skin-editor/SkinStateEditor.vue'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
 import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
 import SkinLifecycleEditor from './skin-editor/SkinLifecycleEditor.vue'
@@ -30,7 +32,7 @@ const { skin } = defineProps<{ skin: Skin }>()
 const emit = defineEmits<{ close: [] }>()
 const settings = useSettingsStore()
 const catalog = useSkinCatalog()
-const { player, state } = useSkinPreview()
+const { player, state, simulate } = useSkinPreview()
 state.playing = false
 provide(musicFrameKey, shallowRef<MusicLevels>())
 const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
@@ -115,7 +117,9 @@ const selection = computed(() => {
   const canvas = layout.value
   const p = drawnBox.value ?? (item.value && canvasBox(items.value, item.value))
   if (!p || !canvas) return
-  return { left: p.x / canvas.width * 100 + '%', top: p.y / canvas.height * 100 + '%',
+  const shift = item.value && !drawing.value ? resolveState(item.value, player).values : {}
+  const { x, y } = statePosition(p, shift)
+  return { left: x / canvas.width * 100 + '%', top: y / canvas.height * 100 + '%',
     width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
 })
 const canSave = computed(() => hasChanges.value && !reading.value && !!folder.value.trim() &&
@@ -137,9 +141,9 @@ function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source']) {
   let text = current.text
   if (isImageField(slot)) {
     // 多个图层或 CSS 共用图片时分配空槽，独用的图片可在原位替换。
-    const old = item.value?.[slot]
+    const old = layerImage(item.value, slot)
     const reserved = (id: string) => base.css?.includes('--mp-art-' + id) ||
-      [...current.sections].some(([key, section]) => IMAGE_FIELDS.some(field =>
+      [...current.sections].some(([key, section]) => imageFields().some(field =>
         (key !== selected.value || field !== slot) &&
           section.entries.get(field.toLowerCase())?.value.toLowerCase().replace(/\.png$/, '') === id))
     const reusable = old && !reserved(old) ? old : undefined
@@ -390,11 +394,11 @@ defineExpose({ requestClose })
             </option>
           </select>
           <label v-if="base.css"><input v-model="visibleCss" type="checkbox" />CSS</label>
-          <button :aria-pressed="state.playing" @click="state.playing = !state.playing">{{ state.playing ? '暂停模拟' : '模拟播放' }}</button>
+          <button :aria-pressed="state.playing" @click="simulate(state.playing ? 'paused' : 'playing')">{{ state.playing ? '暂停模拟' : '模拟播放' }}</button>
         </div>
         <div ref="board" class="artboard" :class="{ free: viewScale }" @wheel.prevent.stop="zoomAt"
           @pointerdown.self="selected = 'window'">
-          <div ref="frame" class="design" :class="{ marking: hotspotKind }" tabindex="0" aria-label="布局画布"
+          <div ref="frame" class="design" :class="{ marking: hotspotKind, positioning: drag }" tabindex="0" aria-label="布局画布"
             :style="viewScale ? { width: layout.width * viewScale + 'px', height: layout.height * viewScale + 'px' }
               : { aspectRatio: layout.width / layout.height, width: 'min(100cqw, ' + (100 * layout.width / layout.height) + 'cqh)' }"
             @pointerdown.capture.prevent="begin" @pointermove="move"
@@ -424,6 +428,9 @@ defineExpose({ requestClose })
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <SkinQueueEditor v-if="item?.kind === 'queue'" :item="item" @patch="patchLayer" />
         <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
+        <SkinStateEditor v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"
+          :item="item" :layout="layout" :player="player" :assets="assets" :edits="edits" :preview="frame"
+          @patch="patchLayer" @simulate="simulate" @choose="chooseImage" @reading="reading = $event" @error="message = $event" />
         <SkinBindingEditor v-if="item && canAnimate(item.kind)" :key="item.key" :item="item" :player="player" @patch="patchLayer" />
         <div v-if="item?.kind === 'label'" class="fields text-binding">
           <label class="full">文本来源
@@ -568,8 +575,9 @@ header { border-bottom: 1px solid var(--mp-border); }
 .heading, footer span, footer strong { flex: 1; min-width: 110px; }
 .heading strong { font-size: 18px; }
 .heading span { display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-.body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--layer-width, 156px) minmax(0, 1fr) 210px; }
+.body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--layer-width, 156px) minmax(0, 1fr) var(--inspect-width, 210px); }
 .group, .readout { justify-content: space-between; }
+.body:has(.states[open]) { --inspect-width: clamp(210px, 25vw, 292px); }
 .body:has(.disclosure) { --layer-width: clamp(160px, 21vw, 182px); }
 aside { min-width: 0; padding: 14px; overflow: auto; overscroll-behavior: contain; }
 .hot-toggle { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
@@ -588,6 +596,7 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
 .drawing, .grid { position: absolute; inset: 0; }
 .drawing :deep(.layout-player) { width: 100%; height: 100%; transform: none !important; scale: none !important; rotate: none !important; translate: none !important; }
 .drawing :deep(.piece) { pointer-events: auto; cursor: move; }
+.positioning :deep(.piece[data-states]) { transition: none !important; }
 .drawing :deep(.piece:hover:not(:has(.piece:hover))) { outline: 1px dashed var(--mp-accent); }
 .drawing :deep(.piece.hotspot), .marking .selection {
   outline: 1px dashed var(--mp-accent); background: color-mix(in srgb, var(--mp-accent) 15%, transparent);

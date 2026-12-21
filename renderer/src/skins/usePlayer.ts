@@ -53,7 +53,7 @@ export type PlayerEvents = {
 type Emit = <K extends keyof PlayerEvents>(event: K, ...args: PlayerEvents[K]) => void
 
 /** 每个播放器挂载一次。皮肤只能读取界面状态、调用操作，不持有媒体或负责换源。 */
-export function usePlayer(controller: PlaybackController, props: PlayerProps, emit: Emit) {
+export function usePlayer(controller: PlaybackController, props: PlayerProps, emit: Emit, previewStatus?: () => PlaybackPhase['status']) {
   const state = shallowRef(controller.snapshot())
   const sync = () => { state.value = controller.snapshot() }
   const hasSource = computed(() => playback.value.hasSource)
@@ -67,6 +67,7 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
   const effectiveVolume = computed(() => state.value.muted ? 0 : state.value.volume)
   const volumeOff = computed(() => state.value.volume <= 0.001)
   const silent = computed(() => state.value.muted || volumeOff.value)
+  const volumeIcon = computed(() => silent.value ? 'mute' : effectiveVolume.value < 0.5 ? 'low' : 'high')
   const mediaError = ref('')
   const refresh = () => {
     sync()
@@ -87,7 +88,7 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
   }
 
   const standalone: PlayerPlayback = {
-    get phase() { return phase.value },
+    get phase() { return previewStatus ? { track: track(), status: previewStatus() } : phase.value },
     get hasSource() { return Boolean(props.file || props.src) },
     get canPlay() { return standalone.hasSource || !!props.canResume },
     get canPause() { return standalone.hasSource && state.value.playing },
@@ -180,7 +181,7 @@ export function usePlayer(controller: PlaybackController, props: PlayerProps, em
     buffered: computed(() => hasSource.value && controller.capabilities.buffered ? state.value.buffered : []),
     volume: computed(() => state.value.volume),
     muted: computed(() => state.value.muted),
-    effectiveVolume, silent,
+    effectiveVolume, silent, volumeIcon,
     muteLabel: computed(() => silent.value ? '取消静音' : '静音'),
     play, pause, toggle, onPlayButton: toggle, seekTo, setVolume, toggleMute,
     previous: () => emit('previous'),

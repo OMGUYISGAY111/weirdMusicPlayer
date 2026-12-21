@@ -1,3 +1,4 @@
+import { STATE_FIELDS, STATE_SLOTS, stateFields, stateKey } from './states'
 import { LIFECYCLE_EVENTS, lifecycleOptions, SHOW_SECONDS } from './lifecycle'
 import { ROW_ACTIONS, ROW_COLORS, ROW_FIELDS, ROW_PRESETS } from './queueRows'
 import { TEXT_SOURCES, textSources } from './textBindings'
@@ -105,6 +106,16 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('VisibleWhen=Muted', '仅在静音时显示，播放键和独立表面不可用'),
         entry('OpenWhen=Playing', '单层保持展开 · 仅限有收起坐标的非开关图层。条件满足时行程为 1，否则跟随分组。'),
         ...Object.entries(EVENTS).map(([key, label]) => entry(key + 'When=Playing', label + '仅在播放时生效')),
+      ],
+    },
+    {
+      title: '条件属性', css: false,
+      note: `单层最多 ${STATE_SLOTS.length} 条。编号小的优先，每个属性独立判断。条件图片沿用 art-N.png。状态位移移动点击区。`,
+      rows: [
+        entry('State1When=Muted', '静音时应用第一条，可换用「条件」中的名称'),
+        ...stateFields.map(field => entry(stateKey(1, field) + '=', STATE_FIELDS[field])),
+        entry('State1Opacity=0.6', '静音时不透明度为 60%'),
+        entry('Transition=300', '图层过渡时间，单位毫秒'),
       ],
     },
     {

@@ -1,7 +1,7 @@
 import type { host } from '../bridge/host'
 import { DEFAULT_SKIN, isBuiltinSkinId } from './registry'
 import type { ExternalSkinDefinition, ExternalSkinId, Skin } from './types'
-import { DECORATIONS, IMAGE_FIELDS, isHexColor, parseLayout } from './layout'
+import { DECORATIONS, imageFields, layerImage, isHexColor, parseLayout } from './layout'
 import { compileSkinCss } from './skinCss'
 import { BUTTON_ASSETS } from './artwork'
 
@@ -21,7 +21,7 @@ export const COLOR_VARIABLES = {
 } satisfies Record<keyof SkinColors, string>
 
 // 以解析器实际读取的键为准，避免额外维护一份字段名单。
-class IniSection {
+export class IniSection {
   readonly entries = new Map<string, { key: string; value: string; line: number }>()
   private readonly used = new Set<string>()
   constructor(readonly header: string, readonly line: number) {}
@@ -114,8 +114,8 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
         definition.layout = layout
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
         for (const item of layout.items) {
-          for (const field of IMAGE_FIELDS) {
-            const key = item[field]
+          for (const field of imageFields()) {
+            const key = layerImage(item, field)
             if (key && !assets[key]) warn(`${sections.get(item.key)!.at(field.toLowerCase())} 找不到可用的 ${key}.png`)
           }
         }

@@ -1,4 +1,4 @@
-import { IMAGE_FIELDS, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
+import { imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
 import { appendSection, layerPlacement, newLayerKey, sectionsFor, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
 import type { IniSections, SkinAssets } from '../external'
@@ -40,7 +40,7 @@ export function parseTemplate(ini: string) {
   const roots = items.filter(p => !p.parent)
   if (items.length !== sections.size || roots.length !== 1) throw new Error('组件需要一个可见的根图层')
   if (items.some(p => p.group || p.target || p.kind === 'surface')) throw new Error('组件暂不支持抽屉和独立表面')
-  const images = new Set(items.flatMap(p => IMAGE_FIELDS.map(field => p[field])).filter(key => key !== undefined))
+  const images = new Set(items.flatMap(p => imageFields().map(field => layerImage(p, field))).filter(key => key !== undefined))
   return { sections, items, root: roots[0], images }
 }
 

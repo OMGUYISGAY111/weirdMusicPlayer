@@ -1,3 +1,4 @@
+import { BADGES } from '@/playlist/presentation'
 import { MODE_VIEWS, PANEL_LABELS, type PanelId } from '@/features/registry'
 import { DEFAULT_PLAYBACK_MODE, PLAYBACK_MODES, type PlaybackMode } from '@/playlist/modes'
 import { DEFAULT_VOLUME, SEEK_SECONDS, VOLUME_STEP } from '@/playback/levels'
@@ -22,10 +23,19 @@ export const CONDITIONS = {
   NotPlaying: ['未播放', p => !p.playing],
   Muted: ['已静音', p => p.muted],
   Unmuted: ['未静音', p => !p.muted],
+  Silent: ['静音或零音量', p => p.volumeIcon === 'mute'],
+  VolumeLow: ['低音量（低于 50%）', p => p.volumeIcon === 'low'],
+  VolumeHigh: ['高音量（至少 50%）', p => p.volumeIcon === 'high'],
+  Resolving: [BADGES.resolving, p => p.phase?.status === 'resolving'],
+  Buffering: [BADGES.buffering, p => p.phase?.status === 'buffering'],
   Loading: ['加载中', p => p.loading],
   Error: ['播放出错', p => !!p.errorMessage],
 } satisfies Record<string, [string, (player: SkinPlayer) => boolean]>
 export type Condition = keyof typeof CONDITIONS
+
+export function conditionNamed(raw: string) {
+  return (Object.keys(CONDITIONS) as Condition[]).find(name => name.toLowerCase() === raw.toLowerCase())
+}
 
 export function canHide(kind: SkinPart['kind']) {
   return kind !== 'play' && kind !== 'surface'
@@ -326,7 +336,7 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
     function readCondition(key: string, supported: boolean) {
       const raw = section.get(key)
       if (!raw) return
-      const found = (Object.keys(CONDITIONS) as Condition[]).find(name => name.toLowerCase() === raw.toLowerCase())
+      const found = conditionNamed(raw)
       if (supported && found) return found
       const message = section.at(key) + ' 不支持 ' + key + '=' + raw
       if (!warn) throw new Error(message)

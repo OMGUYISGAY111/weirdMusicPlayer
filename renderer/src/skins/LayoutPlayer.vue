@@ -4,7 +4,8 @@ import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
 import { caption } from './textBindings'
-import { useArtwork } from './artwork'
+import { resolveState, statePosition, type StateValues } from './states'
+import { isButtonArt, useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
 import { musicFrameKey, resolvePose } from './bindings'
@@ -197,34 +198,36 @@ const canvasStyle = computed(() => ({
   backgroundColor: layout.split || mask.value ? 'transparent' : layout.background ?? 'var(--mp-bg)',
   borderRadius: units(layout.split || mask.value ? 0 : layout.radius ?? 14),
 }))
-function placement(item: SkinPart): CSSProperties {
+function placement(item: SkinPart, state: StateValues): CSSProperties {
   const motion = item.motion
+  const { x, y } = statePosition(item, state)
   const palette: CSSProperties = {}
   for (const field of PART_DEFINITIONS[item.kind].colors ?? []) {
-    const value = item.colors?.[field.key] ?? ('fallback' in field ? field.fallback : undefined)
+    const override = field.key === 'FillColor' || field.key === 'TrackColor' ? state[field.key] : undefined
+    const value = override ?? item.colors?.[field.key] ?? ('fallback' in field ? field.fallback : undefined)
     if (value) palette[field.variable] = value
   }
   if (item.rows) palette['--mp-row-height'] = units(item.rows.height)
   return {
     ...palette,
-    left: units(item.x), top: units(item.y), width: units(item.width), height: units(item.height),
+    left: units(x), top: units(y), width: units(item.width), height: units(item.height),
     borderRadius: item.radius === undefined ? undefined : units(item.radius),
-    '--mp-piece-bg': (item.kind === 'play' ? undefined : item.background) ?? 'transparent', color: item.color,
+    '--mp-piece-bg': (item.kind === 'play' ? undefined : state.Background ?? item.background) ?? 'transparent', color: state.Color ?? item.color,
     fontSize: `max(${Math.min(11, item.fontSize)}px, ${units(item.fontSize)})`,
     fontWeight: item.bold ? 700 : 400, textAlign: item.align,
     zIndex: item.zIndex,
     transformOrigin: motion ? `${units(motion.originX)} ${units(motion.originY)}` : undefined,
     '--mp-transition-duration': motion?.transition ? `${motion.transition}ms` : undefined,
     '--mp-transition-easing': motion?.easing,
-    '--mp-skin-icon': item.color, '--mp-control-size': units(Math.min(item.width, item.height)),
+    '--mp-skin-icon': state.Color ?? item.color, '--mp-control-size': units(Math.min(item.width, item.height)),
     '--mp-control-radius': item.radius === undefined ? undefined : units(item.radius),
-    '--mp-play-bg': item.kind === 'play' ? item.background : undefined,
+    '--mp-play-bg': item.kind === 'play' ? state.Background ?? item.background : undefined,
     '--mp-spin-duration': item.spinRPM ? `${60 / Math.abs(item.spinRPM)}s` : undefined,
     '--mp-spin-direction': item.spinRPM < 0 ? 'reverse' : undefined,
   }
 }
-function pose(item: SkinPart): CSSProperties {
-  const { Rotation, Opacity, OffsetX, OffsetY } = resolvePose(item, player, ratio, frame)
+function pose(item: SkinPart, state: StateValues): CSSProperties {
+  const { Rotation, Opacity, OffsetX, OffsetY } = resolvePose(item, player, ratio, frame, state)
   return {
     opacity: Opacity,
     transform: Rotation || item.motion ? `rotate(${Rotation}deg)` : undefined,
@@ -234,23 +237,31 @@ function pose(item: SkinPart): CSSProperties {
 }
 const drawerGroups = computed(() => new Set(layout.items.filter(isDrawerHandle).map(item => item.group)))
 const placed = computed(() => layout.items.map(item => {
-  const base = placement(item)
+  const state = resolveState(item, player).values
+  const disabled = state.Enabled === false
+  const base = placement(item, state)
+  const image = state.Source && art.value[state.Source]
+  const buttonArt = isButtonArt(item.kind) && !item.inline && item.states?.some(r => r.values.Source)
+  const shown = image && !buttonArt ? { ...item, source: state.Source, closedSource: state.Source } : item
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
   const style = computed(() => {
     const heldOpen = item.openWhen && matchesCondition(item.openWhen, player)
     const amount = item.group && !heldOpen ? groupProgress(item.group) : 1
     const closed = item.closed
     return {
-      ...base, ...pose(item),
+      ...base, ...pose(item, state),
       [DRAWER_PROGRESS]: item.group ? amount : undefined,
       translate: closed ? units((closed.x - item.x) * (1 - amount)) + ' ' +
         units((closed.y - item.y) * (1 - amount)) : undefined,
     }
   })
-  const bindings = editing || preview || item.kind === 'queue' ? undefined : activeBindings(item, player)
+  const bindings = disabled || editing || preview || item.kind === 'queue' ? undefined : activeBindings(item, player)
   const clickable = bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
   const handle = !editing && isDrawerHandle(item)
-  return { item, bindings, clickable, handle, get style() { return style.value }, get text() { return caption(item, textContext) } }
+  return {
+    item: shown, bindings, clickable, handle, disabled, buttonArt, image, fill: state.FillColor,
+    get style() { return style.value }, get text() { return caption(item, textContext) },
+  }
 }))
 function isClosed(item: SkinPart) {
   return !editing && !!item.group && !expanded.value.has(item.group)
@@ -292,7 +303,7 @@ watch([canvas, visible], ([root], _, cleanup) => {
       :data-pulling="dragging && dragging.group === fold?.group ? '' : undefined"
       :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <LayoutLayer :editing="editing" :layers="layers" :gestures="gestures" :drawer-groups="drawerGroups" :pulling="dragging?.group"
-        :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle }">
+        :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle, fill }">
         <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
           :player="player" :part="item.kind" />
         <MusicVisualizer v-else-if="item.effect" :effect="effect" />
@@ -339,7 +350,7 @@ watch([canvas, visible], ([root], _, cleanup) => {
         <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
         <span v-else-if="text" class="caption" :title="text"
           :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
-        <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]" :fill="item.colors?.FillColor"
+        <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]" :fill="fill ?? item.colors?.FillColor"
           :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
           :disabled="item.kind === 'progress' && !player.hasDuration"
           @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />

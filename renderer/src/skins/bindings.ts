@@ -1,3 +1,4 @@
+import type { StateValues } from './states'
 import type { InjectionKey, Ref, ShallowRef } from 'vue'
 import { MUSIC_CHANNEL_NAMES, MUSIC_CHANNELS, type MusicLevels } from '../playback/music.ts'
 import { clamp01 } from '../playback/levels.ts'
@@ -52,7 +53,7 @@ export function usesMusic(item: SkinPart) {
   return !!item.motion && Object.values(item.motion.bindings).some(b => isMusicSource(b.source))
 }
 
-export function resolvePose(item: SkinPart, player: SkinPlayer, ratio: Ratio, frame?: Readonly<Ref<MusicLevels | undefined>>) {
+export function poseDetails(item: SkinPart, player: SkinPlayer, ratio: Ratio, frame?: Readonly<Ref<MusicLevels | undefined>>, state: StateValues = {}) {
   const motion = item.motion
   const playing = motion && player.playing
   const bindings = motion?.bindings
@@ -65,11 +66,20 @@ export function resolvePose(item: SkinPart, player: SkinPlayer, ratio: Ratio, fr
   }
   // 有播放角度的唱针暂停时归位，其他仪表继续跟随数值。
   const resting = !playing && motion?.playingRotation !== undefined
-  const angle = playing ? motion.playingRotation ?? item.rotation : item.rotation
-  return {
-    Rotation: angle + (resting ? 0 : mapped(bindings?.Rotation) ?? 0),
+  const playAngle = playing ? motion.playingRotation : undefined
+  const playOpacity = playing ? motion.playingOpacity : undefined
+  const angle = state.Rotation ?? playAngle ?? item.rotation
+  const added = resting ? 0 : mapped(bindings?.Rotation) ?? 0
+  const boundOpacity = mapped(bindings?.Opacity)
+  const pose = {
+    Rotation: angle + added,
     OffsetX: mapped(bindings?.OffsetX) ?? 0,
     OffsetY: mapped(bindings?.OffsetY) ?? 0,
-    Opacity: mapped(bindings?.Opacity) ?? (playing ? motion.playingOpacity ?? item.opacity : item.opacity),
+    Opacity: state.Opacity ?? boundOpacity ?? playOpacity ?? item.opacity,
   }
+  return { pose, resting, angle, added, playAngle, playOpacity, boundOpacity }
+}
+
+export function resolvePose(...args: Parameters<typeof poseDetails>) {
+  return poseDetails(...args).pose
 }

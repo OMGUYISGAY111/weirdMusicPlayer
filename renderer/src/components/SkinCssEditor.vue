@@ -15,7 +15,7 @@ const { skin } = defineProps<{ skin: Skin }>()
 const emit = defineEmits<{ close: [] }>()
 const catalog = useSkinCatalog()
 const settings = useSettingsStore()
-const { player, state } = useSkinPreview()
+const { player, state, simulate } = useSkinPreview()
 const { ratio, time } = useProgress(player)
 const stage = ref<HTMLElement>()
 const code = ref<HTMLTextAreaElement>()
@@ -73,11 +73,7 @@ function pick(event: MouseEvent) {
   part.value = name
 }
 const mode = ref<keyof typeof states>('playing')
-watch(mode, value => {
-  state.playing = value === 'playing'
-  state.loading = value === 'loading'
-  state.error = value === 'error' ? '无法播放此曲目' : null
-})
+watch(mode, simulate)
 async function copy(text: string, label: string) {
   message.value = await copyText(text) ? '已复制' + label : '无法访问剪贴板，请选中文字后手动复制。'
 }

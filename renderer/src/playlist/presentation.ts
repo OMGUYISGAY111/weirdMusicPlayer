@@ -25,7 +25,7 @@ const LABELS = {
 } satisfies Record<PlaylistState['status'], string>
 
 /** 极短角标（队列面板里的当前曲目）；`idle` 不显示 */
-const BADGES = {
+export const BADGES = {
   idle: '',
   resolving: '解析中',
   loading: '加载中',

@@ -31,12 +31,12 @@ export async function checkSkinBindings(page, check) {
   })()`))
 }
 
-export async function setupEditor(ini, name = '仪表', id = 'external:meter') {
+export async function setupEditor(ini, name = '仪表', id = 'external:meter', sample = {}) {
   const { hostBridge } = await import('/src/bridge/host.ts')
   const { useSettingsStore } = await import('/src/stores/settings.ts')
   const { useSkinCatalog } = await import('/src/skins/catalog.ts')
   const settings = useSettingsStore(), catalog = useSkinCatalog()
-  const folder = { name, ini, assets: {} }
+  const folder = { name, ini, assets: {}, ...sample }
   const playback = []
   window.hostApi = {
     recordPlaybackLog: async json => { playback.push(JSON.parse(json)) },
@@ -50,6 +50,11 @@ export async function setupEditor(ini, name = '仪表', id = 'external:meter') {
   }
   hostBridge.ready = true
   await catalog.scan()
+  if (sample.images) {
+    if (catalog.messages.length) throw Error(catalog.messages.join())
+    Object.assign(catalog.getSkin(id).assets, sample.images)
+    if (!settings.skinCss) settings.toggleSkinCss()
+  }
   settings.selectSkin(id)
   settings.open = true
   const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))

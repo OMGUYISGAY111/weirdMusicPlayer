@@ -1,4 +1,4 @@
-import { inject, shallowRef, type InjectionKey, type ShallowRef } from 'vue'
+import { defineComponent, inject, provide, shallowRef, toRef, type Ref, type InjectionKey, type ShallowRef } from 'vue'
 import type { SkinAssets } from './external'
 
 const buttons = [
@@ -28,3 +28,13 @@ export function useArtwork() {
   // 公共面板和默认插槽以外的控件不依赖皮肤提供者。
   return inject(artworkKey, () => shallowRef<SkinAssets>({}), true)
 }
+
+// 只替换当前图层的按钮常态图，悬停、按下和原生可用性仍由原按钮处理。
+export const stateArtKey: InjectionKey<Readonly<Ref<string | undefined>>> = Symbol('state-button')
+export const StateButtonArt = defineComponent({
+  props: { url: String },
+  setup(props, { slots }) {
+    provide(stateArtKey, toRef(props, 'url'))
+    return () => slots.default?.()
+  },
+})

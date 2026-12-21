@@ -3,7 +3,7 @@ import type { CSSProperties } from 'vue'
 import { DRAWER_PROGRESS, type SkinPart } from './layout'
 import type { Bindings } from './interactions'
 import type { gestureDirective } from './gestures'
-import { useArtwork } from './artwork'
+import { StateButtonArt, useArtwork } from './artwork'
 
 interface Layer {
   item: SkinPart
@@ -12,6 +12,10 @@ interface Layer {
   bindings: Bindings | undefined
   clickable: boolean | undefined
   handle: boolean
+  disabled: boolean
+  buttonArt?: boolean
+  image?: string
+  fill?: string
 }
 const props = defineProps<{
   parent?: string
@@ -23,15 +27,16 @@ const props = defineProps<{
   alphaClip: boolean
   afterLeave: () => void
 }>()
-defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle'>): unknown }>()
+defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle' | 'fill'>): unknown }>()
 const vGestures = props.gestures
 const art = useArtwork()
 </script>
 
 <template>
   <TransitionGroup name="drawer" :css="!editing" @after-leave="afterLeave()" @before-leave="el => el.setAttribute('inert', '')">
-    <div v-for="{ item, style, text, bindings, clickable, handle } in layers.get(parent)" :key="item.key" class="piece"
+    <div v-for="{ item, style, text, bindings, clickable, handle, disabled, buttonArt, image, fill } in layers.get(parent)" :key="item.key" class="piece"
       :data-container="item.kind === 'container' ? '' : undefined" :data-part="item.key"
+      :aria-disabled="disabled || undefined" :data-states="item.states ? '' : undefined"
       v-gestures="bindings" :data-interactive="bindings ? '' : undefined"
       :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
       :aria-label="clickable ? text || item.key : undefined"
@@ -42,8 +47,11 @@ const art = useArtwork()
       v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
       :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
       :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
-      <div class="visual" :inert="editing" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
-        <slot :item="item" :text="text" :handle="handle" />
+      <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
+        <StateButtonArt v-if="buttonArt" :url="image">
+          <slot :item="item" :text="text" :handle="handle" :fill="fill" />
+        </StateButtonArt>
+        <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" />
       </div>
       <!-- 子项相对外层定位，独立于装饰层的 CSS 变换和编辑态 inert。 -->
       <LayoutLayer v-if="item.kind === 'container'" v-bind="$props" :parent="item.key" v-slot="child">
@@ -84,6 +92,19 @@ const art = useArtwork()
     transition-property: transform, opacity, translate, --mp-drawer;
     transition-duration: var(--mp-transition-duration), var(--mp-transition-duration), 120ms, 120ms;
     transition-timing-function: var(--mp-transition-easing), var(--mp-transition-easing), linear, linear;
+  }
+  .piece.has-transition[data-states] {
+    transition-property: transform, opacity, left, top, color;
+  }
+  .piece.has-transition[data-states][data-slide] {
+    transition-property: transform, opacity, translate, --mp-drawer, left, top, color;
+    transition-duration: var(--mp-transition-duration), var(--mp-transition-duration), 120ms, 120ms,
+      var(--mp-transition-duration), var(--mp-transition-duration), var(--mp-transition-duration);
+    transition-timing-function: var(--mp-transition-easing), var(--mp-transition-easing), linear, linear,
+      var(--mp-transition-easing), var(--mp-transition-easing), var(--mp-transition-easing);
+  }
+  .piece.has-transition[data-states] > .visual {
+    transition: background-color var(--mp-transition-duration) var(--mp-transition-easing);
   }
   .piece[data-pulling] { transition: none !important; }
 }

@@ -586,6 +586,92 @@ function readLayout(ini) {
   return parseSkinFolders({ folders: [{ name: '布局', ini, assets: { 'art-1': url } }], warnings: [] })
 }
 
+test('条件属性逐项取值，允许零、关闭和透明，未命中时恢复且不污染其他实例', async () => {
+  const { resolveState, stateChanges } = await vite.ssrLoadModule('/src/skins/states.ts')
+  const { poseDetails } = await vite.ssrLoadModule('/src/skins/bindings.ts')
+  const doc = layoutDocument(templateBase + '[Shape.test]\nRotation=4\nPlayingRotation=10\nOpacity=0.8\n' +
+    'PlayingOpacity=0.5\nBind=Volume\nRotationFrom=0\nRotationTo=20\nOpacityBind=Volume\nOpacityFrom=0\nOpacityTo=1\n' +
+    'State1When=error\nState1Opacity=0\nState1Rotation=0\nState1Enabled=false\n' +
+    'State3When=Muted\nState3Opacity=0.6\nState3OffsetX=-5\nState3Color=#FF00FF\nState3Enabled=1')
+  const part = doc.layout.items[1]
+  const player = { playing: true, muted: true, errorMessage: '无法播放', effectiveVolume: 0 }
+  const hit = resolveState(part, player)
+  assert.deepEqual(hit.values, { Opacity: 0, Rotation: 0, Enabled: false, OffsetX: -5, Color: '#FF00FF' })
+  assert.equal(hit.winners.Opacity.index, 1)
+  assert.equal(hit.winners.OffsetX.index, 3)
+  const order = stateChanges([...part.states].reverse())
+  const changed = layoutDocument(editSection(doc, part.key, order))
+  const other = resolveState(changed.layout.items[1], player)
+  assert.equal(other.values.Opacity, .6)
+  assert.equal(other.values.Enabled, true)
+  assert.equal(resolveState(part, player).values.Opacity, 0)
+  player.errorMessage = ''
+  const pose = () => poseDetails(part, player, { value: 0 }, undefined, resolveState(part, player).values).pose
+  assert.equal(pose().Opacity, .6)
+  Object.assign(player, { muted: false, effectiveVolume: .75 })
+  assert.deepEqual(resolveState(part, player).values, {})
+  assert.equal(pose().Opacity, .75)
+  assert.equal(pose().Rotation, 25)
+  player.playing = false
+  assert.equal(pose().Rotation, 4)
+  assert.equal(part.opacity, .8)
+})
+
+test('状态图共用素材引用、高清检查和组件模板的缺图保护', async () => {
+  const { slotAsset } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+  const ini = templateBase + '[Label.speaker]\nText=声音\nWidth=70\nState1When=Silent\nState1Source=ART-1.PNG\nState2When=VolumeLow\nState2Source=art-2'
+  const doc = layoutDocument(ini)
+  const item = doc.layout.items[1]
+  assert.equal(slotAsset('State1Source', item), 'art-1')
+  const checks = checkArtwork(doc.layout, { 'art-1': { width: 10, height: 10 } }, 1, 1)
+  assert.ok(checks.some(c => c.key === 'art-1' && c.low))
+  assert.match(readLayout(ini).issues.join(), /找不到可用的 art-2.png/)
+  const template = parseTemplate(captureTemplate(doc, item))
+  assert.deepEqual([...template.images], ['art-1', 'art-2'])
+  assert.throws(() => insertTemplate(doc, undefined, { 'art-1': url }, template), /art-2.png/)
+  const inserted = insertTemplate(doc, undefined, { 'art-1': url, 'art-2': url }, template)
+  assert.deepEqual(layoutDocument(inserted.text).layout.items.at(-1).states, item.states)
+})
+
+test('状态条件共用手势和显示判定，缓冲与解析不同，零音量不等于静音开关', async () => {
+  const { resolveState } = await vite.ssrLoadModule('/src/skins/states.ts')
+  const item = layoutDocument(templateBase + '[Shape.lamp]\nVisibleWhen=Loading\nOnClick=Next\nOnClickWhen=Buffering\n' +
+    'State1When=Resolving\nState1Background=#123456\nState2When=Buffering\nState2Background=#FEDCBA').layout.items[1]
+  const player = { phase: { status: 'resolving' }, loading: true, muted: false, volumeIcon: 'mute' }
+  assert.equal(matchesCondition(item.visibleWhen, player), true)
+  assert.equal(matchesCondition('Muted', player), false)
+  assert.equal(matchesCondition('Silent', player), true)
+  assert.equal(activeBindings(item, player), undefined)
+  assert.equal(resolveState(item, player).values.Background, '#123456')
+  player.phase.status = 'buffering'
+  assert.deepEqual(activeBindings(item, player), { OnClick: ['Next'] })
+  assert.equal(resolveState(item, player).values.Background, '#FEDCBA')
+})
+
+test('无效状态只丢弃本条，保护播放键和滑杆语义', async () => {
+  const { resolveState } = await vite.ssrLoadModule('/src/skins/states.ts')
+  const base = templateBase + '[Progress]\nState1When=Buffering\nState1FillColor=#FFBBAA\nState1TrackColor=#666666\n'
+  for (const bad of ['State2Color=red', 'State2Source=art-1', 'State2Opacity=1.2', 'State2Enabled=script',
+    'State2Rotation=400', 'State2OffsetX=4097', 'State2When=Script']) {
+    const ini = base + 'State2When=Error\nState2OffsetY=5\n' + bad
+    assert.throws(() => layoutDocument(ini), /第 \d+ 行.*state2/i)
+    const { issues, definitions } = readLayout(ini)
+    assert.match(issues.join(), /已忽略本条状态/)
+    const [rule] = definitions[0].layout.items[1].states
+    assert.equal(rule.index, 1)
+    assert.deepEqual(resolveState(definitions[0].layout.items[1], { phase: { status: 'buffering' } }).values,
+      { FillColor: '#FFBBAA', TrackColor: '#666666' })
+    assert.equal(definitions[0].layout.items[1].states.length, 1)
+  }
+  for (const key of ['Enabled=0', 'Opacity=0', 'OffsetX=4']) {
+    assert.throws(() => layoutDocument(templateBase + 'State1When=Playing\nState1' + key), /state1/i)
+  }
+  assert.throws(() => layoutDocument(templateBase + 'Opacity=0\nState1When=Playing\nState1Opacity=1'), /可见/)
+  assert.throws(() => layoutDocument(templateBase + '[Label.x]\nState1When=Muted\nState1Source=../invalid.png'), /state1source/i)
+  const lamp = layoutDocument(templateBase + '[Shape.lamp]\nOpacity=0\nState1When=Playing\nState1Opacity=1')
+  assert.equal(lamp.layout.items[1].opacity, 0)
+})
+
 test('生命周期按状态边沿触发，缓冲、切歌、重试和重复快照不产生多余事件', async () => {
   const { lifecycleChanges } = await vite.ssrLoadModule('/src/skins/lifecycle.ts')
   const step = (from, to, track = 'a') => lifecycleChanges({ track: 'a', status: from }, { track, status: to })

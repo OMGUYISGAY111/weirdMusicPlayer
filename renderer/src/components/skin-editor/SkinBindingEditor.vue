@@ -3,6 +3,7 @@ import { computed, inject, ref } from 'vue'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, isMusicSource, musicFrameKey, resolvePose, type BindSource, type BindTarget } from '@/skins/bindings'
 import type { SkinPart } from '@/skins/layout'
 import type { SkinPlayer } from '@/skins/usePlayer'
+import { resolveState } from '@/skins/states'
 import { useProgress } from '@/skins/useProgress'
 
 const { item, player } = defineProps<{ item: SkinPart; player: SkinPlayer }>()
@@ -14,7 +15,7 @@ const selected = ref<BindTarget>(initial?.name ?? 'Rotation')
 const target = computed(() => BIND_TARGETS.find(t => t.name === selected.value)!)
 const keys = computed(() => bindingKeys(selected.value))
 const binding = computed(() => item.motion?.bindings[selected.value])
-const pose = computed(() => resolvePose(item, player, ratio, frame))
+const pose = computed(() => resolvePose(item, player, ratio, frame, resolveState(item, player).values))
 const round = (value: number) => Number(value.toFixed(4))
 const percent = (source: BindSource) => round(BIND_SOURCES[source].read(player, ratio, frame) * 100)
 // 只接收编辑器的模拟播放器，调整预览不写入草稿。
@@ -87,8 +88,8 @@ function editNumber(event: Event, key: string, previous: number, percent = false
         <button type="button" class="reverse" @click="emit('patch', { [keys.from]: String(binding.to), [keys.to]: String(binding.from) })">反向</button>
       </div>
       <p v-if="isMusicSource(binding.source)">点「模拟播放」预览节拍。暂停、静音或减少动态效果时输入为 0。</p>
-      <p v-if="selected === 'Rotation'">{{ item.motion?.playingRotation !== undefined ? '暂停归位，播放时叠加角度。' : '输出叠加到基础角度。' }}</p>
-      <p v-else-if="selected === 'Opacity'">绑定覆盖基础和播放时的不透明度。</p>
+      <p v-if="selected === 'Rotation'">{{ item.motion?.playingRotation !== undefined ? '暂停归位，播放时叠加角度。' : '输出叠加到当前状态角度。' }}</p>
+      <p v-else-if="selected === 'Opacity'">绑定覆盖基础和播放时的不透明度，条件属性优先。</p>
       <p v-else>偏移不移动选框或点击位置。</p>
     </template>
     <div class="simulation">

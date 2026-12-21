@@ -1,0 +1,7 @@
+[data-state="playing"] [data-part="shape.lamp"] {
+  animation: pulse 1.6s ease-in-out infinite alternate;
+}
+@keyframes pulse {
+  from { box-shadow: 0 0 5px #77dfbd; }
+  to { box-shadow: 0 0 14px #77dfbd; }
+}
