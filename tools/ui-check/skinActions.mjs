@@ -42,6 +42,28 @@ export async function checkSkinActions(page, check) {
     await window.meter.tick()
     return window.meter.get('.queue-dock .mp-volume input').valueAsNumber === .45
   }))
+  await wheel('time', -100)
+  check('播放进度作为目标音量，当前 20 / 50 秒对应 40%', await run(() =>
+    window.meter.get('.queue-dock .mp-volume input').valueAsNumber === .4))
+  const title = await page.evaluate(`(() => {
+    const r = document.querySelector('.queue-dock [data-part="title"]').getBoundingClientRect()
+    return { x: r.left + r.width * .25, y: r.top + r.height / 2 }
+  })()`)
+  await page.clickAt(title.x, title.y, 690)
+  check('长按标题四分之一处跳转到 12.5 秒，不额外触发单击', await run(() =>
+    Math.abs(window.meter.get('.queue-dock .mp-progress input').valueAsNumber - 12.5) < .4))
+  const groupVolume = expected => page.evaluate(`(async () => {
+    const { get, tick } = window.meter
+    for (let i = 0; i < 60; i++) {
+      await tick()
+      if (get('.queue-dock .mp-volume input').valueAsNumber === ${expected}) return true
+    }
+    return false
+  })()`)
+  await click('cover')
+  check('展开后读取当前实例的抽屉行程', await groupVolume(1))
+  await click('cover')
+  check('收起后重新读取零行程', await groupVolume(0))
   await click('label.tip')
   check('打开播放队列面板', await run(() => !!document.querySelector('.feature-panel .queue-panel')))
   await click('label.tip')
@@ -80,8 +102,14 @@ async function editActions() {
   await click('.interaction summary')
   if (field('OnWheelUp0Value').value !== '5' || field('OnClick').value !== 'ToggleGroup:info') throw Error('旧绑定')
   await set('OnWheelUp0Value', '10')
+  await set('OnClick1', 'SetVolume')
+  await set('OnClick1Source', '@local.drawer.info')
+  if ([...field('OnClick1Source').options].some(o => o.value === '@player.duration')) throw Error('百分比来源未过滤')
   await click('[data-layer="next"]')
   if (field('OnLongPress0Value').value !== '5') throw Error('默认秒数')
+  if ([...field('OnLongPress0Source').options].some(o => o.value === '@input.x')) throw Error('秒数来源未过滤')
+  await set('OnLongPress0Source', '@player.currenttime')
+  await set('OnLongPress0Source', '')
   await set('OnLongPress0Value', '10')
   await set('OnLongPress0Value', '')
   if (field('OnLongPress0Value').value !== '5') throw Error('清空恢复步长')
@@ -92,6 +120,11 @@ async function editActions() {
   await set('OnClick0Value', '101')
   if (!get('.layout-editor footer').innerText.includes('0–100%') || field('OnClick0Value').value !== '25') throw Error('越界未拒绝')
   await set('OnClick0Value', '40')
+  await set('OnWheelUp', 'SetVolume')
+  await set('OnWheelUp0Source', '@player.progress')
+  await click('.layout-editor .undo')
+  if (field('OnWheelUp0Source').value !== '') throw Error('撤销来源')
+  await click('.layout-editor .redo')
   await click('[data-layer="label.tip"]')
   await set('OnClick', 'OpenPanel')
   if ([...field('OnClick0Value').options].some(o => o.value === 'download')) throw Error('面板列表包含宿主动作')
@@ -104,6 +137,8 @@ async function editActions() {
   await set('OnWheelUp0Value', 'search')
   await set('OnWheelDown', 'OpenPanel')
   await set('OnWheelDown0Value', 'library')
+  await set('OnLongPress', 'SeekTo')
+  await set('OnLongPress0Source', '@input.x')
   await set('OnClick', 'SeekForward')
   await set('OnClick0Value', '30')
   await click('.layout-editor .undo')
@@ -125,6 +160,7 @@ async function saveActions() {
   await click('.save-layout')
   await click('.edit-layout')
   await click('[data-layer="title"]')
+  if (actionField('OnLongPress0Source').value !== '@input.x') throw Error('输入来源未保存')
   if (actionField('OnClick0Value').value !== '30' || actionField('OnClick1Value').value !== 'repeat-one' ||
     actionField('OnClick2Value').value !== '35') throw Error('参数未保存')
   await click('[data-layer="time"]')

@@ -22,7 +22,8 @@ function describe(key: string, wait: boolean) {
   const option = actions.value.find(a => a.name === key || (a.parameter && key.startsWith(a.name + ':')))!
   const param = option.parameter
   const value = key === option.name ? param?.initial ?? '' : key.slice(option.name.length + 1)
-  return { key, wait, option, param, value: value.replace(/%$/, ''), percent: value.endsWith('%') }
+  const source = option.sources?.find(s => s.key === value)
+  return { key, wait, option, param, source, value: value.replace(/%$/, ''), percent: value.endsWith('%') }
 }
 // 等待跟随前一项移动，避免重排产生悬空的 WaitDrawer。
 type ActionRow = ReturnType<typeof describe>
@@ -51,6 +52,16 @@ function selectAction(event: Gesture, rows: ActionRow[], index: number, input: E
   const next = rows.slice()
   if (key) next[index] = describe(actions.value.find(a => a.name === key)!.key, rows[index]?.wait ?? false)
   else next.splice(index, 1)
+  saveActions(event, next)
+}
+
+function setSource(event: Gesture, rows: ActionRow[], index: number, input: Event) {
+  const el = input.target as HTMLSelectElement
+  const row = rows[index]
+  const key = el.value ? row.option.name + ':' + el.value : row.option.key
+  el.value = row.source?.key ?? ''
+  const next = rows.slice()
+  next[index] = describe(key, row.wait)
   saveActions(event, next)
 }
 
@@ -115,7 +126,14 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
             <button v-if="row && index" type="button" title="上移" :aria-label="'上移动作 ' + (index + 1)"
               @click="moveEarlier(event, rows, index)">↑</button>
           </div>
-          <div v-if="row?.param" class="parameter">
+          <label v-if="row?.option.sources?.length" class="source">参数来源
+            <select :name="event + index + 'Source'" :value="row.source?.key ?? ''" @change="setSource(event, rows, index, $event)">
+              <option value="">固定数值</option>
+              <option v-for="s in row.option.sources" :key="s.key" :value="s.key">{{ s.label }}</option>
+            </select>
+          </label>
+          <p v-if="row?.source" class="source-hint">{{ row.param?.label }}按{{ row.source.unit === 'seconds' ? '秒' : '百分比' }}读取{{ row.source.key.startsWith('@input.') ? '，键盘触发时跳过此步' : '' }}</p>
+          <div v-else-if="row?.param" class="parameter">
             <label>
               {{ row.param.label }}
               <select v-if="row.param.kind === 'choice'" :name="event + index + 'Value'" :value="row.value"
@@ -133,7 +151,7 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
             </select>
             <span v-else-if="row.percent">%</span>
           </div>
-          <p v-if="row?.param?.kind === 'number' && row.param.optional && row.key !== row.option.name">
+          <p v-if="row?.param?.kind === 'number' && row.param.optional && !row.source && row.key !== row.option.name">
             清空恢复默认 {{ row.param.initial }}{{ row.percent ? '' : ' 秒' }}
           </p>
           <label v-if="row && groupPrefix(row.key) && index + 1 < rows.length" class="wait">
@@ -159,6 +177,9 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
 .interaction .step, .interaction .when, .interaction .wait { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
 .interaction .when, .interaction .wait { color: var(--mp-dim); white-space: nowrap; }
 .interaction .when select { flex: 1; }
+.interaction .source { margin-left: 5px; padding-left: 7px; border-left: 2px solid var(--mp-border); color: var(--mp-dim); }
+.source select { color: var(--mp-text); }
+.interaction .source-hint { margin: 4px 0 0 14px; }
 .parameter, .parameter label { display: flex; align-items: center; gap: 5px; }
 .parameter { margin: 5px 0 0 5px; border-left: 2px solid var(--mp-border); padding-left: 7px; }
 .parameter label { flex: 1; min-width: 0; white-space: nowrap; margin: 0; }

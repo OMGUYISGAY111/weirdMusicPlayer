@@ -25,7 +25,7 @@ const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
 const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 
-const { runActions, activeBindings, matchesCondition } = await vite.ssrLoadModule('/src/skins/interactions.ts')
+const { runActions, activeBindings, matchesCondition, actionSources } = await vite.ssrLoadModule('/src/skins/interactions.ts')
 const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
 const { COMPONENT_TEMPLATES, parseTemplate, insertTemplate, captureTemplate, readTemplates } =
   await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')
@@ -282,6 +282,41 @@ test('步长沿用播放器默认值，秒数、比例和百分比支持小数�
   player.hasDuration = false
   await runActions(bindAction('SeekTo:25%,SeekTo:30'), { player })
   assert.equal(seeks.length, 7)
+})
+
+test('动作按步骤读取实时秒数或比例，输入、播放器和分组状态按实例隔离', async () => {
+  const doc = layoutDocument(combo + 'OpenGroup:info,WaitDrawer,SetVolume:@Local.Drawer.info,SeekTo:@player.volume')
+  const calls = []
+  const player = {
+    hasDuration: true, duration: 200, currentTime: 42, effectiveVolume: .5,
+    setVolume(value) { calls.push(value); this.effectiveVolume = value },
+    seekTo: value => calls.push(value),
+  }
+  let position = 0
+  const ctx = {
+    player, input: { x: .125, y: .375 }, ratio: { value: .25 }, sources: actionSources(doc.layout.items),
+    toggle() {}, async waitDrawer() { position = .75; return true }, groupProgress: () => position,
+  }
+  await runActions(doc.layout.items.at(-1).bindings.OnClick, ctx)
+  assert.deepEqual(calls, [.75, 150])
+  await runActions(bindAction('SeekTo:@input.x,SetVolume:@input.y,SeekForward:@player.currenttime,SetVolume:@player.progress,SeekTo:@player.duration'), ctx)
+  assert.deepEqual(calls.slice(2), [25, .375, 84, .25, 200])
+  await runActions(bindAction('SeekTo:@input.x,SetVolume:@input.y,SetVolume:30%'), { ...ctx, input: undefined })
+  assert.deepEqual(calls.slice(7), [.3])
+  player.hasDuration = false
+  await runActions(bindAction('SetVolume:@player.progress,SeekForward:@player.duration,VolumeDown:@input.x,SetVolume:@input.x'), { ...ctx, input: { x: 0 } })
+  assert.deepEqual(calls.slice(8), [0])
+})
+
+test('参数来源按单位和当前分组校验，不允许表达式、未知字段或动态功能 ID', () => {
+  for (const bad of ['SeekForward:@player.volume', 'SetVolume:@player.duration', 'OpenPanel:@player.progress',
+    'Play:@input.x', 'SetMode:@input.x', 'SeekTo:@local.drawer.nope', 'SeekTo:@player.duration/2',
+    'SetVolume:@input.x%', 'SetVolume:@input.constructor']) {
+    assert.throws(() => bindAction(bad), /OnClick/)
+  }
+  const scan = readLayout(templateBase + '[Cover]\nOnClick=Next,SetVolume:@player.currenttime\nOnWheelUp=VolumeUp')
+  assert.match(scan.issues.join(), /来源/)
+  assert.deepEqual(scan.definitions[0].layout.items.at(-1).bindings, { OnWheelUp: ['VolumeUp'] })
 })
 
 test('播放与暂停只在状态允许时执行，原切换和切歌语义保留', async () => {

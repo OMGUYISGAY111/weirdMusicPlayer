@@ -3,7 +3,7 @@ import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
 import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
-import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
+import { actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
   DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
@@ -79,6 +79,12 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('OnDoubleClick=ToggleMute', '示例 · 双击切换静音'),
         entry(`OnClick=OpenGroup:${group},${WAIT_DRAWER},NextEffect`, '示例 · 展开分组后切换可视化'),
       ],
+    },
+    {
+      title: '动作参数来源', css: false,
+      note: '用来源代替固定数值。秒数用于快进、快退和跳转，百分比用于音量和跳转。取不到数据时只跳过该步。',
+      rows: [...actionSources(items).values()].map(source =>
+        entry('SeekTo:' + source.key, source.label + ' · ' + (source.unit === 'seconds' ? '秒' : '百分比'))),
     },
     {
       title: '条件', css: false,

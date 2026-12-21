@@ -19,7 +19,7 @@ import PositionMap from './PositionMap.vue'
 import MusicVisualizer from './MusicVisualizer.vue'
 import { useFeatures } from '@/features/context'
 import { gestureDirective } from './gestures'
-import { activeBindings, matchesCondition, runActions } from './interactions'
+import { actionSources, activeBindings, matchesCondition, runActions } from './interactions'
 
 const { layout, player, editing, preview } = defineProps<{
   layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
@@ -59,7 +59,9 @@ watch(dragging, (drag, before) => {
 
 const features = useFeatures()
 const frame = inject(musicFrameKey)
-const gestures = gestureDirective((action, source) => runActions(action, {
+const sources = computed(() => actionSources(layout.items))
+const gestures = gestureDirective((action, source, input) => runActions(action, {
+  ratio, input, groupProgress, sources: sources.value,
   player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
   openPanel: id => features.openPanel(id, source.querySelector('button') ?? source),
   nextMode(target) {

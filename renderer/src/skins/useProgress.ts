@@ -3,6 +3,16 @@ import { formatTimecode } from '@/lib/format'
 import { clamp01 } from '@/playback/levels'
 import type { SkinPlayer } from './usePlayer'
 
+// 在屏幕上的命中框内取值，横向从左至右，纵向从下至上。先采样再等待双击或长按。
+export function pointerPosition(el: HTMLElement, event: MouseEvent) {
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  return {
+    x: clamp01((event.clientX - rect.left) / rect.width),
+    y: clamp01((rect.bottom - event.clientY) / rect.height),
+  }
+}
+
 /** 同一份秒数和缓冲区间，供不同外观的滑杆使用。 */
 export function useProgress(player: SkinPlayer) {
   const time = computed(() => formatTimecode(player.currentTime) + ' / ' + formatTimecode(player.duration))

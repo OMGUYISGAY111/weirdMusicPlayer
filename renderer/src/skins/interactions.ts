@@ -3,6 +3,10 @@ import { DEFAULT_PLAYBACK_MODE, PLAYBACK_MODES, type PlaybackMode } from '@/play
 import { DEFAULT_VOLUME, SEEK_SECONDS, VOLUME_STEP } from '@/playback/levels'
 import type { IniSections } from './external'
 import type { SkinPart } from './layout'
+import type { Ref } from 'vue'
+import type { GestureInput } from './gestures'
+import { TEXT_SOURCES } from './textBindings'
+import { PLAYBACK_VARIABLES } from './skinCss'
 import type { SkinPlayer } from './usePlayer'
 
 export const EVENTS = {
@@ -46,6 +50,10 @@ export function activeBindings(item: SkinPart, player: SkinPlayer) {
 
 interface Controls {
   player: SkinPlayer
+  ratio: Readonly<Ref<number>>
+  input?: GestureInput
+  groupProgress(group: string): number
+  sources: ReadonlyMap<string, ActionSource>
   nextMode(target?: PlaybackMode): void
   openPanel(id: PanelId): void
   stop(): void
@@ -56,6 +64,39 @@ interface Controls {
 type Parameter =
   | { kind: 'choice'; label: string; options: { value: string; label: string }[]; initial: string }
   | { kind: 'number'; label: string; unit: 'seconds' | 'percent' | 'either'; initial: string; optional?: boolean; positive?: boolean }
+type NumericParameter = Extract<Parameter, { kind: 'number' }>
+interface ActionSource {
+  key: string
+  label: string
+  unit: 'percent' | 'seconds'
+  // 百分比来源沿用播放器的 0–1 比例，只有传给动作时才转为百分数。
+  read(ctx: Controls): number | undefined
+}
+
+export function actionSources(items: SkinPart[]) {
+  const signals = PLAYBACK_VARIABLES
+  const sources: ActionSource[] = [
+    { key: '@player.progress', label: '播放器 · ' + signals['--mp-progress'].label, unit: 'percent',
+      read: c => c.player.hasDuration ? signals['--mp-progress'].read(c.player, c.ratio) : undefined },
+    { key: '@player.volume', label: '播放器 · ' + signals['--mp-volume'].label, unit: 'percent', read: c => signals['--mp-volume'].read(c.player) },
+    { key: '@player.currenttime', label: '播放器 · ' + TEXT_SOURCES.currenttime.name, unit: 'seconds', read: c => signals['--mp-current-time'].read(c.player) },
+    { key: '@player.duration', label: '播放器 · ' + TEXT_SOURCES.duration.name, unit: 'seconds',
+      read: c => c.player.hasDuration ? signals['--mp-duration'].read(c.player) : undefined },
+    { key: '@input.x', label: '输入 · 指针向右', unit: 'percent', read: c => c.input?.x },
+    { key: '@input.y', label: '输入 · 指针向上', unit: 'percent', read: c => c.input?.y },
+  ]
+  for (const group of groupsFor(items)) {
+    sources.push({ key: '@local.drawer.' + group, label: '局部 · 抽屉行程 ' + group, unit: 'percent',
+      read: c => c.groupProgress(group) })
+  }
+  return new Map(sources.map(source => [source.key, source]))
+}
+
+function validAmount(param: NumericParameter, value: number, percent: boolean) {
+  return Number.isFinite(value) && value >= 0 && value <= (percent ? 100 : Number.MAX_SAFE_INTEGER) &&
+    (!param.positive || value > 0)
+}
+
 interface ActionDescription {
   label: string
   parameter?: Parameter
@@ -148,9 +189,22 @@ export async function runActions(sequence: Step[], ctx: Controls) {
       ctx.toggle(group, groupActions[prefix][1])
       if (sequence[index + 1] === WAIT_DRAWER && !await ctx.waitDrawer(group)) return
     } else {
-      const [name, value] = action.split(':')
+      const colon = action.indexOf(':')
+      const name = colon < 0 ? action : action.slice(0, colon)
       const description = descriptions[name as ActionName]
-      description.run(ctx, value ?? description.parameter?.initial ?? '')
+      const param = description.parameter
+      let value = colon < 0 ? param?.initial ?? '' : action.slice(colon + 1)
+      if (param?.kind === 'number' && value.startsWith('@')) {
+        const source = ctx.sources.get(value)
+        if (!source) continue
+        const raw = source.read(ctx)
+        if (raw === undefined) continue
+        const ratio = source.unit === 'percent'
+        const amount = ratio ? raw * 100 : raw
+        if (!validAmount(param, amount, ratio)) continue
+        value = String(amount) + (ratio ? '%' : '')
+      }
+      description.run(ctx, value)
     }
   }
 }
@@ -168,14 +222,18 @@ interface ActionOption {
   name: string
   key: string
   label: string
+  sources?: ActionSource[]
   parameter?: Parameter
 }
 
 export function actionOptions(items: SkinPart[], exampleGroup?: string): ActionOption[] {
+  const available = [...actionSources(items).values()]
   const options: ActionOption[] = names.map(name => {
     const { label, parameter } = descriptions[name]
     const required = parameter && (parameter.kind === 'choice' || !parameter.optional)
-    return { name, label, parameter, key: required ? name + ':' + parameter.initial : name }
+    const sources = parameter?.kind === 'number'
+      ? available.filter(s => parameter.unit === 'either' || parameter.unit === s.unit) : undefined
+    return { name, label, parameter, sources, key: required ? name + ':' + parameter.initial : name }
   })
   const groups = groupsFor(items)
   if (!groups.length && exampleGroup) groups.push(exampleGroup)
@@ -210,11 +268,16 @@ function readStep(token: string, allowed: Map<string, ActionOption>): Step | und
     if (found) return (name + ':' + found.value) as Step
     return
   }
+  if (raw.startsWith('@')) {
+    const source = option.sources?.find(s => s.key === raw)
+    if (source) return (name + ':' + source.key) as Step
+    return
+  }
   const match = /^(\d+(?:\.\d+)?|\.\d+)(%?)$/.exec(raw)
   if (!match || (match[2] && parameter.unit === 'seconds')) return
   const number = Number(match[1])
   const ratio = parameter.unit === 'percent' || !!match[2]
-  if (number > (ratio ? 100 : Number.MAX_SAFE_INTEGER) || (parameter.positive && !number)) return
+  if (!validAmount(parameter, number, ratio)) return
   return (name + ':' + match[1] + (ratio ? '%' : '')) as Step
 }
 
@@ -259,7 +322,8 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
           (fixedClick(item.kind, event) && (sequence.length !== 1 || sequence[0] !== 'PlayPause'))) {
         const invalid = tokens[sequence.indexOf(undefined)]
         const parameter = invalid && allowed.get(invalid.split(':')[0])?.parameter
-        const message = `${section.at(key)} 不支持 ${event}=${value}` + (parameter ? '，' + parameterHint(parameter) : '')
+        const hint = invalid?.includes(':@') ? '请选用与参数单位匹配的可用来源' : parameter && parameterHint(parameter)
+        const message = `${section.at(key)} 不支持 ${event}=${value}` + (hint ? '，' + hint : '')
         if (!warn) throw new Error(message)
         warn(message + '，已忽略')
         continue

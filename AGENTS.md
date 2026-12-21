@@ -111,6 +111,7 @@
 | 66 | 布局组件模板 | `skins/editor/componentTemplates.ts` 登记 `COMPONENT_TEMPLATES`、本机存档键、模板提取与插入，`SkinTemplatePicker.vue` 负责选择和本机读写。`layoutEdit.ts` 的 `newLayerKey`、`layerPlacement`、`appendSection` 与普通添加共用 | 只保存 INI 图层，统一解析和撤销 | ✅ 已收编 |
 | 67 | 自由布局文本来源 | `skins/textBindings.ts` 的 `TEXT_SOURCES` 和 `caption` 根据当前播放器与功能上下文读取文本，`features/queueFeatures.ts` 暴露来源歌单名 | 常规图层、Label、编辑器和速查表共用 | ✅ 已收编 |
 | 68 | 内嵌歌单和队列行 | `skins/queueRows.ts` 的 `ROW_FIELDS`、`ROW_ACTIONS`、`ROW_COLORS`、`ROW_PRESETS` 和 `readQueueRows` 定义字段取值与配置，`features/QueueRows.vue` 管理当前视图的临时选中 | 编辑器与速查表共用，沿用 `QueuePanel.vue` 的 `onPick` | ✅ 已收编 |
+| 69 | 动作参数来源 | `skins/interactions.ts` 的 `actionSources` 复用 `PLAYBACK_VARIABLES` 和当前实例的 `groupProgress`，`useProgress.ts` 的 `pointerPosition` 提供手势坐标 | 由动作描述限制单位，编辑器、速查表与运行时共用 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -236,6 +237,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const TEXT_SOURCES =','function caption\(','get sourcePlaylist\(','const queueSource ='
 # 68 内嵌歌单和队列行
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const ROW_FIELDS =','const ROW_ACTIONS =','const ROW_COLORS =','const ROW_PRESETS =','function readQueueRows\(','function onPick\(','<QueueRows '
+# 69 动作参数来源
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function actionSources\(','function validAmount\(','function pointerPosition\(','function groupProgress\(','const PLAYBACK_VARIABLES ='
 ```
 
 ### 重构的完成定义

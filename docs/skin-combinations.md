@@ -32,7 +32,7 @@ node tools/ui-check/searchBar.mjs --skin-samples --chrome "C:\Program Files\Goog
 
 另用 `--skin-bindings` 替换 `--skin-samples` 可检查仪表编辑、输入校验、模拟隔离、反向、撤销、重做和单项解绑。保存和重扫使用模拟宿主，随后用浏览器播放本地 WAV，确认播放事件、定位到第 15 秒的请求和实际游标位置。随后修改表针角度，保存本机组件并跨皮肤插入，删除模板后重新打开皮肤，单击表盘验证静音和指针归位。加 `--screenshots` 可在 `artifacts/ui-check/meter-bindings.png` 查看编辑器，组件复用截图在 `artifacts/ui-check/component-templates.png`。
 
-使用 `--skin-actions` 在「轻触」的临时副本上检查步长、跳转单位、参数校验、重排和撤销。模拟宿主保存重开后，播放本地 WAV，验证单击快进 30 秒、切换模式、设置音量、按比例跳转、重复播放和暂停、三个功能面板与 Esc 焦点恢复。加 `--screenshots` 可查看 `artifacts/ui-check/skin-actions.png`。
+使用 `--skin-actions` 在「轻触」的临时副本上检查步长、跳转单位、参数校验、重排和撤销。模拟宿主保存重开后，播放本地 WAV，验证单击快进 30 秒、切换模式、设置音量、按比例跳转、重复播放和暂停、三个功能面板与 Esc 焦点恢复。还会检查参数来源过滤和恢复、长按标题按位置跳转、按进度设置音量与读取分组行程。加 `--screenshots` 可查看 `artifacts/ui-check/skin-actions.png`。
 
 使用 `--skin-rows` 检查双行歌单的字段排序、跨行移动、封面、行高、配色、撤销和保存重开。以临时歌单和本地 WAV 验证单击选中、双击只切歌一次、切换歌单清除选中、键盘选曲、暂停和恢复。文件扫描与保存使用模拟宿主。
 

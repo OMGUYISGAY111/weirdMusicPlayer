@@ -1,11 +1,13 @@
 import type { ObjectDirective } from 'vue'
+import { pointerPosition } from './useProgress'
 import type { Bindings } from './interactions'
 
 export const HOLD_MS = 550
 const DOUBLE_MS = 300
+export type GestureInput = ReturnType<typeof pointerPosition>
 type Sequence = NonNullable<Bindings[keyof Bindings]>
 
-function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence) => void) {
+function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence, input?: GestureInput) => void) {
   const controller = new AbortController()
   const { signal } = controller
   const { OnClick, OnDoubleClick, OnLongPress, OnWheelUp, OnWheelDown } = bindings
@@ -26,12 +28,13 @@ function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence
       if (e.button || !e.isPrimary) return
       release()
       suppressClick = false
+      const input = pointerPosition(el, e)
       x = e.clientX
       y = e.clientY
       hold = window.setTimeout(() => {
         cancel()
         suppressClick = true
-        dispatch(OnLongPress)
+        dispatch(OnLongPress, input)
       }, HOLD_MS)
     }, { signal })
     el.addEventListener('pointermove', e => {
@@ -52,19 +55,20 @@ function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence
         suppressClick = false
         return
       }
+      const input = e.detail ? pointerPosition(el, e) : undefined
       if (!OnDoubleClick || !e.detail) {
-        if (OnClick) dispatch(OnClick)
+        if (OnClick) dispatch(OnClick, input)
         return
       }
       if (pending !== undefined) {
         cancel()
-        dispatch(OnDoubleClick)
+        dispatch(OnDoubleClick, input)
         return
       }
       const button = (e.target as Element).closest('button')
       pending = window.setTimeout(() => {
         pending = undefined
-        if (OnClick) dispatch(OnClick)
+        if (OnClick) dispatch(OnClick, input)
         else button?.click()
       }, DOUBLE_MS)
     }, { capture: true, signal })
@@ -83,19 +87,19 @@ function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence
       if (!action) return
       e.preventDefault()
       e.stopPropagation()
-      dispatch(action)
+      dispatch(action, pointerPosition(el, e))
     }, { passive: false, signal })
   }
   return () => { cancel(); controller.abort() }
 }
 
 // 每个图层独立计时。换肤、收起图层和卸载都要撤销尚未执行的动作。
-export function gestureDirective(dispatch: (action: Sequence, source: HTMLElement) => void): ObjectDirective<HTMLElement, Bindings | undefined> {
+export function gestureDirective(dispatch: (action: Sequence, source: HTMLElement, input?: GestureInput) => void): ObjectDirective<HTMLElement, Bindings | undefined> {
   const active = new WeakMap<HTMLElement, () => void>()
   function reset(el: HTMLElement, bindings?: Bindings) {
     active.get(el)?.()
     active.delete(el)
-    if (bindings) active.set(el, listen(el, bindings, action => dispatch(action, el)))
+    if (bindings) active.set(el, listen(el, bindings, (action, input) => dispatch(action, el, input)))
   }
   return {
     mounted: (el, { value }) => reset(el, value),

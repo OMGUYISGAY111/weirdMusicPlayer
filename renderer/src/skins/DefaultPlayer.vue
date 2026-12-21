@@ -5,7 +5,7 @@ import { clamp01, SEEK_SECONDS } from '@/playback/levels'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import PlayerTransport from './PlayerTransport.vue'
-import { useProgress } from './useProgress'
+import { useProgress, pointerPosition } from './useProgress'
 import type { SkinPlayer } from './usePlayer'
 
 const props = defineProps<{ player: SkinPlayer }>()
@@ -108,10 +108,7 @@ function seekByRatio(ratio: number): void {
 
 function ratioFromPointer(event: PointerEvent): number {
   const el = progressEl.value
-  if (!el) return 0
-  const rect = el.getBoundingClientRect()
-  if (rect.width <= 0) return 0
-  return clamp01((event.clientX - rect.left) / rect.width)
+  return el ? pointerPosition(el, event)?.x ?? 0 : 0
 }
 
 function onProgressPointerDown(event: PointerEvent): void {
