@@ -6,8 +6,11 @@ export function canAnalyze(audio: HTMLAudioElement): audio is Capturable {
   return typeof AudioContext !== 'undefined' && typeof (audio as Capturable).captureStream === 'function'
 }
 
-export const MUSIC_CHANNELS = ['energy', 'bass', 'mid', 'treble', 'beat'] as const
-export type MusicLevels = Record<typeof MUSIC_CHANNELS[number], number>
+export const MUSIC_CHANNEL_NAMES = {
+  energy: '整体能量', bass: '低频', mid: '中频', treble: '高频', beat: '节拍脉冲',
+} as const
+export type MusicLevels = Record<keyof typeof MUSIC_CHANNEL_NAMES, number>
+export const MUSIC_CHANNELS = Object.keys(MUSIC_CHANNEL_NAMES) as (keyof MusicLevels)[]
 export type MusicSource = (publish: (levels?: MusicLevels) => void) => () => void
 
 // 换源或跳转时旧轨道会结束，等新音频就绪后重新捕获，避免沿用上一首的包络。

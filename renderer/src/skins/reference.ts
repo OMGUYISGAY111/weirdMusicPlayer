@@ -1,6 +1,6 @@
 import { TEXT_SOURCES, textSources } from './textBindings'
-import { BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
-import { MUSIC_CHANNELS, type MusicLevels } from '@/playback/music'
+import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
+import { MUSIC_CHANNELS } from '@/playback/music'
 import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
 import { EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
@@ -11,10 +11,6 @@ import {
   CSS_FILTERS, CSS_FUNCTIONS, CSS_PROPERTIES, CSS_PSEUDO_CLASSES, CSS_PSEUDO_ELEMENTS, PLAYBACK_VARIABLES,
   artVariable, musicVariable, partSelector,
 } from './skinCss'
-
-const channels = {
-  energy: '整体能量', bass: '低频', mid: '中频', treble: '高频', beat: '节拍脉冲',
-} satisfies Record<keyof MusicLevels, string>
 
 const entry = (code: string, hint = '') => ({ code, hint })
 const variable = (key: string, hint: string, fallback = '') => entry(`var(${key}${fallback})`, hint)
@@ -35,7 +31,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       rows: [
         ...Object.entries(PLAYBACK_VARIABLES).map(([key, { hint }]) => variable(key, hint)),
         variable(DRAWER_PROGRESS, '当前图层的分组行程 · 0 收起，1 展开，拖动时连续变化。需设置收起坐标才能全程显示。', ', 0'),
-        ...MUSIC_CHANNELS.map(key => variable(musicVariable(key), channels[key] + ' · 0–1', ', 0')),
+        ...MUSIC_CHANNELS.map(key => variable(musicVariable(key), BIND_SOURCES[key].hint, ', 0')),
         entry(`${target} { rotate: calc(var(--mp-progress) * 1turn); }`, '示例 · 当前图层随进度旋转一圈'),
         entry(`${target} { scale: calc(1 + var(--mp-bass, 0) * .15); }`, '示例 · 低音推动图层缩放'),
       ],

@@ -5,12 +5,14 @@ import type { IniSections, SkinAssets } from '../external'
 import meter from './templates/meter.ini?raw'
 import cursor from './templates/cursor.ini?raw'
 import track from './templates/track.ini?raw'
+import pulse from './templates/pulse.ini?raw'
 import lights from './templates/lights.ini?raw'
 
 export const COMPONENT_TEMPLATES = [
   { name: '机械音量表', ini: meter, tip: '单击静音，滚轮调音量。' },
   { name: '进度游标', ini: cursor, tip: '随播放进度从左向右移动。' },
   { name: '曲目信息卡', ini: track, tip: '显示标题、歌手、播放状态和队列来源歌单。' },
+  { name: '节拍灯', ini: pulse, tip: '点模拟播放，观察频段和节拍推动灯光。' },
   { name: '分段音量灯', ini: lights, tip: '每段对应 20% 音量。' },
 ]
 export type SavedTemplate = { name: string; ini: string }

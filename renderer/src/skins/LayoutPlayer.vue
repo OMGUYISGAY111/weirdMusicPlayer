@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type CSSProperties } from 'vue'
+import { computed, inject, ref, watch, type CSSProperties } from 'vue'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
@@ -7,7 +7,7 @@ import { caption } from './textBindings'
 import { useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
-import { resolvePose } from './bindings'
+import { musicFrameKey, resolvePose } from './bindings'
 import { useSkinMotion } from './useSkinMotion'
 import { useDrawerDrag } from './useDrawerDrag'
 import { ancestors, groupLayers } from './layoutGeometry'
@@ -58,6 +58,7 @@ watch(dragging, (drag, before) => {
 }, { flush: 'sync' })
 
 const features = useFeatures()
+const frame = inject(musicFrameKey)
 const gestures = gestureDirective(action => runActions(action, {
   player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
   nextMode() {
@@ -188,7 +189,7 @@ function placement(item: SkinPart): CSSProperties {
   }
 }
 function pose(item: SkinPart): CSSProperties {
-  const { Rotation, Opacity, OffsetX, OffsetY } = resolvePose(item, player, ratio)
+  const { Rotation, Opacity, OffsetX, OffsetY } = resolvePose(item, player, ratio, frame)
   return {
     opacity: Opacity,
     transform: Rotation || item.motion ? `rotate(${Rotation}deg)` : undefined,

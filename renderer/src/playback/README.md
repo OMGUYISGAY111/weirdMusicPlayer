@@ -14,7 +14,7 @@ demoTone.ts 为播放器测试页和 IRIS 实验生成同一段琶音 WAV，媒�
 
 ### 内部
 mediaElementController.ts -  &lt;audio&gt; 实现 + 状态机 + 诊断
-music.ts                  按需捕获当前曲目，计算能量、频段和起音脉冲
+music.ts                  按需捕获当前曲目，计算能量、频段和起音脉冲，供皮肤 CSS、可视化和图层绑定共用
 streamRecovery.ts        断流重试/续播（无 DOM、无宿主依赖）
 
 ### 组合根

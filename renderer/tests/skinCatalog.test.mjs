@@ -499,10 +499,37 @@ test('转速和静态角度分别解析，装饰可逆转，按钮和裁切面�
   }
 })
 
+test('音乐通道直接作为独立数值来源，无信号时回到输入零点', async () => {
+  const { resolvePose, BIND_SOURCES, isMusicSource, usesMusic } = await vite.ssrLoadModule('/src/skins/bindings.ts')
+  const { MUSIC_CHANNELS, MUSIC_CHANNEL_NAMES } = await vite.ssrLoadModule('/src/playback/music.ts')
+  assert.deepEqual(Object.keys(BIND_SOURCES).filter(isMusicSource), MUSIC_CHANNELS)
+  for (const channel of MUSIC_CHANNELS) {
+    assert.equal(BIND_SOURCES[channel].label, MUSIC_CHANNEL_NAMES[channel])
+    const { items } = layoutDocument(templateBase + `[Shape.test]
+OffsetYBind=${channel.toUpperCase()}
+OffsetYFrom=0
+OffsetYTo=-32
+OpacityBind=Volume
+OpacityFrom=0
+OpacityTo=1`).layout
+    assert.equal(usesMusic(items[0]), false)
+    assert.equal(usesMusic(items[1]), true)
+    const frame = { value: { [channel]: .25 } }
+    const pose = () => resolvePose(items[1], { effectiveVolume: .5 }, { value: 1 }, frame)
+    assert.equal(pose().OffsetY, -8)
+    assert.equal(pose().Opacity, .5)
+    frame.value = undefined
+    assert.equal(pose().OffsetY, 0)
+    assert.equal(pose().Opacity, .5)
+  }
+})
+
 test('同层四种映射支持反向、限幅、归位和单独清空，沿用 CSS 的进度和有效音量', async () => {
-  const { resolvePose, BIND_SOURCES, bindingKeys } = await vite.ssrLoadModule('/src/skins/bindings.ts')
+  const { resolvePose, BIND_SOURCES, bindingKeys, isMusicSource } = await vite.ssrLoadModule('/src/skins/bindings.ts')
   const { PLAYBACK_VARIABLES } = await vite.ssrLoadModule('/src/skins/skinCss.ts')
-  for (const [name, source] of Object.entries(BIND_SOURCES)) assert.equal(source, PLAYBACK_VARIABLES['--mp-' + name])
+  for (const [name, source] of Object.entries(BIND_SOURCES)) {
+    if (!isMusicSource(name)) assert.equal(source, PLAYBACK_VARIABLES['--mp-' + name])
+  }
   const doc = layoutDocument(`[Window]
 Width=320
 Height=100

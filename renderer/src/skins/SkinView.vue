@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, provide, shallowRef, watch } from 'vue'
+import { computed, inject, provide, shallowRef, watch } from 'vue'
+import { musicFrameKey, usesMusic } from './bindings'
+import type { MusicLevels } from '@/playback/music'
 import { useProgress } from './useProgress'
 import { PLAYBACK_VARIABLES, artVariable, cssState, useSkinCss } from './skinCss'
 import { artworkKey, decodeArtwork, type ArtworkSizes } from './artwork'
@@ -12,10 +14,14 @@ const props = defineProps<{ skin: Skin; player: SkinPlayer; cssEnabled?: boolean
 const emit = defineEmits<{ artworkSizes: [sizes: ArtworkSizes] }>()
 const { ratio } = useProgress(props.player)
 const state = computed(() => cssState(props.player))
+const frame = (props.editing && inject(musicFrameKey, null)) || shallowRef<MusicLevels>()
+provide(musicFrameKey, frame)
 const scope = useSkinCss(
   () => props.cssEnabled ? props.draftCss ?? (props.skin.kind === 'external' ? props.skin.css : undefined) : undefined,
   () => state.value !== 'playing' || props.player.silent ? null : props.draftCss !== undefined ? 'preview' : props.player.music,
   () => props.skin.kind === 'external' && !!props.skin.layout?.items.some(p => p.kind === 'visualizer'),
+  () => props.skin.kind === 'external' && !!props.skin.layout?.items.some(usesMusic),
+  frame,
 )
 // 保持单根透传，桌面模式直接测量皮肤表面。
 const view = computed(() => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, shallowRef } from 'vue'
 import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
@@ -16,6 +16,8 @@ import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
 import { useLayoutDocument } from '@/skins/editor/useLayoutDocument'
+import { musicFrameKey } from '@/skins/bindings'
+import type { MusicLevels } from '@/playback/music'
 import { TEXT_SOURCES } from '@/skins/textBindings'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
@@ -28,6 +30,7 @@ const settings = useSettingsStore()
 const catalog = useSkinCatalog()
 const { player, state } = useSkinPreview()
 state.playing = false
+provide(musicFrameKey, shallowRef<MusicLevels>())
 const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const external = skin.kind === 'external' ? skin : undefined
 const folder = ref(external?.source?.folder ?? skin.label + ' · 自由布局')

@@ -1,14 +1,24 @@
-import type { Ref } from 'vue'
+import type { InjectionKey, Ref, ShallowRef } from 'vue'
+import { MUSIC_CHANNEL_NAMES, MUSIC_CHANNELS, type MusicLevels } from '../playback/music.ts'
 import { clamp01 } from '../playback/levels.ts'
 import type { SkinPlayer } from './usePlayer'
 import type { SkinPart } from './layout'
 
 // 只暴露归一化的只读信号。传入 ref，让音量表不订阅播放时钟。
 type Ratio = Readonly<Ref<number>>
+export const musicFrameKey: InjectionKey<ShallowRef<MusicLevels | undefined>> = Symbol('skin-music-frame')
+type Signal = { label: string; hint: string; read: (p: SkinPlayer, ratio: Ratio, frame?: Readonly<Ref<MusicLevels | undefined>>) => number }
+const musicSources = Object.fromEntries(MUSIC_CHANNELS.map(key => [key, {
+  label: MUSIC_CHANNEL_NAMES[key],
+  hint: MUSIC_CHANNEL_NAMES[key] + ' · 0–1',
+  read: (_p, _ratio, frame) => frame?.value?.[key] ?? 0,
+} satisfies Signal])) as Record<keyof MusicLevels, Signal>
+
 export const BIND_SOURCES = {
   progress: { label: '播放进度', hint: '播放进度 · 0–1，时长未知时为 0', read: (_p, ratio) => ratio.value },
   volume: { label: '有效音量', hint: '有效音量 · 0–1，静音时为 0', read: p => p.effectiveVolume },
-} satisfies Record<string, { label: string; hint: string; read: (p: SkinPlayer, ratio: Ratio) => number }>
+  ...musicSources,
+} satisfies Record<string, Signal>
 export type BindSource = keyof typeof BIND_SOURCES
 export const sourceNames = Object.keys(BIND_SOURCES) as BindSource[]
 
@@ -35,14 +45,21 @@ export interface NumericBinding {
 }
 export type MotionBindings = Partial<Record<BindTarget, NumericBinding>>
 
-export function resolvePose(item: SkinPart, player: SkinPlayer, ratio: Ratio) {
+export function isMusicSource(source: BindSource): source is keyof MusicLevels {
+  return Object.hasOwn(musicSources, source)
+}
+export function usesMusic(item: SkinPart) {
+  return !!item.motion && Object.values(item.motion.bindings).some(b => isMusicSource(b.source))
+}
+
+export function resolvePose(item: SkinPart, player: SkinPlayer, ratio: Ratio, frame?: Readonly<Ref<MusicLevels | undefined>>) {
   const motion = item.motion
   const playing = motion && player.playing
   const bindings = motion?.bindings
   function mapped(binding: NumericBinding | undefined) {
     if (!binding) return
     const { source, inputFrom, inputTo, from, to } = binding
-    const value = BIND_SOURCES[source].read(player, ratio)
+    const value = BIND_SOURCES[source].read(player, ratio, frame)
     const fraction = clamp01((value - inputFrom) / (inputTo - inputFrom))
     return from + (to - from) * fraction
   }

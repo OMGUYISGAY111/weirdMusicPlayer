@@ -1,5 +1,5 @@
 import { BIND_SOURCES } from './bindings.ts'
-import { shallowRef, watch, type Ref } from 'vue'
+import { shallowRef, watch, type Ref, type ShallowRef } from 'vue'
 import { MUSIC_CHANNELS, type MusicLevels, type MusicSource } from '../playback/music.ts'
 import type { SkinPlayer } from './usePlayer'
 
@@ -168,7 +168,8 @@ function bindMusic(signal: NonNullable<Signal>, publish: (levels?: MusicLevels) 
 }
 
 let sequence = 0
-export function useSkinCss(source: () => string | undefined, signal: () => Signal, visualizer: () => boolean) {
+export function useSkinCss(source: () => string | undefined, signal: () => Signal, visualizer: () => boolean,
+  bound: () => boolean, frame: ShallowRef<MusicLevels | undefined>) {
   const scope = shallowRef<string>()
   const publish = shallowRef<(levels?: MusicLevels) => void>()
   const id = 'mpCss' + ++sequence
@@ -196,8 +197,14 @@ export function useSkinCss(source: () => string | undefined, signal: () => Signa
       if (index >= 0) sheets.splice(index, 1)
     })
   }, { immediate: true })
-  watch([publish, signal], ([write, audio], _, cleanup) => {
-    if (write && audio) cleanup(bindMusic(audio, write))
+  // CSS、可视化和绑定共用一次捕获。只有使用音乐绑定时才向图层发布快照。
+  watch([() => !!publish.value || bound(), signal, bound], ([needed, audio, needsFrame], _, cleanup) => {
+    if (!needed || !audio || typeof document === 'undefined') return
+    cleanup(bindMusic(audio, levels => {
+      publish.value?.(levels)
+      // 分析器每帧复用同一个对象。
+      if (needsFrame) frame.value = levels && { ...levels }
+    }))
   }, { immediate: true })
   return scope
 }
