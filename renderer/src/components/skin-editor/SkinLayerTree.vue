@@ -69,6 +69,7 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
       </optgroup>
       <option v-for="kind in available" :key="kind" :value="kind">{{ names[kind] }}</option>
     </select>
+    <slot />
     <button data-layer="window" :aria-pressed="selected === 'window'" @click="emit('select', 'window')">画布<span>W × H</span></button>
     <div v-for="{ p, depth, expanded } in rows" :key="p.key" class="layer-row"
       :style="{ '--indent': depth * 10 + 'px' }">

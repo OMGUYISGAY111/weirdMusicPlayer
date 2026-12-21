@@ -4,16 +4,30 @@ export async function checkSkinBindings(page, check) {
   const ini = readFileSync(new URL('../../examples/skins/仪表/skin.ini', import.meta.url), 'utf8')
   const run = fn => page.evaluate('(' + fn.toString() + ')(' + JSON.stringify(ini) + ')')
   check('读取旧旋转键、模拟音量与进度、保留原始命中框', await run(openMeter))
-  if (process.argv.includes('--screenshots')) {
+  async function shot(name) {
+    if (!process.argv.includes('--screenshots')) return
     const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
     const { mkdir, writeFile } = await import('node:fs/promises')
     await mkdir('artifacts/ui-check', { recursive: true })
-    await writeFile('artifacts/ui-check/meter-bindings.png', Buffer.from(data, 'base64'))
+    await writeFile('artifacts/ui-check/' + name + '.png', Buffer.from(data, 'base64'))
   }
+  await shot('meter-bindings')
   check('越界回退、反向、支点、撤销重做、保存重扫和单项解除', await run(editMeter))
   const { cx, cy } = await page.box('.queue-dock [data-part="volume"] input')
   await page.clickAt(cx, cy)
   check('正式播放器加载本地 WAV 后，进度游标随定位移动', await run(playMeter))
+  check('组件模板避开重名、整组撤销、修改后保存到本机并跨皮肤复用', await run(reuseTemplate))
+  await shot('component-templates')
+  check('删除本机模板不影响已插入图层，保存重开保留绑定与手势', await run(removeTemplate))
+  const scale = await page.box('.queue-dock [data-part="shape.scale"]')
+  await page.clickAt(scale.cx, scale.cy)
+  check('正式播放器单击表盘静音并让指针归零', await page.evaluate(`(async () => {
+    for (let i = 0; i < 30; i++) {
+      await window.meter.tick()
+      if (window.meter.get('.queue-dock [data-part="shape.needle-2"]').style.transform === 'rotate(-60deg)') return true
+    }
+    return false
+  })()`))
 }
 
 async function openMeter(ini) {
@@ -137,4 +151,89 @@ async function playMeter() {
         playback.some(log => log.event === 'seek_requested' && log.data.targetTime === 15)) return true
   }
   return false
+}
+
+async function reuseTemplate() {
+  const { get, click, tick, folder, settings, catalog, set } = window.meter
+  settings.open = true
+  await tick()
+  await click('.edit-layout')
+  await click('.templates summary')
+  const add = () => click('.templates .insert')
+  const choose = async name => {
+    const select = get('.templates select')
+    select.value = name
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+  }
+  window.meter.choose = choose
+  await add()
+  await click('.undo')
+  if (!get('.save-layout').disabled || document.querySelector('[data-layer="container.meter"]')) throw Error('模板撤销')
+  await click('.redo')
+  await click('[data-layer="shape.needle-1"]')
+  await set('RotationTo', 80)
+  await click('[data-layer="container.meter"]')
+  const input = get('.templates input')
+  input.value = '我的表盘'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await tick()
+  await click('.save-template')
+  if (get('.templates select').value !== '我的表盘') throw Error(get('.templates').innerText)
+  await click('.save-layout')
+  settings.hide()
+  folder.name = '工作台'
+  folder.ini = `[Skin]
+Id=workbench
+Name=工作台
+[Window]
+Width=480
+Height=120
+Background=#152537
+[Colors]
+Icon=#D5F7F0
+Accent=#38BEA8
+[Play]
+X=36
+Y=36
+[Volume]
+X=330
+Y=42
+Width=132
+[Shape.needle-1]
+Visible=0`
+  await catalog.scan()
+  settings.selectSkin('external:workbench')
+  settings.open = true
+  await tick()
+  await click('.edit-layout')
+  await click('.templates summary')
+  await choose('我的表盘')
+  await add()
+  await click('[data-layer="shape.needle-2"]')
+  await set('preview-volume', 50)
+  return get('.design [data-part="shape.needle-2"]').style.transform === 'rotate(10deg)' &&
+    get('.numeric [name="RotationTo"]').value === '80' && !catalog.messages.length
+}
+
+async function removeTemplate() {
+  const { get, tick, click, choose, settings, catalog } = window.meter
+  await click('.templates .forget')
+  await click('.templates .remove')
+  if (get('.templates select').textContent.includes('我的表盘')) throw Error('未删除本机模板')
+  await click('[data-layer="window"]')
+  for (const [name, key] of [['进度游标', 'container.ruler'], ['分段音量灯', 'container.lights']]) {
+    await choose(name)
+    await click('.templates .insert')
+    get('[data-layer="' + key + '"]')
+    await click('.layout-editor .undo')
+  }
+  await click('.save-layout')
+  await click('.edit-layout')
+  await click('[data-layer="shape.needle-2"]')
+  const saved = get('.numeric [name="RotationTo"]').value === '80' && get('.save-layout').disabled
+  await click('.layout-editor .back')
+  settings.hide()
+  await tick()
+  return saved && !catalog.messages.length && get('.queue-dock [data-part="shape.scale"]').hasAttribute('data-interactive')
 }

@@ -73,6 +73,8 @@ app端/
 
 [SkinLayerTree](../renderer/src/components/skin-editor/SkinLayerTree.vue) 按现有图层顺序和父子关系生成可见行，维护折叠状态及素材检查视图。选择和添加请求由编辑器处理，画布选中子图层后，列表只展开对应的祖先。
 
+[组件模板](../renderer/src/skins/editor/componentTemplates.ts) 复用图层区块。以前要复用一个音量表，需要手抄多段 INI、检查重名并重写父级。现在内置片段和本机保存的片段都用 `parseLayout` 在临时画布上检查，按有效键保留图层属性。插入时先为每个图层分配名称，再重写内部父级，允许子层在原文件中排在父级之前。最终文本通过现有草稿一次提交和校验。播放器加载时不依赖模板库。普通添加与模板共用图层命名和居中放置。模板按原尺寸放置，以保持内部几何与动画参数一致。
+
 [SkinBindingEditor](../renderer/src/components/skin-editor/SkinBindingEditor.vue) 按组件的动画资格显示。数据来源、目标、配置键与最终值均取自 [bindings.ts](../renderer/src/skins/bindings.ts)，正式播放器和编辑器共用同一套映射。调整来源、反向或解绑时，相关字段作为一次修改提交。预览滑杆只操作 `useSkinPreview` 的播放器。新增归一化信号时，在来源表提供读法、补齐模拟操作并检查 CSS 变量和速查表。列表和指令保留各自的交互语义。
 
 [SkinInteractionEditor](../renderer/src/components/skin-editor/SkinInteractionEditor.vue) 根据 `interactions.ts` 提供的手势、动作和条件生成编辑项。等待标记跟随前一个分组动作移动。重排、删除动作和清除关联条件产生的字段变化一次提交，统一校验和撤销。

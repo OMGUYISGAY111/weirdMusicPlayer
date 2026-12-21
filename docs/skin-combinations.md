@@ -30,7 +30,7 @@
 node tools/ui-check/searchBar.mjs --skin-samples --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
 ```
 
-另用 `--skin-bindings` 替换 `--skin-samples` 可检查仪表编辑、输入校验、模拟隔离、反向、撤销、重做和单项解绑。保存和重扫使用模拟宿主，随后用浏览器播放本地 WAV，确认播放事件、定位到第 15 秒的请求和实际游标位置。加 `--screenshots` 可在 `artifacts/ui-check/meter-bindings.png` 查看编辑器。
+另用 `--skin-bindings` 替换 `--skin-samples` 可检查仪表编辑、输入校验、模拟隔离、反向、撤销、重做和单项解绑。保存和重扫使用模拟宿主，随后用浏览器播放本地 WAV，确认播放事件、定位到第 15 秒的请求和实际游标位置。随后修改表针角度，保存本机组件并跨皮肤插入，删除模板后重新打开皮肤，单击表盘验证静音和指针归位。加 `--screenshots` 可在 `artifacts/ui-check/meter-bindings.png` 查看编辑器，组件复用截图在 `artifacts/ui-check/component-templates.png`。
 
 脚本使用独立浏览器配置。在同一播放条依次检查薄荷横条的双表面、夜航唱片的暂停角度、橘色磁带的双转速、仪表的指针和灯光随音量变化及未知时长时的游标位置、轻触的封面开关、游标展开、声浪与潮汐换色，切回游标检查复位，再切到 IRIS 播放本地生成的 WAV，检查休眠、播放、手动展开和暂停后收回。缺少必需文件或解析出现诊断会失败。
 

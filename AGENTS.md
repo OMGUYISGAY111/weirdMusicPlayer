@@ -108,6 +108,7 @@
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
 | 64 | 分组伸缩画布 | `skins/layout.ts` 的 `parseLayout` 校验 `SkinLayout.fold`，`skins/layoutGeometry.ts` 的 `partExtent` 计算控件边界，`LayoutPlayer.vue` 的 `canvasSize` 从 `groupProgress` 派生可见尺寸 | 共用分组行程与展开坐标系 | ✅ 已收编 |
 | 65 | 皮肤容器与局部坐标 | `skins/layout.ts` 的 `parseLayout` 校验父级和裁切，`skins/layoutGeometry.ts` 的 `groupLayers`、`ancestors` 和 `canvasBox` 供 `LayoutLayer.vue` 递归绘制与编辑器换算，`layoutEdit.ts` 的 `reparent` 回写父级 | 编辑与播放共用层级和坐标 | ✅ 已收编 |
+| 66 | 布局组件模板 | `skins/editor/componentTemplates.ts` 登记 `COMPONENT_TEMPLATES`、本机存档键、模板提取与插入，`SkinTemplatePicker.vue` 负责选择和本机读写。`layoutEdit.ts` 的 `newLayerKey`、`layerPlacement`、`appendSection` 与普通添加共用 | 只保存 INI 图层，统一解析和撤销 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -227,6 +228,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function partExtent\(','function groupProgress\(','const canvasSize =','fold\?: \{ group:'
 # 65 皮肤容器与局部坐标
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function groupLayers<','function ancestors\(','function canvasBox\(','function reparent\(','const MAX_CONTAINERS =','class="piece"'
+# 66 布局组件模板及普通添加
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COMPONENT_TEMPLATES =','music-player\.component-templates','function parseTemplate\(','function captureTemplate\(','function insertTemplate\(','function newLayerKey\(','function layerPlacement\(','function appendSection\(','function parentName\(','<SkinTemplatePicker'
 ```
 
 ### 重构的完成定义

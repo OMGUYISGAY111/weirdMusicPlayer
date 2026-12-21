@@ -1,7 +1,7 @@
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
 import { allowsOverflow, canvasBox, parentName, partExtent } from './layoutGeometry'
-import { IMAGE_FIELDS, type ImageField, type ImageSlot, PART_DEFINITIONS, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { IMAGE_FIELDS, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -54,7 +54,7 @@ Height=8
 `
 const newline = (text: string) => text.includes('\r\n') ? '\r\n' : '\n'
 
-function sectionsFor(text: string) {
+export function sectionsFor(text: string) {
   return readSections(text, message => { throw new Error(message) })
 }
 
@@ -73,14 +73,53 @@ export function layoutDocument(text: string) {
 export type LayoutDocument = ReturnType<typeof layoutDocument>
 type Changes = Record<string, string | number>
 
+// 普通添加和模板插入都要避开隐藏区块，保留单例控件原有的功能占位。
+export function newLayerKey(used: Set<string>, kind: SkinPart['kind'], preferred?: string) {
+  if (!repeatablePart(kind)) {
+    if (used.has(kind)) throw new Error('已有「' + PART_NAMES[kind] + '」图层，无法重复添加')
+    return kind
+  }
+  if (preferred && !used.has(preferred)) return preferred
+  let index = 1
+  const prefix = preferred && preferred !== kind && !/^[^.]+\.\d+$/.test(preferred)
+    ? preferred.replace(/-\d+$/, '') + '-' : kind + '.'
+  while (used.has(prefix + index)) index++
+  return prefix + index
+}
+
+export function layerPlacement(layout: SkinLayout, selected: SkinPart | undefined, kind: SkinPart['kind'],
+  w: number, h: number, fixedSize = false) {
+  const container = kind !== 'surface' && selected?.kind === 'container' ? selected : undefined
+  const parent = container ?? (selected?.kind === 'surface' ? selected : layout.items.find(p => p.kind === 'surface'))
+  const area = parent ?? layout
+  if (fixedSize && (w > area.width || h > area.height))
+    throw new Error(`组件需要 ${w} × ${h}，请选择更大的容器或画布`)
+  const width = Math.min(area.width, w)
+  const height = Math.min(area.height, h)
+  const fields: Changes = {
+    X: (container ? 0 : parent?.x ?? 0) + Math.floor((area.width - width) / 2),
+    Y: (container ? 0 : parent?.y ?? 0) + Math.floor((area.height - height) / 2), Width: width, Height: height,
+  }
+  if (container) fields.Parent = parentName(container.key)
+  if (kind === 'surface' && !parent) Object.assign(fields, { X: 0, Y: 0, Width: layout.width, Height: layout.height })
+  return fields
+}
+
+export function appendSection(text: string, name: string, changes: Changes) {
+  const eol = newline(text)
+  const lines = Object.entries(changes).map(([key, value]) => key + '=' + value)
+  return text + eol + '[' + name + ']' + eol + lines.join(eol) + eol
+}
+
 // 只覆盖实际生效的那一行。未编辑的区块、注释、缩进、大小写、BOM 和换行保持原样。
 export function editSection(doc: { text: string; sections: IniSections }, name: string, changes: Changes) {
   const section = doc.sections.get(name)
+  if (!section) return Object.keys(changes).length ? appendSection(doc.text, name, changes) : doc.text
   const lines = doc.text.split(/(?<=\n)/)
   const eol = newline(doc.text)
   const added = []
   for (const [key, value] of Object.entries(changes)) {
-    const entry = section?.entries.get(key.toLowerCase())
+    const entry = section.entries.get(key.toLowerCase())
     if (entry) {
       const index = entry.line - 1
       const line = lines[index]
@@ -89,7 +128,6 @@ export function editSection(doc: { text: string; sections: IniSections }, name: 
     } else added.push(key + '=' + value)
   }
   if (!added.length) return lines.join('')
-  if (!section) return lines.join('') + eol + '[' + name + ']' + eol + added.join(eol) + eol
   const index = section.line - 1
   if (!lines[index].endsWith('\n')) lines[index] += eol
   lines.splice(index + 1, 0, added.join(eol) + eol)
@@ -151,7 +189,7 @@ export function reparent(doc: LayoutDocument, item: SkinPart, parent?: SkinPart)
     return +Math.min(crop ? area[size] : area[size] - item[size],
       Math.max(crop ? -item[size] : 0, value)).toFixed(4)
   }
-  const patch: Changes = { Parent: parentName(parent),
+  const patch: Changes = { Parent: parentName(parent?.key),
     X: local('x', item.x), Y: local('y', item.y), Width: item.width }
   if (item.closed) {
     const entries = doc.sections.get(item.key)!.entries

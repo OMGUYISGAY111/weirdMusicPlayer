@@ -4,8 +4,8 @@ export function parentKey(name?: string) {
   return name ? 'container.' + name.toLowerCase() : undefined
 }
 
-export function parentName(parent?: SkinPart) {
-  return parent?.key.slice('container.'.length) ?? ''
+export function parentName(key?: string) {
+  return key?.slice('container.'.length) ?? ''
 }
 
 export function allowsOverflow(parent: SkinPart | undefined, kind: SkinPart['kind']) {

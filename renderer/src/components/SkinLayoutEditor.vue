@@ -6,10 +6,11 @@ import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId } from '@/skins/external'
 import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, IMAGE_FIELDS, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
-import { isImageField, type Slot, dragBox, dragCanvas, editSection, placePart, reparent, type Handle } from '@/skins/layoutEdit'
-import { ancestors, canvasBox, parentKey, parentName } from '@/skins/layoutGeometry'
+import { isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
+import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
+import SkinTemplatePicker from './skin-editor/SkinTemplatePicker.vue'
 import SkinLayerTree from './skin-editor/SkinLayerTree.vue'
 import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
@@ -180,27 +181,10 @@ function add(key: string) {
   }
   const kind = available.value.find(k => k === key)
   if (!kind) return
-  let name = key
-  if (repeatablePart(kind)) {
-    let index = 1
-    while (current.sections.has(key + '.' + index)) index++
-    name += '.' + index
-  }
-  const canvas = current.layout
-  const container = kind !== 'surface' && item.value?.kind === 'container' ? item.value : undefined
-  const parent = container ?? canvas.items.find(p => p.kind === 'surface' && p.key === selected.value)
-    ?? canvas.items.find(p => p.kind === 'surface')
-  const area = parent ?? canvas
+  const name = newLayerKey(new Set(current.sections.keys()), kind)
   const initial = PART_DEFINITIONS[kind]
   const [w, h] = initial.size ?? (initial.text ? [144, 28] : [40, 40])
-  const width = Math.min(area.width, w)
-  const height = Math.min(area.height, h)
-  const fields: Record<string, number | string> = {
-    X: (container ? 0 : parent?.x ?? 0) + Math.floor((area.width - width) / 2),
-    Y: (container ? 0 : parent?.y ?? 0) + Math.floor((area.height - height) / 2), Width: width, Height: height,
-  }
-  if (container) fields.Parent = parentName(container)
-  if (kind === 'surface' && !parent) Object.assign(fields, { X: 0, Y: 0, Width: canvas.width, Height: canvas.height })
+  const fields = layerPlacement(current.layout, item.value, kind, w, h)
   if (kind === 'label') fields.Text = '新文本'
   if (kind === 'shape') fields.Background = '#9183ed'
   if (initial.requiresImage) fields.Source = images.value[0]
@@ -380,7 +364,9 @@ defineExpose({ requestClose })
     </header>
     <div v-if="layout && doc" class="body" :inert="saving || discard || reading">
       <SkinLayerTree :items="items" :item="item" :available="available" :hidden="hidden"
-        :layout="layout" :sizes="sizes" @select="selected = $event" @add="add" />
+        :layout="layout" :sizes="sizes" @select="selected = $event" @add="add">
+        <SkinTemplatePicker :doc="doc" :item="item" :assets="assets" @insert="change" />
+      </SkinLayerTree>
       <main>
         <div class="bar">
           <select :value="zoom" aria-label="画布缩放" title="在画布上滚动滚轮缩放" @change="chooseZoom">

@@ -1,0 +1,85 @@
+import { IMAGE_FIELDS, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
+import { appendSection, layerPlacement, newLayerKey, sectionsFor, type LayoutDocument } from '../layoutEdit'
+import { ancestors, parentName } from '../layoutGeometry'
+import type { IniSections, SkinAssets } from '../external'
+import meter from './templates/meter.ini?raw'
+import cursor from './templates/cursor.ini?raw'
+import lights from './templates/lights.ini?raw'
+
+export const COMPONENT_TEMPLATES = [
+  { name: '机械音量表', ini: meter, tip: '单击静音，滚轮调音量。' },
+  { name: '进度游标', ini: cursor, tip: '随播放进度从左向右移动。' },
+  { name: '分段音量灯', ini: lights, tip: '每段对应 20% 音量。' },
+]
+export type SavedTemplate = { name: string; ini: string }
+export const TEMPLATE_STORAGE = 'music-player.component-templates'
+
+export function readTemplates(raw: string | null): SavedTemplate[] {
+  if (raw === null) return []
+  const saved = JSON.parse(raw)
+  if (!Array.isArray(saved) || !saved.every(t => typeof t?.name === 'string' && t.name.trim() && typeof t.ini === 'string'))
+    throw new Error('本机组件模板格式错误')
+  return saved
+}
+
+// 在临时画布上走正式校验。模板只有一个根，不能声明画布、替换播放键或控制其他抽屉。
+export function parseTemplate(ini: string) {
+  const sections = sectionsFor(ini)
+  const frame = sectionsFor(`[Window]\nWidth=${MAX_LAYOUT_SIZE}\nHeight=${MAX_LAYOUT_SIZE}\n[Play]`)
+  for (const [key, section] of sections) {
+    if (frame.has(key) || key === 'skin' || key === 'colors') throw new Error('组件不能包含 [' + key + ']')
+    frame.set(key, section)
+  }
+  const items = parseLayout(frame)!.items.filter(p => p.kind !== 'play')
+  const roots = items.filter(p => !p.parent)
+  if (items.length !== sections.size || roots.length !== 1) throw new Error('组件需要一个可见的根图层')
+  if (items.some(p => p.group || p.target || p.kind === 'surface')) throw new Error('组件暂不支持抽屉和独立表面')
+  const images = new Set(items.flatMap(p => IMAGE_FIELDS.map(field => p[field])).filter(key => key !== undefined))
+  return { sections, items, root: roots[0], images }
+}
+
+type Template = ReturnType<typeof parseTemplate>
+
+// 复制有效键，避免重新枚举每种图层的专属属性。尺寸固定为来源布局解析出的值。
+function layerFields(sections: IniSections, part: SkinPart) {
+  const fields: Record<string, string | number> = Object.create(null)
+  for (const [key, entry] of sections.get(part.key)!.entries) {
+    if (!['x', 'y', 'width', 'height', 'parent'].includes(key)) fields[entry.key] = entry.value
+  }
+  return { ...fields, X: part.x, Y: part.y, Width: part.width, Height: part.height, Parent: parentName(part.parent) }
+}
+
+export function captureTemplate(doc: LayoutDocument, root: SkinPart) {
+  let ini = ''
+  for (const part of doc.layout.items) {
+    if (part.key !== root.key && !ancestors(doc.layout.items, part).some(p => p.key === root.key)) continue
+    const fields = layerFields(doc.sections, part)
+    if (part.key === root.key) Object.assign(fields, { X: 0, Y: 0, Parent: '' })
+    ini = appendSection(ini, part.key, fields)
+  }
+  parseTemplate(ini)
+  return ini
+}
+
+export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefined, assets: SkinAssets, template: Template) {
+  const { root, items, sections, images } = template
+  for (const image of images) {
+    if (!assets[image]) throw new Error('请先为当前皮肤准备 ' + image + '.png')
+  }
+  const placement = layerPlacement(doc.layout, current, root.kind, root.width, root.height, true)
+  const used = new Set(doc.sections.keys())
+  const keys = new Map<string, string>()
+  for (const part of items) {
+    const key = newLayerKey(used, part.kind, part.key)
+    used.add(key)
+    keys.set(part.key, key)
+  }
+  let text = doc.text
+  for (const part of items) {
+    const fields = layerFields(sections, part)
+    if (part === root) Object.assign(fields, placement)
+    else fields.Parent = parentName(keys.get(part.parent!))
+    text = appendSection(text, keys.get(part.key)!, fields)
+  }
+  return { text, key: keys.get(root.key)! }
+}

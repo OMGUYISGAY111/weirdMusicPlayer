@@ -26,6 +26,100 @@ const { provideFeatures } = await vite.ssrLoadModule('/src/features/context.ts')
 
 const { runActions, activeBindings, matchesCondition } = await vite.ssrLoadModule('/src/skins/interactions.ts')
 const combo = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Artist]\nGroup=info\n[Cover]\nOnClick='
+const { COMPONENT_TEMPLATES, parseTemplate, insertTemplate, captureTemplate, readTemplates } =
+  await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')
+const templateBase = '[Window]\r\nWidth=640\r\nHeight=180\r\n; 保留这里\r\n[Play]\r\n'
+
+test('三款组件模板插入普通图层，重复插入不覆盖隐藏项，整组只记一步历史', () => {
+  for (const { ini } of COMPONENT_TEMPLATES) {
+    const template = parseTemplate(ini)
+    const { root, items } = template
+    const initial = templateBase + '[' + root.key + ']\r\nVisible=0\r\n'
+    const draft = useLayoutDocument(initial, {})
+    const first = insertTemplate(draft.doc.value, undefined, {}, template)
+    assert.notEqual(first.key, root.key)
+    assert.ok(first.text.startsWith(initial) && !/(?<!\r)\n/.test(first.text))
+    assert.equal(draft.apply(first.text), true)
+    const second = insertTemplate(draft.doc.value, undefined, {}, template)
+    assert.equal(draft.apply(second.text), true)
+    assert.notEqual(first.key, second.key)
+    const placed = draft.layout.value.items
+    assert.equal(placed.length, 1 + items.length * 2)
+    assert.equal(placed.filter(p => p.parent === second.key).length, items.length - 1)
+    assert.ok(placed.some(p => p.motion?.bindings))
+    draft.history(false)
+    assert.equal(draft.doc.value.text, first.text)
+    draft.history(false)
+    assert.equal(draft.doc.value.text, initial)
+    draft.history(true)
+    assert.equal(draft.doc.value.text, first.text)
+  }
+})
+
+test('跨皮肤复用嵌套容器时重写父级，保留局部坐标、裁切、绑定、动作和未显式填写的文字宽度', () => {
+  const source = layoutDocument(templateBase + `[Container.box]
+Width=300
+Height=160
+[Container.inner]
+Parent=box
+X=50
+Width=200
+Height=100
+Clip=1
+[Container.dial]
+Parent=inner
+Width=180
+Height=80
+[Shape.n]
+Parent=dial
+X=16
+OnClick=ToggleMute
+Bind=Progress
+RotationFrom=-30
+RotationTo=60
+[Label.copy]
+Parent=inner
+X=20
+Text=测试=文本
+[Shape.hidden]
+Parent=inner
+Visible=0`)
+  const saved = captureTemplate(source, source.layout.items[2])
+  const t = parseTemplate(saved)
+  assert.equal(t.items.length, 4)
+  assert.ok(!saved.includes('Parent=box'))
+  const target = layoutDocument(templateBase + '[Container.dial]\nWidth=320\nHeight=140\n[Shape.n]\nVisible=0')
+  const { text, key } = insertTemplate(target, target.layout.items[1], {}, t)
+  const { items } = layoutDocument(text).layout
+  const root = items.find(p => p.key === key)
+  assert.deepEqual([root.x, root.y, root.clip, root.parent], [60, 20, true, 'container.dial'])
+  const needle = items.find(p => p.kind === 'shape')
+  assert.notEqual(needle.key, 'shape.n')
+  assert.notEqual(needle.parent, 'container.dial')
+  assert.equal(items.find(p => p.key === needle.parent).parent, root.key)
+  assert.equal(needle.x, 16)
+  assert.deepEqual(needle.bindings.OnClick, ['ToggleMute'])
+  assert.equal(needle.motion.bindings.Rotation.to, 60)
+  const caption = items.find(p => p.kind === 'label')
+  assert.deepEqual([caption.width, caption.text], [180, '测试=文本'])
+})
+
+test('模板缺图、单例冲突、容器过小或外部依赖给出诊断，原稿保持不变', () => {
+  const doc = layoutDocument(templateBase + '[Volume]\n[Container.small]\nWidth=20\nHeight=20')
+  const original = doc.text
+  const image = parseTemplate('[Image.logo]\nSource=art-1.png')
+  assert.throws(() => insertTemplate(doc, undefined, {}, image), /art-1.png/)
+  assert.equal(layoutDocument(insertTemplate(doc, undefined, { 'art-1': 'url' }, image).text).layout.items.at(-1).source, 'art-1')
+  assert.throws(() => insertTemplate(doc, undefined, {}, parseTemplate('[Volume]')), /已有/)
+  assert.throws(() => insertTemplate(doc, doc.layout.items[2], {}, parseTemplate(COMPONENT_TEMPLATES[0].ini)), /请选择更大/)
+  for (const ini of ['[Play]', '[Window]', '[Colors]', '[Skin]', '[Toggle.x]', '[Shape.x]\n[Shape.y]',
+    '[Shape.a]\nParent=outside', '[Shape.x]\nOnClick=ToggleGroup:outside', '[Shape.x]\nVisible=0',
+    '[Shape.x]\nBind=Script', '[Shape.x]\nGroup=left', '[Surface.left]']) assert.throws(() => parseTemplate(ini), ini)
+  assert.equal(doc.text, original)
+  assert.throws(() => readTemplates('[{"name":"broken"}]'))
+  assert.deepEqual(readTemplates(null), [])
+})
+
 test('滑杆配色可独立覆盖和清空，不改变旧 Color 或其他图层', () => {
   const original = '[Window]\nWidth=400\nHeight=120\n[Play]\n[Progress]\nColor=#aaaaaa\n[Volume]'
   const doc = layoutDocument(original)
