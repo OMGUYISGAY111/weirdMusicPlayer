@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { SkinPart } from '@/skins/layout'
 import {
-  CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBind, canHide, fixedClick,
+  CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBindEvent, canHide, fixedClick,
   groupPrefix, type Gesture,
 } from '@/skins/interactions'
 import { HOLD_MS } from '@/skins/gestures'
@@ -17,7 +17,8 @@ function setCondition(key: string, previous: string | undefined, event: Event) {
   emit('patch', { [key]: value })
 }
 
-const actions = computed(() => actionOptions(items))
+const rowEvent = computed(() => !!(item.inline && item.rows))
+const actions = computed(() => actionOptions(items).filter(a => rowEvent.value || a.parameter?.kind !== 'row'))
 function describe(key: string, wait: boolean) {
   const option = actions.value.find(a => a.name === key || (a.parameter && key.startsWith(a.name + ':')))!
   const param = option.parameter
@@ -27,7 +28,9 @@ function describe(key: string, wait: boolean) {
 }
 // 等待跟随前一项移动，避免重排产生悬空的 WaitDrawer。
 type ActionRow = ReturnType<typeof describe>
-const gestures = computed(() => (Object.keys(EVENTS) as Gesture[]).map(event => {
+const events = computed(() => (Object.keys(EVENTS) as Gesture[]).filter(event =>
+  canBindEvent(item.kind, event) && (event !== 'OnRowActivate' || rowEvent.value)))
+const gestures = computed(() => events.value.map(event => {
   const sequence = item.bindings?.[event] ?? []
   const rows = sequence.flatMap((key, index): ActionRow[] =>
     key === WAIT_DRAWER ? [] : [describe(key, sequence[index + 1] === WAIT_DRAWER)])
@@ -97,7 +100,7 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
 </script>
 
 <template>
-  <details v-if="canBind(item.kind) || canHide(item.kind)" class="interaction">
+  <details v-if="events.length || canHide(item.kind)" class="interaction">
     <summary>交互 <span>{{ item.visibleWhen ? CONDITIONS[item.visibleWhen][0] + '显示' : '' }}
       {{ item.bindings ? Object.keys(item.bindings).length + ' 个手势' : '' }}</span></summary>
     <label v-if="canHide(item.kind)">显示条件
@@ -106,7 +109,7 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
         <option v-for="([label], key) in CONDITIONS" :key="key" :value="key">{{ label }}</option>
       </select>
     </label>
-    <template v-if="canBind(item.kind)">
+    <template v-if="events.length">
       <fieldset v-for="{ event, rows, count, fixed, fields } in gestures" :key="event">
         <legend>{{ EVENTS[event] }} <span v-if="count > 1">{{ count }} / {{ MAX_ACTIONS }} 步</span></legend>
         <label v-if="count && !fixed" class="when">生效条件
@@ -133,6 +136,7 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
             </select>
           </label>
           <p v-if="row?.source" class="source-hint">{{ row.param?.label }}按{{ row.source.unit === 'seconds' ? '秒' : '百分比' }}读取{{ row.source.key.startsWith('@input.') ? '，键盘触发时跳过此步' : '' }}</p>
+          <p v-else-if="row?.param?.kind === 'row'" class="source-hint">{{ row.param.label }}</p>
           <div v-else-if="row?.param" class="parameter">
             <label>
               {{ row.param.label }}
@@ -160,7 +164,8 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
           </label>
         </template>
       </fieldset>
-      <p>长按 {{ HOLD_MS }} 毫秒触发一次。条件不满足时保留默认操作。</p>
+      <p v-if="rowEvent">自定义动作会替代默认选曲。需要播放点击的歌曲时，请加入「选取歌曲」。条件不满足时仍按默认方式选曲。</p>
+      <p v-else>长按 {{ HOLD_MS }} 毫秒触发一次。条件不满足时保留默认操作。</p>
     </template>
     <p>编辑时显示所有条件图层。保存并应用后，在播放器上试用。</p>
   </details>

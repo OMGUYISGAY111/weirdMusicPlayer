@@ -11,10 +11,11 @@ import type { SkinPlayer } from './usePlayer'
 
 export const EVENTS = {
   OnClick: '单击', OnDoubleClick: '双击', OnLongPress: '长按',
-  OnWheelUp: '滚轮向上', OnWheelDown: '滚轮向下',
+  OnWheelUp: '滚轮向上', OnWheelDown: '滚轮向下', OnRowActivate: '激活歌曲行',
 }
 export type Gesture = keyof typeof EVENTS
-export type Bindings = Partial<Record<Gesture, Step[]>>
+export type Sequence = Step[]
+export type Bindings = Partial<Record<Gesture, Sequence>>
 
 export const CONDITIONS = {
   Playing: ['播放中', p => p.playing],
@@ -48,7 +49,12 @@ export function activeBindings(item: SkinPart, player: SkinPlayer) {
   return Object.keys(active).length ? active : undefined
 }
 
+export interface RowSelection {
+  id: string
+  pick(id: string): void
+}
 interface Controls {
+  row?: RowSelection
   player: SkinPlayer
   ratio: Readonly<Ref<number>>
   input?: GestureInput
@@ -62,6 +68,7 @@ interface Controls {
   toggle(group: string, open?: boolean): void
 }
 type Parameter =
+  | { kind: 'row'; label: string; initial: string }
   | { kind: 'choice'; label: string; options: { value: string; label: string }[]; initial: string }
   | { kind: 'number'; label: string; unit: 'seconds' | 'percent' | 'either'; initial: string; optional?: boolean; positive?: boolean }
 type NumericParameter = Extract<Parameter, { kind: 'number' }>
@@ -115,6 +122,10 @@ const actions = {
   Play: { label: '播放', run: ({ player }) => { if (player.canPlay && !player.canPause) void player.play() } },
   Pause: { label: '暂停', run: ({ player }) => { if (player.canPause) player.pause() } },
   PlayPause: { label: '播放 / 暂停', run: ({ player }) => { if (player.canPlay) void player.onPlayButton() } },
+  PickTrack: {
+    label: '选取歌曲', parameter: { kind: 'row', label: '当前列表项 · 歌曲 ID', initial: '@item.id' },
+    run: ({ row }) => { if (row) row.pick(row.id) },
+  },
   Previous: { label: '上一首', run: ({ player }) => { if (player.transport && player.canPrevious) player.previous() } },
   Next: { label: '下一首', run: ({ player }) => { if (player.transport && player.canNext) player.next() } },
   ToggleMute: { label: '切换静音', run: ({ player }) => player.toggleMute() },
@@ -180,7 +191,7 @@ export function groupPrefix(action: string) {
   return prefixes.find(key => action.startsWith(key))
 }
 
-export async function runActions(sequence: Step[], ctx: Controls) {
+export async function runActions(sequence: Sequence, ctx: Controls) {
   for (const [index, action] of sequence.entries()) {
     if (action === WAIT_DRAWER) continue
     const prefix = groupPrefix(action)
@@ -214,6 +225,10 @@ export function canBind(kind: SkinPart['kind']) {
     'visualizer', 'play', 'next', 'previous', 'stop', 'mute', 'mode'].includes(kind)
 }
 
+export function canBindEvent(kind: SkinPart['kind'], event: Gesture) {
+  return event === 'OnRowActivate' ? kind === 'queue' : canBind(kind)
+}
+
 export function groupsFor(items: SkinPart[]) {
   return [...new Set(items.flatMap(p => [p.target, p.group]).filter((key): key is string => !!key))]
 }
@@ -230,7 +245,7 @@ export function actionOptions(items: SkinPart[], exampleGroup?: string): ActionO
   const available = [...actionSources(items).values()]
   const options: ActionOption[] = names.map(name => {
     const { label, parameter } = descriptions[name]
-    const required = parameter && (parameter.kind === 'choice' || !parameter.optional)
+    const required = parameter && (parameter.kind !== 'number' || !parameter.optional)
     const sources = parameter?.kind === 'number'
       ? available.filter(s => parameter.unit === 'either' || parameter.unit === s.unit) : undefined
     return { name, label, parameter, sources, key: required ? name + ':' + parameter.initial : name }
@@ -247,6 +262,7 @@ export function actionOptions(items: SkinPart[], exampleGroup?: string): ActionO
 }
 
 export function parameterHint(param: Parameter): string {
+  if (param.kind === 'row') return '仅在激活歌曲行时使用 ' + param.initial
   if (param.kind === 'choice') return param.label + '可选 ' + param.options.map(item => item.value).join('、')
   if (param.unit === 'either') return '位置应为非负秒数或 0–100%'
   if (param.unit === 'percent') return param.positive ? '步长应大于 0 且不超过 100%' : '目标音量应在 0–100% 之间'
@@ -254,7 +270,7 @@ export function parameterHint(param: Parameter): string {
 }
 
 // 原始绑定仍保存为字符串。只有描述表声明的动作可以带参数，分组只允许当前布局中已有的 ID。
-function readStep(token: string, allowed: Map<string, ActionOption>): Step | undefined {
+function readStep(token: string, allowed: Map<string, ActionOption>, event: Gesture): Step | undefined {
   if (token === WAIT_DRAWER.toLowerCase()) return WAIT_DRAWER
   const colon = token.indexOf(':')
   const option = allowed.get(token) ?? (colon < 0 ? undefined : allowed.get(token.slice(0, colon)))
@@ -263,6 +279,10 @@ function readStep(token: string, allowed: Map<string, ActionOption>): Step | und
   if (!parameter) return token === name.toLowerCase() ? name as Step : undefined
   if (colon < 0) return parameter.kind === 'number' && parameter.optional ? name as Step : undefined
   const raw = token.slice(colon + 1).trim()
+  if (parameter.kind === 'row') {
+    if (event === 'OnRowActivate' && raw === parameter.initial) return option.key as Step
+    return
+  }
   if (parameter.kind === 'choice') {
     const found = parameter.options.find(item => item.value === raw)
     if (found) return (name + ':' + found.value) as Step
@@ -286,6 +306,8 @@ export function fixedClick(kind: SkinPart['kind'], event: Gesture) {
 }
 
 export function opensGroup(part: SkinPart, group: string) {
+  // 列表可能为空，歌曲行不能充当抽屉的唯一入口。
+  if (part.kind === 'queue') return false
   return part.target === group || Object.values(part.bindings ?? {}).some(sequence =>
     sequence.some(action => prefixes.some(prefix => groupActions[prefix][1] !== false && action === prefix + group)))
 }
@@ -315,8 +337,8 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       const condition = readCondition(key + 'when', !!value && !fixedClick(item.kind, event))
       if (!value || condition === false) continue
       const tokens = value.split(',').map(token => token.trim().toLowerCase())
-      const sequence = tokens.map(token => readStep(token, allowed))
-      if (!canBind(item.kind) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||
+      const sequence = tokens.map(token => readStep(token, allowed, event))
+      if (!canBindEvent(item.kind, event) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||
           sequence.some((step, n) => step === WAIT_DRAWER &&
             (!n || n === sequence.length - 1 || !groupPrefix(sequence[n - 1]!))) ||
           (fixedClick(item.kind, event) && (sequence.length !== 1 || sequence[0] !== 'PlayPause'))) {

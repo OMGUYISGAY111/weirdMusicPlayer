@@ -8,7 +8,7 @@ import { cssState, CSS_STATES } from '@/skins/skinCss'
 const props = defineProps<{
   config: QueueRows; tracks: readonly RowTrack[]; currentId: string | null; player: SkinPlayer; preview?: boolean; badge: string
 }>()
-const emit = defineEmits<{ pick: [id: string] }>()
+const emit = defineEmits<{ pick: [id: string, event: MouseEvent] }>()
 const demo: RowTrack[] = [
   { id: 'a', title: '沿海公路', artist: '晚风电台' },
   { id: 'b', title: '雨后的车站', artist: '林间列车' },
@@ -31,12 +31,12 @@ function click(event: MouseEvent, id: string) {
     pending.value = id
     return
   }
-  activate(id)
+  activate(id, event)
 }
-function activate(id: string) {
+function activate(id: string, event: MouseEvent) {
   if (props.preview) return
   pending.value = undefined
-  emit('pick', id)
+  emit('pick', id, event)
 }
 
 const rows = computed(() => tracks.value.map((track, index) => {
@@ -55,8 +55,8 @@ const rows = computed(() => tracks.value.map((track, index) => {
       :class="{ current: row.track.id === current, selected: row.track.id === selected }"
       :aria-current="row.track.id === current ? 'true' : undefined"
       :aria-pressed="double ? row.track.id === selected : undefined"
-      :title="row.track.title + (double ? ' · 双击播放或按回车' : '')"
-      @click="click($event, row.track.id)" @dblclick="double && activate(row.track.id)">
+      :title="row.track.title + (double ? ' · 双击或按回车激活' : '')"
+      @click="click($event, row.track.id)" @dblclick="double && activate(row.track.id, $event)">
       <span v-if="config.cover" class="art" aria-hidden="true">♫<CoverImage v-if="row.track.cover" :src="row.track.cover" loading="lazy" /></span>
       <span class="lines">
         <span v-for="(line, n) in config.lines" :key="n" class="line">

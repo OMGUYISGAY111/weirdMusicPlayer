@@ -1,11 +1,10 @@
 import type { ObjectDirective } from 'vue'
 import { pointerPosition } from './useProgress'
-import type { Bindings } from './interactions'
+import type { Bindings, Sequence } from './interactions'
 
 export const HOLD_MS = 550
 const DOUBLE_MS = 300
 export type GestureInput = ReturnType<typeof pointerPosition>
-type Sequence = NonNullable<Bindings[keyof Bindings]>
 
 function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence, input?: GestureInput) => void) {
   const controller = new AbortController()

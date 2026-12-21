@@ -27,7 +27,8 @@ Width=115`
     await mkdir('artifacts/ui-check', { recursive: true })
     await writeFile('artifacts/ui-check/queue-rows.png', Buffer.from(data, 'base64'))
   }
-  check('保存重开后保留行配置，空队列不显示预览歌曲', await run(saveRows))
+  check('自定义歌曲行绑定当前列表项，支持重排和撤销', await run(bindRow))
+  check('保存重开保留行配置和动作，空队列不显示预览歌曲', await run(saveRows))
   const volume = await page.box('.queue-dock [data-part="volume"] input')
   await page.clickAt(volume.cx, volume.cy)
   check('播放本地 WAV，当前曲目有时长和状态', await run(startQueue))
@@ -37,6 +38,7 @@ Width=115`
   check('单击只选中，当前歌曲不变', await run(() => {
     const { store, get } = window.meter
     return store.state.currentId === 'first' && store.state.status === 'playing' &&
+      get('.queue-dock .mp-volume input').valueAsNumber !== .33 &&
       get('.queue-dock .queue-row.selected [data-field=title]').textContent === '街角'
   }))
   for (const type of ['mousePressed', 'mouseReleased']) {
@@ -44,10 +46,12 @@ Width=115`
   }
   check('双击切歌一次，清除待选状态', await run(async () => {
     await window.meter.waitSong('second')
-    return window.meter.picks === 1 && !document.querySelector('.queue-dock .selected.queue-row')
+    return window.meter.picks === 1 && !document.querySelector('.queue-dock .selected.queue-row') &&
+      window.meter.get('.queue-dock .mp-volume input').valueAsNumber === .33
   }))
   await page.clickAt(x, y)
   check('选中后切换歌单，清除待选并隔离同 ID 曲目的播放状态', await run(switchList))
+  await page.clickAt(volume.cx, volume.cy)
   const other = await page.box(row, 0)
   await page.clickAt(other.cx, other.cy)
   for (const type of ['keyDown', 'keyUp']) {
@@ -56,7 +60,8 @@ Width=115`
   check('回车从其他歌单播放并回到当前队列', await run(async () => {
     const { waitSong, store, get, destination } = window.meter
     await waitSong('third')
-    return store.playerListId === destination && get('.queue-dock .embedded-queue select').value === ''
+    return store.playerListId === destination && get('.queue-dock .embedded-queue select').value === '' &&
+      get('.queue-dock .mp-volume input').valueAsNumber === .33
   }))
   check('切换为单击播放，取消选中配色，预览不影响真实歌曲', await run(singleMode))
   const last = await page.box(row, 1)
@@ -120,11 +125,26 @@ async function editRows() {
   return current().querySelector('[data-field=status]').textContent && get('[name=RowHeight]').value === '39'
 }
 
+async function bindRow() {
+  const { get, change, click } = window.meter
+  await click('.interaction summary')
+  if (document.querySelector('.interaction [name=OnClick]')) throw Error('队列不能绑定普通单击')
+  await change('[name=OnRowActivate]', 'PickTrack')
+  if (!get('.interaction .source-hint').textContent.includes('歌曲 ID')) throw Error('当前项来源')
+  await change('[name=OnRowActivate1]', 'SetVolume')
+  await change('[name=OnRowActivate1Value]', '33')
+  await click('.interaction .step button')
+  if (get('[name=OnRowActivate1]').value !== 'PickTrack') throw Error('歌曲 ID 随动作排序')
+  await click('.layout-editor .undo')
+  return get('[name=OnRowActivate]').value === 'PickTrack' && get('[name=OnRowActivate1Value]').value === '33'
+}
+
 async function saveRows() {
   const { get, click, settings, tick } = window.meter
   await click('.save-layout')
   await click('.edit-layout')
   await click('[data-layer="queue"]')
+  if (get('[name=OnRowActivate]').value !== 'PickTrack' || get('[name=OnRowActivate1Value]').value !== '33') throw Error('动作重开')
   if (get('[name=RowHeight]').value !== '39' || get('[name=SelectedBackground]').value !== '#3b4869') throw Error('保存重扫')
   await click('.layout-editor .back')
   settings.hide()
@@ -171,6 +191,8 @@ async function singleMode() {
   await tick()
   await click('.edit-layout')
   await click('[data-layer="queue"]')
+  await change('[name=OnRowActivate1]', '')
+  await change('[name=OnRowActivate]', '')
   await change('[name=RowAction]', 'single')
   if (document.querySelector('[name=SelectedBackground]')) throw Error('选中配色')
   await click('.save-layout')

@@ -54,9 +54,10 @@ function add(row: number, event: Event) {
       <p v-if="item.height < (item.rows?.height ?? 28) + item.fontSize * 2">拉高队列图层，为歌单选择和歌曲行留出空间。</p>
     </template>
     <template v-if="item.inline && item.rows">
-      <select name="RowAction" aria-label="选曲方式" :value="item.rows.action" @change="set('RowAction', $event)">
+      <select name="RowAction" aria-label="歌曲行激活方式" :value="item.rows.action" @change="set('RowAction', $event)">
         <option v-for="(label, key) in ROW_ACTIONS" :key="key" :value="key">{{ label }}</option>
       </select>
+      <p>{{ item.bindings?.OnRowActivate ? '激活后执行「交互」中的歌曲行动作。' : '激活后选曲。可在「交互」中添加动作。' }}</p>
       <label>最小行高<input type="number" name="RowHeight" :min="ROW_HEIGHT.min" :max="ROW_HEIGHT.max"
         :value="item.rows.height" @change="set('RowHeight', $event)" /></label>
       <label>显示封面<input type="checkbox" name="RowCover" :checked="item.rows.cover"

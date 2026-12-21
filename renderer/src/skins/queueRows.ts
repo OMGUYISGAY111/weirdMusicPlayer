@@ -17,7 +17,7 @@ export const ROW_FIELDS = {
   duration: { name: TEXT_SOURCES.duration.name, read: row => row.duration === undefined ? '' : formatTimecode(row.duration) },
 } satisfies Record<string, { name: string; read: (row: RowContext) => string | number }>
 export type RowField = keyof typeof ROW_FIELDS
-export const ROW_ACTIONS = { single: '单击播放', double: '单击选中，双击播放' }
+export const ROW_ACTIONS = { single: '单击激活', double: '单击选中，双击激活' }
 export const ROW_COLORS = [
   { key: 'CurrentColor', label: '当前曲目文字', variable: '--mp-current-color', fallback: '#65E5CA' },
   { key: 'CurrentBackground', label: '当前曲目底色', variable: '--mp-current-bg', fallback: '#163C3D' },

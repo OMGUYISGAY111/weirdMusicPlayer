@@ -3,12 +3,16 @@ import { computed, onMounted, ref } from 'vue'
 import { usePlaylistStore } from '@/stores/playlist'
 import { statusView } from '@/playlist/presentation'
 
+import type { RowSelection } from '@/skins/interactions'
 import type { SkinPlayer } from '@/skins/usePlayer'
 import QueueRows from './QueueRows.vue'
 import type { QueueRows as RowSettings } from '@/skins/queueRows'
 import { formatTimecode } from '@/lib/format'
 
-const props = defineProps<{ embedded?: SkinPlayer; preview?: boolean; rows?: RowSettings }>()
+const props = defineProps<{
+  embedded?: SkinPlayer; preview?: boolean; rows?: RowSettings
+  activateRow?: (row: RowSelection, event: MouseEvent) => void
+}>()
 const list = ref('')
 const playlist = usePlaylistStore()
 const selected = computed(() => playlist.playlists.find(p => p.id === list.value))
@@ -40,6 +44,21 @@ function onPick(id: string): void {
   void playlist.play(id)
 }
 
+function activateRow(id: string, event: MouseEvent) {
+  if (props.preview) return
+  if (!props.activateRow) return onPick(id)
+  const origin = list.value
+  const source = playlist.playerListId
+  props.activateRow({
+    id,
+    pick(trackId) {
+      // 等待抽屉期间可能已经切换列表或移除歌曲。不能用旧行 ID 操作新列表。
+      if (list.value !== origin || (origin ? selected.value?.id !== origin : playlist.playerListId !== source)) return
+      if (visibleTracks.value.some(track => track.id === trackId)) onPick(trackId)
+    },
+  }, event)
+}
+
 /** 从队列移除一首（歌单不动）；移除当前曲目时由播放核心决定是否接着播下一首 */
 function onRemove(id: string): void {
   playlist.removeFromQueue(id)
@@ -60,7 +79,7 @@ function currentLabel(id: string): string {
     </select>
     <QueueRows v-if="rows" :key="list" :config="rows" :tracks="visibleTracks" :player="embedded" :preview="preview"
       :current-id="!selected || selected.id === playlist.playerListId ? currentId : null"
-      :badge="status.badge" @pick="onPick" />
+      :badge="status.badge" @pick="activateRow" />
     <div v-else class="embedded-tracks">
       <button v-for="track in visibleTracks" :key="track.id" type="button" class="queue-row"
         :class="{ current: !selected && track.id === currentId }" :title="track.title" @click="onPick(track.id)">

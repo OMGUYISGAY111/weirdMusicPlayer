@@ -14,12 +14,12 @@ import { ancestors, groupLayers } from './layoutGeometry'
 import LayoutLayer from './LayoutLayer.vue'
 import PlayerTransport from './PlayerTransport.vue'
 import type { SkinPlayer } from './usePlayer'
-import { useProgress } from './useProgress'
+import { pointerPosition, useProgress } from './useProgress'
 import PositionMap from './PositionMap.vue'
 import MusicVisualizer from './MusicVisualizer.vue'
 import { useFeatures } from '@/features/context'
-import { gestureDirective } from './gestures'
-import { actionSources, activeBindings, matchesCondition, runActions } from './interactions'
+import { gestureDirective, type GestureInput } from './gestures'
+import { actionSources, activeBindings, matchesCondition, runActions, type Sequence, type RowSelection } from './interactions'
 
 const { layout, player, editing, preview } = defineProps<{
   layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
@@ -60,17 +60,29 @@ watch(dragging, (drag, before) => {
 const features = useFeatures()
 const frame = inject(musicFrameKey)
 const sources = computed(() => actionSources(layout.items))
-const gestures = gestureDirective((action, source, input) => runActions(action, {
-  ratio, input, groupProgress, sources: sources.value,
-  player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
-  openPanel: id => features.openPanel(id, source.querySelector('button') ?? source),
-  nextMode(target) {
-    const mode = features.entries().mode
-    if (!mode || !('run' in mode) || mode.disabled) return
-    if (target) mode.setMode?.(target)
-    else void mode.run(player)
-  },
-}))
+function dispatch(action: Sequence, source: HTMLElement, input?: GestureInput, row?: RowSelection) {
+  return runActions(action, {
+    ratio, input, row, groupProgress, sources: sources.value,
+    player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
+    openPanel: id => features.openPanel(id, source.querySelector('button') ?? source),
+    nextMode(target) {
+      const mode = features.entries().mode
+      if (!mode || !('run' in mode) || mode.disabled) return
+      if (target) mode.setMode?.(target)
+      else void mode.run(player)
+    },
+  })
+}
+const gestures = gestureDirective(dispatch)
+function rowAction(item: SkinPart) {
+  if (editing || preview || !item.rows) return
+  const action = activeBindings(item, player)?.OnRowActivate
+  if (!action) return
+  return (row: RowSelection, event: MouseEvent) => {
+    const source = event.currentTarget as HTMLElement
+    void dispatch(action, source, event.detail ? pointerPosition(source, event) : undefined, row)
+  }
+}
 const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
 const textContext = { player, time, entries: features.entries }
@@ -219,7 +231,7 @@ const placed = computed(() => layout.items.map(item => {
         units((closed.y - item.y) * (1 - amount)) : undefined,
     }
   })
-  const bindings = editing || preview ? undefined : activeBindings(item, player)
+  const bindings = editing || preview || item.kind === 'queue' ? undefined : activeBindings(item, player)
   const clickable = bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
   const handle = !editing && isDrawerHandle(item)
   return { item, bindings, clickable, handle, get style() { return style.value }, get text() { return caption(item, textContext) } }
@@ -279,7 +291,7 @@ watch([canvas, visible], ([root], _, cleanup) => {
         <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
           :disabled="preview" @click="host.closeWindow()">×</button>
         <FeatureSlot v-else-if="item.inline" v-slot="{ feature }" name="queue">
-          <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" :rows="item.rows" />
+          <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" :rows="item.rows" :activate-row="rowAction(item)" />
         </FeatureSlot>
         <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
           :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" :class="{ handle }"

@@ -67,6 +67,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
           entry(key + '=', label + (key === 'OnLongPress' ? ` · ${HOLD_MS} 毫秒` : ''))),
         ...actionOptions(items, '组名').flatMap(({ name, key, label, parameter }) => {
           if (!parameter) return [entry(key, label)]
+          if (parameter.kind === 'row') return [entry(key, label + ' · ' + parameterHint(parameter))]
           if (parameter.kind === 'choice')
             return parameter.options.map(option => entry(name + ':' + option.value, label + ' · ' + option.label))
           const rows = [entry(key, label + ' · ' + parameterHint(parameter))]
@@ -74,6 +75,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
           if (parameter.unit === 'either') rows.push(entry(name + ':50%', label + ' · 按总时长比例'))
           return rows
         }),
+        entry('OnRowActivate=PickTrack:@item.id,SetMode:repeat-one', '自定义歌曲行 · 选曲并设为单曲循环'),
         entry('OnClick=SeekForward:30', '示例 · 单击快进 30 秒'),
         entry(WAIT_DRAWER, '等待上一步的分组动画完成，再执行下一步'),
         entry('OnDoubleClick=ToggleMute', '示例 · 双击切换静音'),

@@ -183,6 +183,29 @@ test('内嵌队列默认沿用原始行，自定义字段和配色可以复用�
   assert.deepEqual(single.layout.items[1].rows, { lines: [['title']], cover: false, action: 'single', height: 28 })
 })
 
+test('当前列表项随行激活传入，不把歌曲 ID 作为配置或全局变量', async () => {
+  const base = templateBase + '[Queue]\nInline=1\nRowLayout=Title\nOnRowActivate='
+  const item = layoutDocument(base + 'picktrack:@ITEM.ID,SetMode:repeat-one\nOnRowActivateWhen=Playing').layout.items[1]
+  assert.equal(activeBindings(item, { playing: false }), undefined)
+  const steps = activeBindings(item, { playing: true }).OnRowActivate
+  assert.deepEqual(steps, ['PickTrack:@item.id', 'SetMode:repeat-one'])
+  const calls = []
+  for (const id of ['song:A', 'song,B']) {
+    await runActions(steps, { row: { id, pick: value => calls.push(value) }, nextMode: mode => calls.push(mode) })
+  }
+  assert.deepEqual(calls, ['song:A', 'repeat-one', 'song,B', 'repeat-one'])
+  for (const bad of ['PickTrack', 'PickTrack:wrong', 'PickTrack:@player.volume', 'SetVolume:@item.id']) {
+    assert.throws(() => layoutDocument(base + bad), /OnRowActivate/)
+  }
+  assert.throws(() => bindAction('PickTrack:@item.id'), /OnClick/)
+  assert.throws(() => layoutDocument(templateBase + '[Cover]\nOnRowActivate=Play'), /OnRowActivate/)
+  assert.throws(() => layoutDocument(base + 'PickTrack:@item.id\nOnClick=Play'), /OnClick/)
+  assert.throws(() => layoutDocument(base + 'OpenGroup:info\n[Artist]\nGroup=info'), /Toggle.info/)
+  const scan = readLayout(base + 'PickTrack:@item.unknown')
+  assert.match(scan.issues.join(), /OnRowActivate/)
+  assert.equal(scan.definitions[0].layout.items[1].bindings, undefined)
+})
+
 test('队列拒绝无效的行配置，扫描时保留原始列表并提示作者', () => {
   const base = templateBase + '[Queue]\nInline=1\nRowLayout='
   for (const value of ['artist', 'title,title', 'title|index|artist', 'Title|', 'title,unknown',
