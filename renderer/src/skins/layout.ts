@@ -1,3 +1,4 @@
+import { readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
 import { TEXT_SOURCES, textSources, type TextSource } from './textBindings'
 import { BIND_TARGETS, bindingKeys, sourceNames, type MotionBindings } from './bindings'
 import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
@@ -18,7 +19,8 @@ export const SLIDER_COLORS = [
   { key: 'FillColor', label: '填充颜色', variable: '--mp-accent' },
   { key: 'TrackColor', label: '轨道颜色', variable: '--mp-track' },
 ] as const
-type PartColors = Partial<Record<typeof SLIDER_COLORS[number]['key'], string>>
+type ColorField = typeof SLIDER_COLORS[number] | typeof ROW_COLORS[number]
+type PartColors = Partial<Record<ColorField['key'], string>>
 
 export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
 export type ImageField = typeof IMAGE_FIELDS[number]
@@ -27,7 +29,7 @@ const layerImages: ImageSlot[] = [['source', '图层图片']]
 const positionMapSlot: ImageSlot = ['positionMap', '灰度位置图']
 
 interface PartDefinition {
-  colors?: readonly (typeof SLIDER_COLORS)[number][]
+  colors?: readonly ColorField[]
   name: string
   repeatable?: boolean
   text?: boolean
@@ -47,7 +49,7 @@ const features = {
   },
   mode: { name: TEXT_SOURCES.mode.name },
   search: { name: '搜索' },
-  queue: { name: '队列' },
+  queue: { name: '队列', colors: ROW_COLORS },
   library: { name: '歌单' },
   settings: { name: '设置' },
   more: { name: '更多' },
@@ -128,6 +130,7 @@ export interface SkinPart extends Box {
   openWhen?: Condition
   when?: Partial<Record<Gesture, Condition>>
   inline?: boolean
+  rows?: QueueRows
   group?: string
   target?: string
   closed?: { x: number; y: number }
@@ -312,9 +315,15 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const align = f.values.get('align')?.toLowerCase() ?? 'left'
     if (align !== 'left' && align !== 'right' && align !== 'center') return f.invalid('align')
     const colors: PartColors = {}
-    for (const { key } of PART_DEFINITIONS[kind].colors ?? []) {
-      const field = key.toLowerCase()
-      if (f.values.get(field)) colors[key] = f.color(field)
+    const configured = PART_DEFINITIONS[kind].colors?.filter(({ key }) => f.values.get(key.toLowerCase()))
+    let rows: QueueRows | undefined
+    try {
+      if (kind === 'queue') rows = readQueueRows(f)
+      for (const { key } of configured ?? []) colors[key] = f.color(key.toLowerCase())
+    } catch (error) {
+      if (!warn || kind !== 'queue') throw error
+      rows = undefined
+      warn((error instanceof Error ? error.message : String(error)) + '，已使用原始列表行')
     }
     const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
     const positionMap = supportsPositionMap(kind) ? DECORATIONS.find(key => key === map) : undefined
@@ -364,7 +373,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
     return {
       parent, clip,
-      inline: kind === 'queue' && f.flag('inline', false),
+      rows, inline: kind === 'queue' && f.flag('inline', false),
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,

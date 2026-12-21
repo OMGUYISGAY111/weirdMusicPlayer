@@ -167,9 +167,11 @@ const canvasStyle = computed(() => ({
 function placement(item: SkinPart): CSSProperties {
   const motion = item.motion
   const palette: CSSProperties = {}
-  for (const { key, variable } of PART_DEFINITIONS[item.kind].colors ?? []) {
-    if (item.colors?.[key]) palette[variable] = item.colors[key]
+  for (const field of PART_DEFINITIONS[item.kind].colors ?? []) {
+    const value = item.colors?.[field.key] ?? ('fallback' in field ? field.fallback : undefined)
+    if (value) palette[field.variable] = value
   }
+  if (item.rows) palette['--mp-row-height'] = units(item.rows.height)
   return {
     ...palette,
     left: units(item.x), top: units(item.y), width: units(item.width), height: units(item.height),
@@ -272,7 +274,7 @@ watch([canvas, visible], ([root], _, cleanup) => {
         <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
           :disabled="preview" @click="host.closeWindow()">×</button>
         <FeatureSlot v-else-if="item.inline" v-slot="{ feature }" name="queue">
-          <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" />
+          <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" :rows="item.rows" />
         </FeatureSlot>
         <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
           :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" :class="{ handle }"

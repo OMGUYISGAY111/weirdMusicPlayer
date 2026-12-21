@@ -19,6 +19,7 @@ const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalo
 const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
 const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork, imageSlots } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
 const { useLayoutDocument } = await vite.ssrLoadModule('/src/skins/editor/useLayoutDocument.ts')
+const { repeatablePart } = await vite.ssrLoadModule('/src/skins/layout.ts')
 const { canvasBox } = await vite.ssrLoadModule('/src/skins/layoutGeometry.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
@@ -34,6 +35,18 @@ test('组件模板插入普通图层，重复插入不覆盖隐藏项，整组�
   for (const { ini } of COMPONENT_TEMPLATES) {
     const template = parseTemplate(ini)
     const { root, items } = template
+    if (!repeatablePart(root.kind)) {
+      const draft = useLayoutDocument(templateBase, {})
+      const first = insertTemplate(draft.doc.value, undefined, {}, template)
+      assert.equal(draft.apply(first.text), true)
+      assert.deepEqual(draft.layout.value.items.at(-1).rows, root.rows)
+      assert.throws(() => insertTemplate(draft.doc.value, undefined, {}, template), /无法重复添加/)
+      draft.history(false)
+      assert.equal(draft.doc.value.text, templateBase)
+      draft.history(true)
+      assert.equal(draft.doc.value.text, first.text)
+      continue
+    }
     const initial = templateBase + '[' + root.key + ']\r\nVisible=0\r\n'
     const draft = useLayoutDocument(initial, {})
     const first = insertTemplate(draft.doc.value, undefined, {}, template)
@@ -149,6 +162,39 @@ test('动态文本沿用播放器状态、旧图层读法和功能上下文，�
   const scan = readLayout(base + 'bad')
   assert.match(scan.issues[0], /TextBind/)
   assert.equal(scan.definitions[0].layout.items[1].text, '备用')
+})
+
+test('内嵌队列默认沿用原始行，自定义字段和配色可以复用和重置', () => {
+  const base = layoutDocument(templateBase + '[Queue]\nInline=1')
+  assert.equal(base.layout.items[1].rows, undefined)
+  const customized = layoutDocument(editSection(base, 'queue', {
+    RowLayout: 'Title, Index | Artist,Status', RowCover: 1, RowAction: 'Double', SelectedColor: '#123456',
+  }))
+  const part = customized.layout.items[1]
+  assert.deepEqual(part.rows, { lines: [['title', 'index'], ['artist', 'status']], cover: true, action: 'double', height: 44 })
+  const saved = parseTemplate(captureTemplate(customized, part))
+  const inserted = layoutDocument(insertTemplate(layoutDocument(templateBase), undefined, {}, saved).text)
+  assert.deepEqual(inserted.layout.items[1].rows, part.rows)
+  assert.deepEqual(inserted.layout.items[1].colors, { SelectedColor: '#123456' })
+  const reset = layoutDocument(editSection(customized, 'queue', { RowLayout: '', SelectedColor: '' }))
+  assert.equal(reset.layout.items[1].rows, undefined)
+  assert.equal(reset.layout.items[1].colors, undefined)
+  const single = layoutDocument(editSection(base, 'queue', { RowLayout: 'Title' }))
+  assert.deepEqual(single.layout.items[1].rows, { lines: [['title']], cover: false, action: 'single', height: 28 })
+})
+
+test('队列拒绝无效的行配置，扫描时保留原始列表并提示作者', () => {
+  const base = templateBase + '[Queue]\nInline=1\nRowLayout='
+  for (const value of ['artist', 'title,title', 'title|index|artist', 'Title|', 'title,unknown',
+    'title\nRowAction=purge', 'Title\nRowHeight=161', 'Title\nRowCover=2', 'Title\nSelectedColor=blue']) {
+    const key = (base + value).split('\n').at(-1).split('=')[0]
+    assert.throws(() => layoutDocument(base + value), new RegExp(key, 'i'))
+    const scan = readLayout(base + value)
+    assert.match(scan.issues.join(), /原始列表行/)
+    assert.doesNotMatch(scan.issues.join(), /未知属性/)
+    assert.equal(scan.definitions[0].layout.items[1].rows, undefined)
+  }
+  assert.throws(() => layoutDocument(base + 'title\nCurrentColor=red'), /currentcolor/i)
 })
 
 test('滑杆配色可独立覆盖和清空，不改变旧 Color 或其他图层', () => {

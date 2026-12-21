@@ -4,9 +4,11 @@ import { usePlaylistStore } from '@/stores/playlist'
 import { statusView } from '@/playlist/presentation'
 
 import type { SkinPlayer } from '@/skins/usePlayer'
+import QueueRows from './QueueRows.vue'
+import type { QueueRows as RowSettings } from '@/skins/queueRows'
 import { formatTimecode } from '@/lib/format'
 
-const props = defineProps<{ embedded?: SkinPlayer; preview?: boolean }>()
+const props = defineProps<{ embedded?: SkinPlayer; preview?: boolean; rows?: RowSettings }>()
 const list = ref('')
 const playlist = usePlaylistStore()
 const selected = computed(() => playlist.playlists.find(p => p.id === list.value))
@@ -14,9 +16,12 @@ const rootEl = ref<HTMLElement | null>(null)
 const items = computed(() => playlist.state.items)
 const currentId = computed(() => playlist.state.currentId)
 /** 解析 / 加载 / 缓冲都算「忙」，面板里的当前曲目会标出来（定义在 presentation.ts） */
-const busy = computed(() => statusView(playlist.state).busy)
+const status = computed(() => statusView(playlist.state))
+const busy = computed(() => status.value.busy)
+const visibleTracks = computed(() => selected.value?.items ?? items.value)
 
 onMounted(() => {
+  if (props.preview && props.rows) return
   rootEl.value?.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' })
 })
 
@@ -43,18 +48,21 @@ function onRemove(id: string): void {
 /** 当前曲目的状态角标；非当前曲目返回空串。文案来自 `presentation.ts` 的 `statusView` */
 function currentLabel(id: string): string {
   if (id !== currentId.value) return ''
-  return statusView(playlist.state).badge
+  return status.value.badge
 }
 </script>
 
 <template>
-  <div v-if="embedded" ref="rootEl" class="embedded-queue">
+  <div v-if="embedded" ref="rootEl" class="embedded-queue" :class="{ custom: rows }">
     <select v-model="list" aria-label="播放列表">
-      <option value="">Now Playing</option>
+      <option value="">{{ rows ? '当前队列' : 'Now Playing' }}</option>
       <option v-for="p in playlist.playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
     </select>
-    <div class="embedded-tracks">
-      <button v-for="track in selected?.items ?? items" :key="track.id" type="button" class="queue-row"
+    <QueueRows v-if="rows" :key="list" :config="rows" :tracks="visibleTracks" :player="embedded" :preview="preview"
+      :current-id="!selected || selected.id === playlist.playerListId ? currentId : null"
+      :badge="status.badge" @pick="onPick" />
+    <div v-else class="embedded-tracks">
+      <button v-for="track in visibleTracks" :key="track.id" type="button" class="queue-row"
         :class="{ current: !selected && track.id === currentId }" :title="track.title" @click="onPick(track.id)">
         <span>{{ track.title }}</span>
         <time v-if="track.id === currentId && embedded.hasDuration">{{ formatTimecode(embedded.duration) }}</time>
@@ -118,6 +126,9 @@ function currentLabel(id: string): string {
 <style scoped>
 .embedded-queue { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: auto; }
 .embedded-queue select { width: 100%; font: inherit; color: #111; background: white; padding: 0; border: 1px solid #777; }
+.embedded-queue.custom { border-radius: inherit; overflow: hidden; }
+.custom select { padding: .25em .55em; color: inherit; background: transparent; border: 0; }
+.custom option { color: CanvasText; background-color: Canvas; }
 .embedded-tracks { min-height: 0; overflow: auto; scrollbar-width: thin; }
 .embedded-tracks .queue-row {
   display: flex; justify-content: space-between; gap: 3px; border-radius: 0; cursor: pointer;

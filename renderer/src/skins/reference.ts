@@ -1,3 +1,4 @@
+import { ROW_ACTIONS, ROW_COLORS, ROW_FIELDS, ROW_PRESETS } from './queueRows'
 import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
@@ -97,6 +98,11 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
         entry('Inline=1', '队列 · 在画布内显示列表'),
+        ...Object.entries(ROW_PRESETS).map(([name, value]) =>
+          entry('RowLayout=' + value, '内嵌队列 · ' + name + '，可选 ' + Object.keys(ROW_FIELDS).join('、'))),
+        entry('RowHeight=44\nRowCover=1', '自定义列表行 · 最小行高与歌曲封面'),
+        ...Object.entries(ROW_ACTIONS).map(([key, label]) => entry('RowAction=' + key, '自定义列表行 · ' + label)),
+        ...ROW_COLORS.map(field => entry(field.key + '=' + field.fallback, '自定义列表行 · ' + field.label)),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),
         entry('Source=art-1.png\nClosedSource=art-2.png', '分组开关 · 展开图和收起图，省略收起图时沿用展开图'),
         entry(`Group=${group}`, '把图层加入分组'),

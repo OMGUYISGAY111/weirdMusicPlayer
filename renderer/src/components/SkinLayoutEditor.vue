@@ -22,6 +22,7 @@ import { TEXT_SOURCES } from '@/skins/textBindings'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
+import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
 import SkinInteractionEditor from './skin-editor/SkinInteractionEditor.vue'
 
 const { skin } = defineProps<{ skin: Skin }>()
@@ -79,13 +80,15 @@ const inheritedStyle = () => getComputedStyle(frame.value?.querySelector('.layou
 const iconColor = computed(() => base.colors?.Icon ?? inheritedStyle().getPropertyValue('--mp-text').trim())
 const colorFields = computed(() => {
   const part = item.value
-  if (!part || part.hotspot || !definition.value?.colors) return []
+  if (!part || part.hotspot || !definition.value?.colors || (part.kind === 'queue' && (!part.inline || !part.rows))) return []
   const theme = inheritedStyle()
-  return definition.value.colors.map(field => {
+  return definition.value.colors.filter(field => !('doubleOnly' in field) || part.rows?.action === 'double').map(field => {
     const custom = part.colors?.[field.key]
-    const value = custom ?? theme.getPropertyValue(field.variable).trim()
-    const source = custom ? '独立设置' : field.key === 'FillColor' && base.colors?.Accent ? '继承皮肤强调色' : '继承应用主题'
-    return { ...field, value, source, custom }
+    const fallback = 'fallback' in field ? field.fallback : undefined
+    const value = custom ?? fallback ?? theme.getPropertyValue(field.variable).trim()
+    const inherited = field.key === 'FillColor' && base.colors?.Accent ? '继承皮肤强调色' : '继承应用主题'
+    const source = custom ? '独立设置' : fallback ? '默认' : inherited
+    return { ...field, value, source, custom, reset: fallback ? '恢复默认' : '恢复继承' }
   })
 })
 const slider = computed(() => item.value && supportsPositionMap(item.value.kind))
@@ -418,6 +421,7 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
+        <SkinQueueEditor v-if="item?.kind === 'queue'" :item="item" @patch="patchLayer" />
         <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
         <SkinBindingEditor v-if="item && canAnimate(item.kind)" :key="item.key" :item="item" :player="player" @patch="patchLayer" />
         <div v-if="item?.kind === 'label'" class="fields text-binding">
@@ -444,8 +448,8 @@ defineExpose({ requestClose })
               <input type="color" :name="field.key" :value="field.value" @change="update(field.key, $event)" />
               <span>{{ field.label }}<small>{{ field.value }} · {{ field.source }}</small></span>
             </label>
-            <button v-if="field.custom" type="button" :aria-label="'恢复继承' + field.label"
-              @click="change(editSection(doc, selected, { [field.key]: '' }))">恢复继承</button>
+            <button v-if="field.custom" type="button" :aria-label="field.reset + field.label"
+              @click="change(editSection(doc, selected, { [field.key]: '' }))">{{ field.reset }}</button>
           </div>
           <p v-if="item.positionMap">灰度位置图 {{ item.positionMap }}.png 沿用填充色，未点亮处降低透明度。轨道颜色仅用于直线滑杆。</p>
           <p v-if="sliderImages?.length">直线滑杆的{{ sliderImages.join('、') }}使用图片，优先显示原图。</p>
@@ -492,9 +496,6 @@ defineExpose({ requestClose })
           <label>圆角<input type="number" name="radius" :value="(item ?? layout).radius" placeholder="默认" @change="update('radius', $event)" /></label>
           <label>{{ slider ? '图层底色' : '背景' }}<input type="color" name="background" :value="(item ?? layout).background ?? '#ffffff'" @change="update('background', $event)" /></label>
           <template v-if="item">
-            <label v-if="item.kind === 'queue'">显示<select :value="Number(item.inline)" @change="update('inline', $event)">
-              <option value="0">按钮</option><option value="1">内嵌队列</option>
-            </select></label>
             <label v-if="item.kind === 'visualizer'">效果<select :value="item.effect" @change="update('effect', $event)">
               <option v-for="(label, id) in VISUALIZERS" :key="id" :value="id">{{ label }}</option>
             </select></label>
@@ -524,7 +525,7 @@ defineExpose({ requestClose })
             <label>不透明度<input type="number" name="opacity" step=".05" :value="item.opacity" @change="update('opacity', $event)" /></label>
             <label v-if="item.kind !== 'surface' && item.kind !== 'container'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
             <label v-if="canAnimate(item.kind)">转速 RPM<input type="number" name="spinrpm" :value="item.spinRPM" @change="update('spinRPM', $event)" /></label>
-            <label v-if="textPart(item.kind)">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
+            <label v-if="textPart(item.kind) || item.inline">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
             <label v-if="!definition?.requiresImage && (!slider || (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))">
               {{ slider ? '喇叭颜色' : '颜色' }}<input type="color" name="color" :value="item.color ?? (slider ? iconColor : '#222222')" @change="update('color', $event)" /></label>
             <label v-if="item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
