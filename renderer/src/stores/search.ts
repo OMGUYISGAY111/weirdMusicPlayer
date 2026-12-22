@@ -1,4 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue'
+import type { Feedback } from '@/features/tasks'
+import { trackFromSearch } from '@/playlist/hostAdapter'
 import { defineStore } from 'pinia'
 import { SEARCH_SOURCES, sourcesForMode, type SearchSource } from '@/search/hostSources'
 import { searchSongVideos, songKeyword, DEFAULT_LIMIT } from '@/search/songVideoSearch'
@@ -53,16 +55,42 @@ export const useSearchStore = defineStore('search', () => {
     linkItem.value = null
     linkError.value = ''
   }, { flush: 'sync' })
-  watch(mode, () => { linkSequence += 1; linkLoading.value = false })
+  watch(mode, () => { linkSequence += 1; linkLoading.value = false }, { flush: 'sync' })
 
   // ── 每个站点一个面板，顺序即注册表顺序；具体显示哪些由当前模式决定 ──
   const panels = SEARCH_SOURCES.map((source) => reactive(createPanel(source)))
+  const requestedSite = ref<MediaSearchSource>()
   const activePanels = computed(() => {
     const keys = new Set(sourcesForMode(mode.value).map((source) => source.key))
-    return panels.filter((panel) => keys.has(panel.key))
+    return panels.filter((panel) => keys.has(panel.key) && (mode.value !== 'song' || !requestedSite.value || requestedSite.value === panel.key))
   })
 
   const requestSeq = ref(0)
+  const resultScope = computed(() => 'search:' + mode.value + ':' + requestSeq.value)
+  const results = computed(() => {
+    const items = mode.value === 'link' ? (linkItem.value ? [linkItem.value] : [])
+      : activePanels.value.flatMap(p => p.items)
+    const rows = new Map<string, { item: MediaSearchItem; track: ReturnType<typeof trackFromSearch> }>()
+    for (const item of items) {
+      const track = trackFromSearch(item)
+      rows.set(track.id, { item, track })
+    }
+    return rows
+  })
+  const feedback = computed<Feedback>(() => {
+    if (mode.value === 'link') {
+      if (linkLoading.value) return { state: 'running' }
+      if (linkError.value) return { state: 'failure', detail: linkError.value }
+      return { state: linkItem.value ? 'success' : 'idle' }
+    }
+    const current = activePanels.value
+    if (current.some(p => p.state === 'loading')) return { state: 'running' }
+    if (current.every(p => p.state === 'idle')) return { state: 'idle' }
+    const failed = current.filter(p => p.state === 'error')
+    const detail = failed.map(p => p.source.label + ' · ' + p.error).join(' / ')
+    if (failed.length === current.length) return { state: 'failure', detail }
+    return { state: 'success', detail: [results.value.size + ' 条结果', detail].filter(Boolean).join(' · ') }
+  })
 
   /** 搜索关键词 = 三个输入框里非空的字段，用空格拼起来 */
   const keyword = computed(() => songKeyword({ song: song.value, artist: artist.value, album: album.value }))
@@ -83,16 +111,19 @@ export const useSearchStore = defineStore('search', () => {
   }
 
   /** 执行一次搜索：歌曲模式并行搜各站点，链接模式只解析这一条链接 */
-  async function search(): Promise<void> {
+  async function search(site?: MediaSearchSource): Promise<void> {
     if (!canSearch.value) return
 
+    const targets = sourcesForMode(mode.value).filter(source => !site || source.key === site)
+    if (!targets.length) return
+    const request = ++requestSeq.value
     if (mode.value === 'link') {
       const seq = ++linkSequence
       linkError.value = ''
       linkItem.value = null
       linkLoading.value = true
       try {
-        const item = await resolveVideoLink(videoUrl.value, sourcesForMode('link'))
+        const item = await resolveVideoLink(videoUrl.value, targets)
         if (seq === linkSequence) linkItem.value = item
       } catch (error) {
         if (seq === linkSequence) linkError.value = error instanceof Error ? error.message : String(error)
@@ -102,19 +133,19 @@ export const useSearchStore = defineStore('search', () => {
       return
     }
 
-    const seq = ++requestSeq.value
+    requestedSite.value = site
     for (const panel of panels) {
-      panel.state = 'loading'
+      panel.state = targets.some(source => source.key === panel.key) ? 'loading' : 'idle'
       panel.error = ''
       panel.items = []
     }
 
     await searchSongVideos(
       { song: song.value, artist: artist.value, album: album.value },
-      sourcesForMode('song'),
+      targets,
       limit.value,
       (result) => {
-        if (seq !== requestSeq.value) return
+        if (request !== requestSeq.value) return
         const panel = panels.find((entry) => entry.key === result.source)
         if (panel) applyResult(panel, result)
       },
@@ -124,6 +155,7 @@ export const useSearchStore = defineStore('search', () => {
   /** 清空关键词、结果和链接解析状态 */
   function clear(): void {
     requestSeq.value += 1
+    requestedSite.value = undefined
     song.value = ''
     artist.value = ''
     album.value = ''
@@ -141,6 +173,6 @@ export const useSearchStore = defineStore('search', () => {
     song, artist, album, videoUrl, mode, limit,
     linkItem, linkError, linkLoading,
     panels, activePanels, keyword, searching, canSearch, inHost,
-    search, clear,
+    search, clear, results, resultScope, feedback,
   }
 })

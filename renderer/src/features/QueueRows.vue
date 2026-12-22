@@ -7,11 +7,12 @@ import type { SkinPlayer } from '@/skins/usePlayer'
 import { cssState, CSS_STATES } from '@/skins/skinCss'
 
 const props = defineProps<{
+  searchList?: boolean; addTo?: string
   linkedId?: string; awaitingPlaylist?: boolean
   scope: string; directory: boolean; missing: boolean
   config: QueueRows; tracks: readonly RowTrack[]; currentId: string | null; player: SkinPlayer; preview?: boolean; badge: string
 }>()
-const emit = defineEmits<{ pick: [id: string, event: MouseEvent]; play: [id: string] }>()
+const emit = defineEmits<{ add: [id: string]; pick: [id: string, event: MouseEvent]; play: [id: string] }>()
 const demo: RowTrack[] = [
   { id: 'a', title: '沿海公路', artist: '晚风电台' },
   { id: 'b', title: '雨后的车站', artist: '林间列车' },
@@ -80,13 +81,16 @@ const rows = computed(() => tracks.value.slice(range.value.first, range.value.en
           </span>
         </span>
       </button>
-      <button v-if="collection?.button" class="play-item" type="button" :disabled="row.track.count === 0"
+      <button v-if="searchList && collection?.button" class="row-tool add-item" type="button" :disabled="!addTo"
+        :title="'加入歌单 · ' + addTo" :aria-label="'加入歌单 ' + addTo + ' · ' + row.track.title"
+        @click="!preview && emit('add', row.track.id)">＋</button>
+      <button v-if="collection?.button" class="row-tool play-item" type="button" :disabled="row.track.count === 0"
         :aria-label="(!directory && row.playing ? '暂停 ' : '播放 ') + row.track.title"
         @click="!preview && emit('play', row.track.id)">{{ !directory && row.playing ? 'Ⅱ' : '▶' }}</button>
     </div>
     <p v-if="awaitingPlaylist" class="empty" role="status">请选择歌单</p>
     <p v-else-if="missing" class="empty" role="status">歌单不存在，请重新选择</p>
-    <p v-else-if="!tracks.length" class="empty">{{ directory ? '暂无歌单' : '暂无歌曲' }}</p>
+    <p v-else-if="!tracks.length && !searchList" class="empty">{{ directory ? '暂无歌单' : '暂无歌曲' }}</p>
   </div>
   <button v-if="offscreen" type="button" class="locate" @click="locate">定位当前项</button>
 </template>
@@ -126,21 +130,24 @@ const rows = computed(() => tracks.value.slice(range.value.first, range.value.en
 .collection .entry { position: absolute; left: 0; top: calc(var(--mp-index) * var(--mp-step)); width: 100%; height: var(--mp-row-height); }
 .horizontal .entry { top: 0; left: calc(var(--mp-index) * var(--mp-step)); width: var(--mp-row-width); height: min(100%, var(--mp-row-height)); }
 .collection .entry .queue-row { height: 100%; min-height: 0; overflow: hidden; border-radius: inherit; }
-.collection .entry:has(.play-item) .queue-row { padding-right: 2.6em; }
+.collection .entry:has(.row-tool) .queue-row { padding-right: 2.6em; }
 .horizontal .entry .queue-row { flex-direction: column; justify-content: center; align-items: stretch; gap: .2em; }
-.horizontal .entry:has(.play-item) .queue-row { padding-right: .55em; }
-.horizontal .entry:has(.play-item) .lines { padding-right: 1.65em; }
+.horizontal .entry:has(.row-tool) .queue-row { padding-right: .55em; }
+.horizontal .entry:has(.row-tool) .lines { padding-right: 1.65em; }
 .horizontal .lines { flex: none; }
 .horizontal .art { width: 100%; min-height: 0; flex: 1; aspect-ratio: auto; }
-.entry .play-item, .locate {
+.entry .row-tool, .locate {
   position: absolute; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); border: 0;
   cursor: pointer; font: inherit; right: .3em; padding: 0; z-index: 1;
 }
-.entry .play-item { top: 50%; transform: translateY(-50%); width: 1.8em; height: 1.8em; max-height: 100%; border-radius: 50%; }
-.horizontal .play-item { top: auto; bottom: .3em; transform: none; }
-.entry .play-item:hover, .locate:hover { color: var(--mp-accent); }
+.entry .row-tool { top: 50%; transform: translateY(-50%); width: 1.8em; height: 1.8em; max-height: 100%; border-radius: 50%; }
+.horizontal .row-tool { top: auto; bottom: .3em; transform: none; }
+.entry .row-tool:hover, .locate:hover { color: var(--mp-accent); }
 .embedded-queue .locate { bottom: .5em; width: auto; color: var(--mp-text); background: var(--mp-bg); padding: .25em .5em; }
-.entry .play-item:disabled { opacity: .3; cursor: default; }
-.entry:has(.current) .play-item { color: var(--mp-current-color); }
-.entry .play-item:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.entry .row-tool:disabled { opacity: .3; cursor: default; }
+.entry:has(.current) .row-tool { color: var(--mp-current-color); }
+.entry .row-tool:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.entry .add-item { right: 2.4em; }
+.collection:not(.horizontal) .entry:has(.add-item) .queue-row { padding-right: 4.6em; }
+.horizontal .entry:has(.add-item) .lines { padding-right: 3.9em; }
 </style>

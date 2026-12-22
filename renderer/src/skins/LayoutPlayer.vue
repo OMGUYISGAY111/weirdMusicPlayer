@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type CSSProperties } from 'vue'
+import FormControl from './FormControl.vue'
+import type { MediaSearchSource } from '@/bridge/host'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
@@ -120,6 +122,7 @@ function dispatch(action: Sequence, source: HTMLElement, input?: GestureInput, r
   return runActions(action, {
     local: state, ratio, input, row, groupProgress, sources: sources.value,
     player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1, state),
+    search: () => { void features.entries().search?.submitSearch?.(sites.value[item.scope]) },
     openPanel: id => features.openPanel(id, source.querySelector('button') ?? source),
     nextMode(target) {
       const mode = features.entries().mode
@@ -141,7 +144,17 @@ function rowAction(item: SkinPart) {
 }
 const art = useArtwork()
 const { time, ratio, bufferedSegments, seek } = useProgress(player)
-const textContext = { player, time, entries: features.entries }
+const textContext = { player, time, entries: features.entries, preview: editing || preview }
+const sites = ref<Record<string, MediaSearchSource | undefined>>({})
+watch(() => layout, () => { sites.value = {} })
+function submitted(item: SkinPart) {
+  if (editing || preview) return
+  // 回车仅关联同一作用域当前显示的搜索按钮，不触发文件操作。
+  const submit = item.submit ?? visible.value.find(p => !p.disabled && p.item.scope === item.scope &&
+    p.item.submit?.task === 'search' && ancestors(layout.items, p.item).every(parent =>
+      visible.value.some(layer => layer.item.key === parent.key && !layer.disabled)))?.item.submit
+  if (submit?.openGroup) toggle(submit.openGroup, true)
+}
 const splitVolume = computed(() => hasSeparateMute(layout))
 const progress = computed(() => `${ratio.value * 100}%`)
 const BUTTON_TARGET = 36
@@ -368,6 +381,8 @@ watch([canvas, visible], ([root], _, cleanup) => {
         <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
           :player="player" :part="item.kind" />
         <MusicVisualizer v-else-if="item.effect" :effect="local(item.scope).effect" />
+        <FormControl v-else-if="item.field || item.submit" :item="item" :preview="editing || preview"
+          v-model:site="sites[item.scope]" @submitted="submitted(item)" />
         <div v-else-if="item.kind === 'effects'" class="effect-selector">
           <button aria-label="上一个效果" type="button" @click="cycle(-1, local(item.scope))">‹</button>
           <span>{{ VISUALIZERS[local(item.scope).effect] }}</span>

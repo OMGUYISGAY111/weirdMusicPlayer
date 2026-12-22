@@ -23,6 +23,8 @@ import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
 import { canUseStates, resolveState, statePosition } from '@/skins/states'
 import { canInput } from '@/skins/continuous'
+import { FORM_FIELDS } from '@/skins/forms'
+import { TASKS } from '@/features/tasks'
 import SkinInputEditor from './skin-editor/SkinInputEditor.vue'
 import SkinStateEditor from './skin-editor/SkinStateEditor.vue'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
@@ -431,6 +433,33 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
+        <div v-if="item?.field || item?.submit" class="fields">
+          <label v-if="item.field" class="full">输入绑定
+            <select name="fieldBind" :value="item.field" @change="update('FieldBind', $event)">
+              <option v-for="(name, key) in FORM_FIELDS" :key="key" :value="key">{{ name }}</option>
+            </select>
+          </label>
+          <template v-if="item.submit">
+            <label class="full">提交任务
+              <select name="task" :value="item.submit.task" @change="update('Task', $event)">
+                <option v-for="(name, key) in TASKS" :key="key" :value="key">{{ name }}</option>
+              </select>
+            </label>
+            <label class="full">提交时展开
+              <select name="openGroup" :value="item.submit.openGroup ?? ''" @change="update('OpenGroup', $event)">
+                <option value="">不展开</option>
+                <option v-for="group in groups.filter(g => items.some(p => p.group === g))" :key="group">{{ group }}</option>
+              </select>
+            </label>
+            <label>执行中<input name="runningText" :value="item.submit.running" @change="update('RunningText', $event)" /></label>
+            <label>成功<input name="successText" :value="item.submit.success" @change="update('SuccessText', $event)" /></label>
+            <label>失败<input name="failureText" :value="item.submit.failure" @change="update('FailureText', $event)" /></label>
+          </template>
+          <label class="full">{{ item.submit ? '按钮文字' : '提示或标签' }}
+            <input name="text" :value="item.text" placeholder="自动" @change="update('Text', $event)" />
+          </label>
+          <p v-if="item.submit?.task === 'search' || item.field === 'keyword'" class="full">添加列表并选择「搜索结果」。回车或点搜索按钮时展开指定分组。</p>
+        </div>
         <SkinQueueEditor v-if="item && supportsRows(item.kind)" :item="item" @patch="patchLayer" />
         <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
         <SkinLocalEditor :item="item" :layout="layout" @patch="patchLayer" />
@@ -540,7 +569,7 @@ defineExpose({ requestClose })
             <label>不透明度<input type="number" name="opacity" step=".05" :value="item.opacity" @change="update('opacity', $event)" /></label>
             <label v-if="item.kind !== 'surface' && item.kind !== 'container'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
             <label v-if="canAnimate(item.kind)">转速 RPM<input type="number" name="spinrpm" :value="item.spinRPM" @change="update('spinRPM', $event)" /></label>
-            <label v-if="textPart(item.kind) || item.inline">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
+            <label v-if="textPart(item.kind) || item.inline || item.field || item.submit">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
             <label v-if="!definition?.requiresImage && (!slider || (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))">
               {{ slider ? '喇叭颜色' : '颜色' }}<input type="color" name="color" :value="item.color ?? (slider ? iconColor : '#222222')" @change="update('color', $event)" /></label>
             <label v-if="item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>

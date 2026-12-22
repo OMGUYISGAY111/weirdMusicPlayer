@@ -1,3 +1,4 @@
+import { TASKS, taskText, type TaskId } from '@/features/tasks'
 import { directoryScope, type LocalState } from './localState'
 import type { Ref } from 'vue'
 import type { FeatureMap } from '../features/registry'
@@ -7,6 +8,7 @@ import type { SkinPlayer } from './usePlayer'
 import type { SkinPart } from './layout'
 
 interface TextContext {
+  preview?: boolean
   local?: LocalState
   player: SkinPlayer
   time: Readonly<Ref<string>>
@@ -16,6 +18,13 @@ interface TextContext {
 function selectedRow(c: TextContext) {
   const row = c.local?.selection
   return row && c.entries().queue?.lookupRow?.(row.scope, row.id)
+}
+
+function feedbackSource(task: TaskId) {
+  return { name: TASKS[task] + '状态', read: (c: TextContext) => {
+    const feedback = !c.preview && c.entries().queue?.feedback?.[task]
+    return feedback && feedback.state !== 'idle' ? taskText(feedback) : undefined
+  } }
 }
 
 // 只读取当前播放器提供的数据。独立播放器没有队列时，使用作者填写的备用文本。
@@ -34,6 +43,10 @@ export const TEXT_SOURCES = {
   localplaylist: { name: '组件 · 浏览歌单名', read: c => c.local?.playlist && c.entries().queue?.lookupRow?.(directoryScope, c.local.playlist)?.title },
   localtitle: { name: '组件 · 选中项名称', read: c => selectedRow(c)?.title },
   localartist: { name: '组件 · 选中项歌手', read: c => selectedRow(c)?.artist },
+  searchstatus: feedbackSource('search'),
+  downloadstatus: feedbackSource('download'),
+  importstatus: feedbackSource('import'),
+  exportstatus: feedbackSource('export'),
   playlistcount: { name: '歌单总数', read: c => c.entries().library?.hint },
 } satisfies Record<string, { name: string; read: (context: TextContext) => string | undefined }>
 export type TextSource = keyof typeof TEXT_SOURCES

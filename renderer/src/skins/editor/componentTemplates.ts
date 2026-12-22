@@ -9,6 +9,7 @@ import pulse from './templates/pulse.ini?raw'
 import covers from './templates/covers.ini?raw'
 import directory from './templates/directory.ini?raw'
 import pages from './templates/pages.ini?raw'
+import search from './templates/search.ini?raw'
 import linked from './templates/linked.ini?raw'
 import retro from './templates/retro.ini?raw'
 import queue from './templates/queue.ini?raw'
@@ -24,6 +25,7 @@ export const COMPONENT_TEMPLATES = [
   { name: '歌单目录', ini: directory, tip: '点击进入歌单，右侧按钮直接播放。' },
   { name: '三页播放器', ini: pages, tip: '切换封面、歌曲信息和歌单。点时间详情展开或收起，封面页可切换可视化效果。' },
   { name: '双栏歌单', ini: linked, tip: '左栏浏览，右栏选中歌曲。独立播放键开始播放，每份组件单独记住选择。' },
+  { name: '搜索与下载', ini: search, tip: '按站点搜索，播放或加入当前歌单，下载按钮显示当前歌曲的任务状态。' },
   { name: '节拍灯', ini: pulse, tip: '点模拟播放，观察频段和节拍推动灯光。' },
   { name: '分段音量灯', ini: lights, tip: '每段对应 20% 音量。' },
 ]

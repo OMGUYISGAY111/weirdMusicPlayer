@@ -344,9 +344,91 @@ test('集合列表重复插入，保留区分大小写的歌单 ID、可选字�
   assert.equal(track.cover, 'img')
 })
 
+test('表单输入、提交与结果模板共用配置，非法任务不会执行或回退成搜索', async () => {
+  const { referenceSections, referenceText } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const { TASKS } = await vite.ssrLoadModule('/src/features/tasks.ts')
+  const { FORM_FIELDS } = await vite.ssrLoadModule('/src/skins/forms.ts')
+  const ini = readFileSync(new URL('../../examples/skins/寻声/skin.ini', import.meta.url), 'utf8')
+  const { definitions, issues } = readLayout(ini)
+  assert.deepEqual(issues, [])
+  const { items } = definitions[0].layout
+  assert.equal(items.find(p => p.kind === 'list').rows.collection.source, 'search')
+  assert.equal(items.find(p => p.submit?.task === 'search').submit.openGroup, 'results')
+  const sections = referenceSections(items, [], {}, '')
+  for (const format of ['txt', 'md']) {
+    const text = referenceText(sections, format)
+    for (const key of Object.keys(TASKS)) assert.ok(text.includes('Task=' + key))
+    for (const key of Object.keys(FORM_FIELDS)) assert.ok(text.includes('FieldBind=' + key))
+  }
+  const doc = layoutDocument(ini)
+  for (const task of Object.keys(TASKS)) {
+    const next = layoutDocument(editSection(doc, 'submit.save', { Task: task, RunningText: '等待' }))
+    const changed = next.layout.items.find(p => p.key === 'submit.save')
+    assert.equal(changed.submit.task, task)
+    assert.equal(changed.submit.running, '等待')
+    assert.ok(next.text.includes('OpenGroup=results'))
+  }
+  for (const bad of ['[Field.a]\nFieldBind=__proto__', '[Submit.a]\nTask=constructor']) {
+    const text = templateBase + bad
+    assert.throws(() => layoutDocument(text), /第 \d+ 行/)
+    assert.match(readLayout(text).issues.join(), /已停用此表单控件/)
+    assert.deepEqual(readLayout(text).definitions[0].layout.items.map(p => p.kind), ['play'])
+  }
+  assert.throws(() => layoutDocument(templateBase + '[Submit.a]\nOpenGroup=missing'), /找不到分组/)
+  assert.throws(() => layoutDocument(templateBase + '[Label.a]\nOnClick=Download'), /OnClick/)
+  assert.throws(() => layoutDocument(templateBase.replace('[Play]', 'OnPlay=RunSearch\n[Play]')), /OnPlay/)
+  const label = layoutDocument(templateBase + '[Label.a]\nOnClick=RunSearch').layout.items.at(-1)
+  let count = 0
+  await runActions(label.bindings.OnClick, { search: () => count++ })
+  assert.equal(count, 1)
+})
+
+test('搜索按次筛选站点，混合结果保留可用项，清空使迟到的响应失效', async () => {
+  const { useSearchStore } = await vite.ssrLoadModule('/src/stores/search.ts')
+  const { SEARCH_SOURCES } = await vite.ssrLoadModule('/src/search/hostSources.ts')
+  const store = useSearchStore(createPinia())
+  const original = SEARCH_SOURCES.map(s => s.search)
+  const [first, second] = SEARCH_SOURCES
+  const item = { id: 'same', title: 'test', source: first.key }
+  try {
+    store.song = 'test'
+    const calls = []
+    for (const s of SEARCH_SOURCES) s.search = async () => {
+      calls.push(s.key)
+      return s === first ? { ok: true, items: [item] } : { ok: false, items: [], error: '离线' }
+    }
+    assert.equal(store.feedback.state, 'idle')
+    await store.search(second.key)
+    assert.deepEqual(calls, [second.key])
+    assert.equal(store.feedback.state, 'failure')
+    await store.search()
+    assert.equal(store.activePanels.length, SEARCH_SOURCES.length)
+    assert.equal(store.feedback.state, 'success')
+    assert.match(store.feedback.detail, /离线/)
+    assert.equal(store.results.size, 1)
+    const scope = store.resultScope
+    let finish
+    first.search = () => new Promise(resolve => { finish = resolve })
+    const pending = store.search(first.key)
+    assert.equal(store.feedback.state, 'running')
+    assert.notEqual(store.resultScope, scope)
+    assert.equal(store.results.size, 0)
+    await store.search(second.key)
+    assert.equal(store.feedback.state, 'running')
+    store.clear()
+    finish({ ok: true, items: [item] })
+    await pending
+    assert.equal(store.feedback.state, 'idle')
+    assert.equal(store.results.size, 0)
+  } finally {
+    SEARCH_SOURCES.forEach((s, i) => { s.search = original[i] })
+    store.$dispose()
+  }
+})
+
 test('非法集合配置单独拒绝，不退回操作当前队列，旧 Queue 保留默认面板', () => {
   assert.throws(() => layoutDocument(templateBase + '[Artist]\nGroup=info\n[List.a]\nOnRowActivate=OpenGroup:info'), /缺少开关/)
-  for (const bad of ['DataSource=Search', 'DataSource=Playlist', 'RowGap=-1', 'RowButton=yes',
+  for (const bad of ['DataSource=Unknown', 'DataSource=Playlist', 'RowGap=-1', 'RowButton=yes',
     'Direction=Grid', 'RowWidth=9999', 'RowLayout=title,title', 'RowLayout=unknown']) {
     const ini = templateBase + '[Queue]\n[List.bad]\n' + bad
     assert.throws(() => layoutDocument(ini), /第 \d+ 行/)

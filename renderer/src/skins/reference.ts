@@ -1,4 +1,7 @@
 import { DETAIL_WHEN, LOCAL_FIELDS } from './localState'
+import { FORM_FIELDS } from './forms'
+import { TASKS, TASK_STATES } from '@/features/tasks'
+import search from './editor/templates/search.ini?raw'
 import linked from './editor/templates/linked.ini?raw'
 import { INPUT_HITS, INPUT_MODES, canInput } from './continuous'
 import { STATE_FIELDS, STATE_SLOTS, stateFields, stateKey } from './states'
@@ -131,6 +134,19 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         ...stateFields.map(field => entry(stateKey(1, field) + '=', STATE_FIELDS[field])),
         entry('State1Opacity=0.6', '静音时不透明度为 60%'),
         entry('Transition=300', '图层过渡时间，单位毫秒'),
+      ],
+    },
+    {
+      title: '输入与异步任务', css: false,
+      note: '每个输入或提交按钮独占一个图层。搜索条件和结果与顶部栏共用，站点选择仅影响同一组件的本次提交。预览不执行任务。',
+      rows: [
+        ...Object.entries(FORM_FIELDS).map(([key, label]) => entry('[Field.' + key + ']\nFieldBind=' + key, label)),
+        ...Object.entries(TASKS).map(([key, label]) => entry('[Submit.' + key + ']\nTask=' + key, label + ' · TextBind=' + key + 'status')),
+        entry('OnClick=RunSearch,OpenGroup:results', '用图层手势搜索并展开抽屉。文件操作只接受提交按钮，不能由生命周期或手势串联。'),
+        entry('OpenGroup=results', '提交时展开已有的 results 分组，保留 [Toggle.results] 供用户收起。'),
+        entry('Text=下载\nRunningText=下载中…\nSuccessText=已保存\nFailureText=重试', Object.values(TASK_STATES).join(' / ') + '。取消文件选择回到空闲，下载不提供百分比。'),
+        entry('DataSource=search', '用于 List，行尾播放或加入当前管理的歌单。RowButton=0 隐藏这两个按钮。'),
+        entry(search.trim().replaceAll('\r\n', '\n'), '搜索与下载组件 · 放入已有画布。'),
       ],
     },
     {

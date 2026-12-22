@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { usePlaylistStore } from '@/stores/playlist'
+import { useSearchStore } from '@/stores/search'
+import { useSearchActions } from '@/search/useSearchActions'
+import { taskText } from './tasks'
 import { statusView } from '@/playlist/presentation'
 
 import type { RowSelection } from '@/skins/interactions'
@@ -16,7 +18,20 @@ const props = defineProps<{
   activateRow?: (row: RowSelection, event: MouseEvent) => void
 }>()
 const list = ref('')
-const playlist = usePlaylistStore()
+const { playlist, onPlay, onAdd, status: resultMessage } = useSearchActions()
+const search = useSearchStore()
+const searchingList = computed(() => collection.value?.source === 'search')
+const searchMessage = computed(() => {
+  if (!searchingList.value || props.preview) return ''
+  if (resultMessage.value) return resultMessage.value
+  if (search.feedback.state === 'idle') return '请输入关键词或链接'
+  if (search.feedback.state === 'success' && search.results.size) return ''
+  return taskText(search.feedback)
+})
+function addResult(id: string) {
+  const result = search.results.get(id)
+  if (searchingList.value && result && !props.preview) onAdd(result.item, playlist.activeId)
+}
 const collection = computed(() => props.rows?.collection)
 const directory = computed(() => collection.value?.source === 'playlists' && !list.value)
 const linked = computed(() => collection.value?.source === 'local')
@@ -24,7 +39,7 @@ const listId = computed(() => linked.value ? props.local?.playlist : collection.
 const awaitingPlaylist = computed(() => linked.value && !listId.value && !props.preview)
 const selected = computed(() => playlist.playlists.find(p => p.id === listId.value))
 const missing = computed(() => !!collection.value && !!listId.value && !selected.value && !props.preview)
-const scope = computed(() => directory.value ? directoryScope : listId.value ? playlistScope(listId.value) :
+const scope = computed(() => searchingList.value ? search.resultScope : directory.value ? directoryScope : listId.value ? playlistScope(listId.value) :
   queueScope(playlist.playerListId))
 const rootEl = ref<HTMLElement | null>(null)
 const items = computed(() => playlist.state.items)
@@ -33,6 +48,7 @@ const currentId = computed(() => playlist.state.currentId)
 const status = computed(() => statusView(playlist.state))
 const busy = computed(() => status.value.busy)
 const visibleTracks = computed(() => {
+  if (searchingList.value) return Array.from(search.results.values(), row => row.track)
   if (directory.value) return playlist.playlists.map(playlistRow)
   if (missing.value || awaitingPlaylist.value) return []
   return selected.value?.items ?? items.value
@@ -51,6 +67,15 @@ onMounted(() => {
 function onPick(id: string): void {
   if (props.preview) return
   if (missing.value || awaitingPlaylist.value) return
+  if (searchingList.value) {
+    const result = search.results.get(id)
+    if (!result) return
+    if (id === currentId.value) {
+      resultMessage.value = ''
+      void playlist.playback.toggle()
+    } else void onPlay(result.item)
+    return
+  }
   if (directory.value) {
     const record = playlist.playlists.find(p => p.id === id)
     if (record?.items.length) void playlist.playFrom(id, record.items[0].id)
@@ -106,7 +131,8 @@ function currentLabel(id: string): string {
       <option value="">{{ rows ? '当前队列' : 'Now Playing' }}</option>
       <option v-for="p in playlist.playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
     </select>
-    <QueueRows v-if="rows" :key="collection ? 'collection' : list" :scope="scope" :directory="directory"
+    <div v-if="searchMessage" class="result-note" role="status" :title="searchMessage">{{ searchMessage }}</div>
+    <QueueRows v-if="rows" :search-list="searchingList" :add-to="playlist.active?.name" @add="addResult" :key="collection ? 'collection' : list" :scope="scope" :directory="directory"
       :linked-id="local?.selection?.scope === scope ? local.selection.id : directory ? local?.playlist : undefined"
       :awaiting-playlist="awaitingPlaylist" :missing="missing" :config="rows" :tracks="visibleTracks" :player="embedded" :preview="preview"
       :current-id="rowCurrent" :badge="status.badge" @pick="activateRow" @play="onPick" />
@@ -173,6 +199,7 @@ function currentLabel(id: string): string {
 </template>
 
 <style scoped>
+.result-note { flex: none; padding: .25em .55em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .embedded-queue { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: auto; }
 .embedded-queue select { width: 100%; font: inherit; color: #111; background: white; padding: 0; border: 1px solid #777; }
 .embedded-queue .return { color: inherit; font: inherit; background: var(--mp-hover); text-align: left; padding: .35em .6em;

@@ -10,6 +10,8 @@
 
 [搜索面板](../renderer/src/features/SearchPanel.vue) 和搜索页复用 [SearchBar](../renderer/src/components/SearchBar.vue) 与 [SearchResults](../renderer/src/components/SearchResults.vue)。输入、模式、请求和结果保存在 [搜索 store](../renderer/src/stores/search.ts) 中，关闭面板后再打开仍能接着看。两套内置皮肤都有直接入口，未放置 `search` 的皮肤可从「更多」进入。
 
+[自由布局的搜索组件](skin-layout.md#输入与异步任务)也可以直接提交。选择站点只限制本次请求，面板显示本次查询的站点。下次从顶部或公共面板搜索时，恢复该模式的完整站点集合。结果列表沿用 [useSearchActions](../renderer/src/search/useSearchActions.ts) 播放和加入歌单。
+
 `renderer/src/components/VideoSearch.vue` 只负责画结果面板、选「加入哪个歌单」：
 
 ```vue

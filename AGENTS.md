@@ -63,8 +63,8 @@
 | 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，`PanelId` 按面板组件派生，`PANEL_LABELS` 和 `MODE_VIEWS` 共用面板短名与模式文案，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入 | 每项 1 处注册 | ✅ 已收编 |
 | 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
 | 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 的 `openPanel` 和 `toggle` 管理入口与状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
-| 21 | 搜索条件、请求和结果 | `renderer/src/stores/search.ts` → `useSearchStore`，输入绑定由 `components/SearchBar.vue` 负责 | 1 处实现 | ✅ 已收编 |
-| 22 | 搜索结果的播放和加入歌单 | `renderer/src/components/SearchResults.vue` → `onPlay` + `onAdd` | 1 处实现 | ✅ 已收编 |
+| 21 | 搜索条件、请求和结果 | `renderer/src/stores/search.ts` → `useSearchStore`，`components/SearchBar.vue` 和 `skins/FormControl.vue` 共用输入，按次筛选站点 | 1 处实现 | ✅ 已收编 |
+| 22 | 搜索结果的播放和加入歌单 | `renderer/src/search/useSearchActions.ts` → `onPlay` + `onAdd`，`SearchResults.vue` 和 `QueuePanel.vue` 共用 | 1 处实现 | ✅ 已收编 |
 | 23 | 皮肤播放操作契约与队列接线 | `renderer/src/playback/types.ts` → `PlayerPlayback`，`playlist/playbackAdapter.ts` → `createQueuePlayback`，独立实例由 `skins/usePlayer.ts` 提供默认实现 | 每种场景 1 处 | ✅ 已收编 |
 | 24 | 队列播放键语义、失败处理和重试计时 | `renderer/src/playlist/playlist.ts` → `isPreparing`、`canPausePlayback`、`toggle`、`fail`、`scheduleAutoRetry` | 1 处实现 | ✅ 已收编 |
 | 25 | 紧凑模式偏好、切换与仅播放器布局 | `renderer/src/stores/settings.ts` → `compact` + `canToggleCompact` + `toggleCompact`，`playerOnly` 供 `App.vue` 和 `QueuePlayer.vue` 共用 | 1 处实现 | ✅ 已收编 |
@@ -117,6 +117,7 @@
 | 72 | 通用连续输入 | `skins/continuous.ts` 的 `INPUT_MODES`、`INPUT_HITS`、`readContinuous` 和 `dialRatio` 定义输入参数与角度映射，`interactions.ts` 的 `numericOutputs` 从数值动作派生，`ContinuousInput.vue` 处理捕获、键盘和取消，`positionMap.ts` 的 `readPixels` 和 `sampleGray` 共用灰度采样 | 滑杆和连续输入共用读图，动作沿用 `runActions` | ✅ 已收编 |
 | 73 | 集合列表与滚动定位 | `skins/queueRows.ts` 的 `COLLECTIONS`、`ROW_DIRECTIONS`、`readCollection` 和 `playlistRow` 定义数据源、排列与歌单投影，`features/QueuePanel.vue` 解析视图来源，`features/useRowWindow.ts` 按可见范围渲染并按 ID 定位 | 沿用第 68 项的行模板和选曲入口，队列、歌单库仍由原 store 管理 | ✅ 已收编 |
 | 74 | 组件局部状态与联动 | `skins/localState.ts` 的 `LOCAL_FIELDS`、`localConfigs`、`createLocalState`、`localVisible` 和 `selectLocalRow` 定义状态、可见性和行选择，`layout.ts` 按父容器确定归属，`LayoutPlayer.vue` 管理实例，`stores/settings.ts` 的 `componentPreference` 按皮肤与容器保存勾选项 | 编辑器、列表和速查表共用，播放仍走原入口 | ✅ 已收编 |
+| 75 | 皮肤表单和任务反馈 | `skins/forms.ts` 的 `FORM_FIELDS` 和 `readForm` 定义绑定与提交配置，`features/tasks.ts` 的 `TASKS`、`TASK_STATES` 和 `taskText` 提供名称与反馈。`stores/search.ts` 派生搜索结果与状态，`stores/playlist.ts` 的 `transfer` 跟踪歌单文件操作，`features/queueFeatures.ts` 汇总下载等任务 | 表单、编辑器、文本绑定和速查表共用 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -254,6 +255,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COLLECTIONS =','const ROW_DIRECTIONS =','function supportsRows\(','function readCollection\(','function playlistRow\(','function useRowWindow\(','function rowRange\(','function anchoredOffset\('
 # 74 组件局部状态与联动
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const LOCAL_FIELDS =','const DETAIL_WHEN =','function readLocalConfig\(','function localConfigs\(','function pagesFor\(','function createLocalState\(','function localVisible\(','function selectLocalRow\(','function componentPreference\(','music-player\.component\.v1','const directoryScope =','const playlistScope =','const queueScope ='
+# 75 表单和任务反馈
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const FORM_FIELDS =','function readForm\(','const TASKS =','const TASK_STATES =','function taskText\(','function transfer\(','function useSearchActions\(','function onPlay\(item: MediaSearchItem','function onAdd\(item: MediaSearchItem'
 ```
 
 ### 重构的完成定义

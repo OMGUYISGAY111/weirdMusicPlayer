@@ -133,7 +133,7 @@ const art = useArtwork()
 .piece[data-interactive] :deep(button:disabled) { pointer-events: none; }
 .piece[data-interactive]:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
 .piece:has(> .visual .embedded-queue) :deep(button:not(.collection button)) { height: auto; border-radius: 0; }
-.piece :deep(button) { border-radius: var(--mp-control-radius, 50%); }
+.piece :deep(button:not(.form-control button)) { border-radius: var(--mp-control-radius, 50%); }
 .piece :deep(button[data-expanded-hit]) { position: relative; transform: none !important; }
 .piece :deep(button[data-expanded-hit]::after) {
   content: ''; position: absolute; inset: var(--mp-hit-inset);

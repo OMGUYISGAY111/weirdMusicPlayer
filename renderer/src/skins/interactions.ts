@@ -76,6 +76,7 @@ interface Controls {
   groupProgress(group: string): number
   sources: ReadonlyMap<string, ActionSource>
   nextMode(target?: PlaybackMode): void
+  search(): void
   openPanel(id: PanelId): void
   stop(): void
   nextEffect(): void
@@ -193,6 +194,7 @@ const actions = {
       options: PLAYBACK_MODES.map(value => ({ value, label: MODE_VIEWS[value].label })) },
     run: (ctx, value) => ctx.nextMode(value as PlaybackMode),
   },
+  RunSearch: { label: '提交搜索', run: ctx => ctx.search() },
   OpenPanel: {
     label: '打开功能面板',
     parameter: { kind: 'choice', label: '功能', initial: panels[0].value, options: panels },

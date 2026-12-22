@@ -1,3 +1,4 @@
+import { readForm, type FormField, type Submission } from './forms'
 import { DETAIL_WHEN, readLocalConfig, readPage, localConfigs, pagesFor, type LocalConfig } from './localState'
 import { readContinuous, type Continuous } from './continuous'
 import { canUseStates, STATE_SLOTS, stateKey, readStates, type StateRule, type StateIndex } from './states'
@@ -86,6 +87,8 @@ const parts = {
   image: { name: '图片', repeatable: true, animate: true, requiresImage: true, images: layerImages },
   label: { name: '文本', repeatable: true, text: true, images: layerImages },
   shape: { name: '色块', repeatable: true, animate: true, images: layerImages },
+  field: { name: '表单输入', repeatable: true, size: [166, 34] },
+  submit: { name: '提交按钮', repeatable: true, size: [98, 34] },
   list: { name: '列表', repeatable: true, size: [300, 168], colors: ROW_COLORS },
   container: { name: '容器', repeatable: true, size: [160, 96], images: layerImages },
   surface: { name: '独立表面', repeatable: true, images: layerImages },
@@ -144,6 +147,8 @@ export interface SkinPart extends Box {
   bindings?: Bindings
   states?: StateRule[]
   input?: Continuous
+  field?: FormField
+  submit?: Submission
   visibleWhen?: Condition
   openWhen?: Condition
   when?: Partial<Record<Gesture, Condition>>
@@ -408,12 +413,20 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
         if (f.values.get(key)) f.invalid(key, '请先为容器开启 LocalState=1')
       }
     }
+    let form: ReturnType<typeof readForm>
+    try { form = readForm(kind, f.values) }
+    catch (error) {
+      if (!warn) throw error
+      warn(String(error) + '，已停用此表单控件')
+      return
+    }
     const page = readPage(f.values, 'page')
     const detail = f.values.get('detailwhen')?.toLowerCase()
     const detailWhen = detail ? (Object.keys(DETAIL_WHEN) as (keyof typeof DETAIL_WHEN)[]).find(k => k === detail) : undefined
     if (detail && !detailWhen) f.invalid('detailwhen', '请使用 Open 或 Closed')
     if (!canHide(kind) && (page || detailWhen)) f.invalid(page ? 'page' : 'detailwhen', '此图层必须始终可见')
     return {
+      ...form,
       parent, clip, states, input,
       scope: container?.local ? container.key : container?.scope ?? 'window',
       local, page, detailWhen,
@@ -464,7 +477,11 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (group && !items.some(p => opensGroup(p, group) && [p, ...ancestors(items, p)].every(a => !a.group || a.closed)))
       fields(key).invalid('group', '缺少开关 [Toggle.' + group + ']')
   }
-  for (const item of items) checkOpening(item.key, item.group)
+  for (const item of items) {
+    checkOpening(item.key, item.group)
+    const group = item.submit?.openGroup
+    if (group && !items.some(p => p.group === group)) fields(item.key).invalid('opengroup', '找不到分组 ' + group)
+  }
   const surfaces = items.filter(item => item.kind === 'surface')
   if (fold) {
     if (surfaces.length && !alphaClip) frame.invalid('group', '独立表面需开启 AlphaClip 后才能伸缩画布')

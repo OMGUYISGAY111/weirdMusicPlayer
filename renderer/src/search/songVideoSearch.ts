@@ -25,7 +25,7 @@ export function songKeyword(query: SongVideoQuery): string {
     .join(' ')
 }
 
-const MAX_LIMIT = 30
+export const MAX_LIMIT = 30
 /** 每个站点的默认条数；搜索栏的初始值也用它，不要在别处再写一个 6 */
 export const DEFAULT_LIMIT = 6
 

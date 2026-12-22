@@ -2,6 +2,8 @@ import { computed, ref, watch } from 'vue'
 import { host, hostBridge } from '@/bridge/host'
 import { directoryScope, playlistScope, queueScope } from '@/skins/localState'
 import { playlistRow } from '@/skins/queueRows'
+import { useSearchStore } from '@/stores/search'
+import type { Feedback, TaskId } from './tasks'
 import { usePlaylistStore } from '@/stores/playlist'
 import { useSettingsStore } from '@/stores/settings'
 import { PLAYBACK_MODES } from '@/playlist/modes'
@@ -15,6 +17,7 @@ import LibraryPanel from './LibraryPanel.vue'
 export function useQueueFeatures() {
   const playlist = usePlaylistStore()
   const settings = useSettingsStore()
+  const search = useSearchStore()
   // 下载目录属于宿主设置，首次需要展示时读取，后续复用设置快照。
   function readDirectory() {
     if (!settings.snapshot && !settings.loading) void settings.refresh()
@@ -62,6 +65,8 @@ export function useQueueFeatures() {
         return
       }
       result.value = { ok: true, text: `已保存：${saved.fileName}`, detail: saved.path }
+    } catch (error) {
+      if (track.value?.id === current.id) result.value = { ok: false, text: '下载失败', detail: String(error) }
     } finally {
       downloading.value = false
     }
@@ -85,11 +90,22 @@ export function useQueueFeatures() {
       label: '搜索音乐',
       paths: ['M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0', 'm16 16 5 5'],
       panel: SearchPanel,
+      submitSearch: search.search,
       size: 'large',
     },
     queue: {
       get label() { return playlist.queueName },
+      get feedback(): Record<TaskId, Feedback> {
+        const saved = result.value
+        return {
+          search: search.feedback,
+          download: downloading.value ? { state: 'running' } : !saved ? { state: 'idle' }
+            : { state: saved.ok ? 'success' : 'failure', detail: saved.ok ? saved.text : saved.detail },
+          ...playlist.transfers,
+        }
+      },
       lookupRow(scope: string, id: string) {
+        if (scope === search.resultScope) return search.results.get(id)?.track
         if (scope === directoryScope) {
           const record = playlist.playlists.find(list => list.id === id)
           return record && playlistRow(record)

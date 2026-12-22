@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
+import type { Feedback } from '@/features/tasks'
 import { defineStore } from 'pinia'
 import { createPlaylist } from '../playlist/playlist'
 import type { PlaylistTrack } from '../playlist/playlist'
@@ -389,13 +390,28 @@ export const usePlaylistStore = defineStore('playlist', () => {
     })
   }
 
+  // 按实际宿主调用记录状态，侧栏、导出对话框与皮肤按钮共用同一把锁。
+  const transfers = ref<Record<'import' | 'export', Feedback>>({ import: { state: 'idle' }, export: { state: 'idle' } })
+  const transferring = computed(() => Object.values(transfers.value).some(t => t.state === 'running'))
+  async function transfer(key: keyof typeof transfers.value, run: () => Promise<PlaylistTransferResult>) {
+    if (transferring.value) return { ok: false, message: '正在处理歌单文件' }
+    transfers.value[key] = { state: 'running' }
+    let result: PlaylistTransferResult
+    try { result = await run() }
+    catch (error) { result = { ok: false, message: String(error) || '文件操作失败' } }
+    transfers.value[key] = {
+      state: result.ok ? 'success' : result.message ? 'failure' : 'idle', detail: result.message,
+    }
+    return result
+  }
+
   // ── 导入 / 导出 ─────────────────────────────────────────────────────
 
   /**
    * 导出播放列表。传 ids 就只导出勾中的那几份（导出对话框用），不传就是整库。
    * 文件格式不变（还是整库 JSON），导入时照样按列表合并。
    */
-  async function exportToFile(ids?: readonly string[]): Promise<PlaylistTransferResult> {
+  async function saveFile(ids?: readonly string[]): Promise<PlaylistTransferResult> {
     const subset = ids === undefined ? library.value : selectPlaylists(library.value, ids)
     if (!subset) return { ok: false, message: '没有勾选任何列表' }
     const result = await host.exportPlaylists(libraryFileText(subset))
@@ -405,7 +421,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     return { ok: true, message: `已导出 ${subset.playlists.length} 个列表：${names}（${result.path}）` }
   }
 
-  async function importFromFile(): Promise<PlaylistTransferResult> {
+  async function readFile(): Promise<PlaylistTransferResult> {
     const result = await host.importPlaylists()
     if (!result.ok) return { ok: false, message: result.error || '导入失败' }
     if (result.canceled || !result.text) return { ok: false, message: '' }
@@ -436,6 +452,8 @@ export const usePlaylistStore = defineStore('playlist', () => {
     // 单曲：插到正在播放的下一首 / 只进播放队列并立刻播（搜索结果「立即播放」）
     insertNext, playNow, removeFromQueue,
     // 导入导出
-    exportToFile, importFromFile,
+    transfers, transferring,
+    exportToFile: (ids?: readonly string[]) => transfer('export', () => saveFile(ids)),
+    importFromFile: () => transfer('import', readFile),
   }
 })

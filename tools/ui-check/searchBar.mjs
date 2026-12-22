@@ -142,7 +142,7 @@ async function openPage() {
 
 async function run() {
   if (args.includes('--compact') && !CHROME) throw new Error('紧凑模式测试需要 --chrome 创建临时配置');
-  if (['--skin-local', '--skin-lists', '--skin-inputs', '--skin-states', '--skin-lifecycle', '--skin-actions', '--skin-rows', '--skin-sources', '--skin-bindings', '--skin-samples', '--position-map', '--skin-motion', '--skin-containers'].some(flag => args.includes(flag)) && !CHROME) throw new Error('示例测试需要 --chrome 创建临时配置');
+  if (['--skin-forms', '--skin-local', '--skin-lists', '--skin-inputs', '--skin-states', '--skin-lifecycle', '--skin-actions', '--skin-rows', '--skin-sources', '--skin-bindings', '--skin-samples', '--position-map', '--skin-motion', '--skin-containers'].some(flag => args.includes(flag)) && !CHROME) throw new Error('示例测试需要 --chrome 创建临时配置');
   if (CHROME) {
     if (!existsSync(CHROME)) throw new Error(`找不到浏览器：${CHROME}`);
     profile = mkdtempSync(join(tmpdir(), 'musicplayer-ui-check-'));
@@ -189,6 +189,11 @@ async function run() {
   if (args.includes('--skin-actions')) {
     const { checkSkinActions } = await import('./skinActions.mjs');
     try { await checkSkinActions(page, check); } finally { page.close(); }
+    return;
+  }
+  if (args.includes('--skin-forms')) {
+    const { checkSkinForms } = await import('./skinForms.mjs');
+    try { await checkSkinForms(page, check); } finally { page.close(); }
     return;
   }
   if (args.includes('--skin-local')) {
