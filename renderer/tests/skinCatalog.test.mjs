@@ -59,7 +59,8 @@ test('组件模板插入普通图层，重复插入不覆盖隐藏项，整组�
     const placed = draft.layout.value.items
     assert.equal(placed.length, 1 + items.length * 2)
     assert.equal(placed.filter(p => p.parent === second.key).length, items.length - 1)
-    assert.ok(placed.some(p => p.motion?.bindings || p.textBind))
+    if (root.rows?.collection) assert.deepEqual(placed.find(p => p.key === second.key).rows, root.rows)
+    else assert.ok(placed.some(p => p.motion?.bindings || p.textBind))
     draft.history(false)
     assert.equal(draft.doc.value.text, first.text)
     draft.history(false)
@@ -204,6 +205,51 @@ test('当前列表项随行激活传入，不把歌曲 ID 作为配置或全局�
   const scan = readLayout(base + 'PickTrack:@item.unknown')
   assert.match(scan.issues.join(), /OnRowActivate/)
   assert.equal(scan.definitions[0].layout.items[1].bindings, undefined)
+})
+
+test('集合列表重复插入，保留区分大小写的歌单 ID、可选字段、排列和当前行动作', async () => {
+  const { ROW_FIELDS, playlistRow } = await vite.ssrLoadModule('/src/skins/queueRows.ts')
+  const base = templateBase + '[List.left]\nDataSource=Playlists\n[List.right]\nDataSource=Playlist\nPlaylistId=Mix-A\n'
+  const doc = layoutDocument(base + 'Direction=Horizontal\nRowLayout=id,playing|selected\nRowButton=0\nRowGap=8\nOnRowActivate=PickTrack:@item.id')
+  const [, directory, fixed] = doc.layout.items
+  assert.equal(directory.rows.collection.source, 'playlists')
+  assert.equal(directory.rows.height, 56)
+  assert.deepEqual(fixed.rows.collection, { source: 'playlist', playlistId: 'Mix-A', direction: 'horizontal', width: 128, gap: 8, button: false })
+  assert.deepEqual(fixed.bindings.OnRowActivate, ['PickTrack:@item.id'])
+  assert.deepEqual(parseTemplate(captureTemplate(doc, fixed)).root.rows, fixed.rows)
+  const track = playlistRow({ id: 'MiX', name: '收藏', items: [{ cover: 'img' }] })
+  const row = { track, index: 2, selected: true, playing: false }
+  assert.equal(ROW_FIELDS.id.read(row), 'MiX')
+  assert.equal(ROW_FIELDS.index.read(row), 3)
+  assert.equal(ROW_FIELDS.title.read(row), '收藏')
+  assert.equal(ROW_FIELDS.count.read(row), '1 首')
+  assert.equal(ROW_FIELDS.selected.read(row), '✓')
+  assert.equal(ROW_FIELDS.playing.read(row), '')
+  assert.equal(track.cover, 'img')
+})
+
+test('非法集合配置单独拒绝，不退回操作当前队列，旧 Queue 保留默认面板', () => {
+  assert.throws(() => layoutDocument(templateBase + '[Artist]\nGroup=info\n[List.a]\nOnRowActivate=OpenGroup:info'), /缺少开关/)
+  for (const bad of ['DataSource=Search', 'DataSource=Playlist', 'RowGap=-1', 'RowButton=yes',
+    'Direction=Grid', 'RowWidth=9999', 'RowLayout=title,title', 'RowLayout=unknown']) {
+    const ini = templateBase + '[Queue]\n[List.bad]\n' + bad
+    assert.throws(() => layoutDocument(ini), /第 \d+ 行/)
+    const { issues, definitions } = readLayout(ini)
+    assert.match(issues.join(), /停用此列表/)
+    assert.deepEqual(definitions[0].layout.items.map(item => item.kind), ['play', 'queue'])
+    assert.equal(definitions[0].layout.items[1].rows, undefined)
+  }
+})
+
+test('一万首歌曲只计算可见窗口，头部增删保持 ID 和行内偏移', async () => {
+  const { rowRange, anchoredOffset } = await vite.ssrLoadModule('/src/features/useRowWindow.ts')
+  const items = Array.from({ length: 10000 }, (_, id) => ({ id: String(id) }))
+  const { first, end } = rowRange(items.length, 6007, 180, 60)
+  assert.ok(first <= 100 && end >= 104 && end - first <= 10)
+  assert.equal(anchoredOffset(items, items.slice(5), 6007, 60), 5707)
+  assert.equal(anchoredOffset(items, items.slice().reverse(), 6007, 60), 9899 * 60 + 7)
+  assert.equal(anchoredOffset(items, [], 6007, 60), 0)
+  assert.equal(rowRange(items.length, 599950, 180, 60).end, 10000)
 })
 
 test('队列拒绝无效的行配置，扫描时保留原始列表并提示作者', () => {

@@ -115,6 +115,7 @@
 | 70 | 播放器生命周期事件 | `playback/types.ts` 定义 `PlaybackPhase` 和 `isPlaybackActive`，`skins/lifecycle.ts` 的 `LIFECYCLE_EVENTS`、`lifecycleChanges`、`lifecycleOptions` 和 `readLifecycle` 统一事件判定和视觉动作范围 | 队列与独立播放共用判定，限时展开由 `useSkinMotion.ts` 按组取消 | ✅ 已收编 |
 | 71 | 图层条件属性与优先级 | `skins/states.ts` 的 `STATE_FIELDS`、`readStates`、`resolveState` 逐属性选取条件，`bindings.ts` 的 `poseDetails` 计算角度与不透明度，`usePlayer.ts` 的 `volumeIcon` 提供音量分档 | 正式布局、条件手势和编辑器共用判定，状态图沿用装饰图槽 | ✅ 已收编 |
 | 72 | 通用连续输入 | `skins/continuous.ts` 的 `INPUT_MODES`、`INPUT_HITS`、`readContinuous` 和 `dialRatio` 定义输入参数与角度映射，`interactions.ts` 的 `numericOutputs` 从数值动作派生，`ContinuousInput.vue` 处理捕获、键盘和取消，`positionMap.ts` 的 `readPixels` 和 `sampleGray` 共用灰度采样 | 滑杆和连续输入共用读图，动作沿用 `runActions` | ✅ 已收编 |
+| 73 | 集合列表与滚动定位 | `skins/queueRows.ts` 的 `COLLECTIONS`、`ROW_DIRECTIONS`、`readCollection` 和 `playlistRow` 定义数据源、排列与歌单投影，`features/QueuePanel.vue` 解析视图来源，`features/useRowWindow.ts` 按可见范围渲染并按 ID 定位 | 沿用第 68 项的行模板和选曲入口，队列、歌单库仍由原 store 管理 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -248,6 +249,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const STATE_FIELDS =','const STATE_SLOTS =','function readStates\(','function resolveState\(','function poseDetails\(','function stateChanges\(','function statePosition\(','function canUseStates\(','const volumeIcon =','function conditionNamed\(','function layerImage\('
 # 72 连续输入与灰度像素
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const INPUT_MODES =','const INPUT_HITS =','const numericOutputs =','function canInput\(','function readContinuous\(','function dialRatio\(','function readPixels\(','function sampleGray\(','function alphaPath\(','const DRAG_THRESHOLD ='
+# 73 集合、列表项与可见范围
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COLLECTIONS =','const ROW_DIRECTIONS =','function supportsRows\(','function readCollection\(','function playlistRow\(','function useRowWindow\(','function rowRange\(','function anchoredOffset\('
 ```
 
 ### 重构的完成定义

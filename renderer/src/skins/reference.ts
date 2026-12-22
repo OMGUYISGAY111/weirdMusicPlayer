@@ -1,7 +1,7 @@
 import { INPUT_HITS, INPUT_MODES, canInput } from './continuous'
 import { STATE_FIELDS, STATE_SLOTS, stateFields, stateKey } from './states'
 import { LIFECYCLE_EVENTS, lifecycleOptions, SHOW_SECONDS } from './lifecycle'
-import { ROW_ACTIONS, ROW_COLORS, ROW_FIELDS, ROW_PRESETS } from './queueRows'
+import { COLLECTIONS, ROW_DIRECTIONS, ROW_ACTIONS, ROW_COLORS, ROW_FIELDS, ROW_PRESETS } from './queueRows'
 import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
@@ -147,6 +147,12 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
+        ...Object.entries(COLLECTIONS).map(([key, label]) => entry('DataSource=' + key, '列表 · ' + label)),
+        ...Object.entries(ROW_DIRECTIONS).map(([key, label]) => entry('Direction=' + key, '列表 · ' + label)),
+        entry('PlaylistId=', '指定歌单的本机 ID，可在编辑器按名称选择'),
+        entry('RowWidth=128', '横向列表项目宽度'), entry('RowGap=4', '项目间距'),
+        entry('RowButton=1', '独立播放键，目录中播放该歌单第一首'),
+        ...Object.entries(ROW_FIELDS).map(([key, field]) => entry('RowLayout=' + key, '列表项 · ' + field.name)),
         entry('Inline=1', '队列 · 在画布内显示列表'),
         ...Object.entries(ROW_PRESETS).map(([name, value]) =>
           entry('RowLayout=' + value, '内嵌队列 · ' + name + '，可选 ' + Object.keys(ROW_FIELDS).join('、'))),

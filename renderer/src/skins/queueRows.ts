@@ -1,9 +1,34 @@
 import { TEXT_SOURCES } from './textBindings'
+import type { SkinPart } from './layout'
+import type { PlaylistRecord } from '@/playlist/library'
 import type { PlaylistTrack } from '@/playlist/playlist'
 import { formatTimecode } from '@/lib/format'
 
-export type RowTrack = Pick<PlaylistTrack, 'id' | 'title' | 'artist' | 'cover'>
+export function supportsRows(kind: SkinPart['kind']) {
+  return kind === 'queue' || kind === 'list'
+}
+
+export type RowTrack = Pick<PlaylistTrack, 'id' | 'title' | 'artist' | 'cover'> & { count?: number }
+export const COLLECTIONS = { queue: '当前播放队列', playlists: '全部歌单', playlist: '指定歌单中的歌曲' }
+export const ROW_DIRECTIONS = { vertical: '纵向', horizontal: '横向' }
+export const ROW_WIDTH = { min: 48, max: 640 }
+export const ROW_GAP = { min: 0, max: 64 }
+export interface Collection {
+  source: keyof typeof COLLECTIONS
+  playlistId?: string
+  direction: keyof typeof ROW_DIRECTIONS
+  width: number
+  gap: number
+  button: boolean
+}
+
+export function playlistRow(record: PlaylistRecord): RowTrack {
+  return { id: record.id, title: record.name, count: record.items.length, cover: record.items[0]?.cover }
+}
+
 interface RowContext {
+  playing: boolean
+  selected: boolean
   track: RowTrack
   index: number
   status: string
@@ -12,7 +37,11 @@ interface RowContext {
 export const ROW_FIELDS = {
   index: { name: '序号', read: row => row.index + 1 },
   title: { name: TEXT_SOURCES.title.name, read: row => row.track.title },
-  artist: { name: TEXT_SOURCES.artist.name, read: row => row.track.artist || '未知作者' },
+  artist: { name: TEXT_SOURCES.artist.name, read: row => row.track.count === undefined ? row.track.artist || '未知作者' : '' },
+  id: { name: '唯一 ID', read: row => row.track.id },
+  count: { name: '歌曲数', read: row => row.track.count === undefined ? '' : row.track.count + ' 首' },
+  playing: { name: '播放标记', read: row => row.playing ? '♪' : '' },
+  selected: { name: '选中标记', read: row => row.selected ? '✓' : '' },
   status: { name: TEXT_SOURCES.state.name, read: row => row.status },
   duration: { name: TEXT_SOURCES.duration.name, read: row => row.duration === undefined ? '' : formatTimecode(row.duration) },
 } satisfies Record<string, { name: string; read: (row: RowContext) => string | number }>
@@ -30,6 +59,7 @@ export const ROW_PRESETS = {
 }
 export const ROW_HEIGHT = { min: 18, max: 160 }
 export interface QueueRows {
+  collection?: Collection
   lines: RowField[][]
   cover: boolean
   action: keyof typeof ROW_ACTIONS
@@ -43,13 +73,35 @@ interface Fields {
   flag(key: string, fallback: boolean): boolean
 }
 
-// 一首歌共用一个按钮，字段只描述内容和顺序。播放行为仍由 QueuePanel 处理。
-export function readQueueRows(f: Fields): QueueRows | undefined {
-  const raw = f.values.get('rowlayout')
+function readCollection(f: Fields): Collection {
+  function choice<T extends string>(key: string, choices: Record<T, string>, fallback: NoInfer<T>): T {
+    const value = f.values.get(key)?.toLowerCase() ?? fallback
+    if (!Object.hasOwn(choices, value)) f.invalid(key, '可选 ' + Object.keys(choices).join('、'))
+    return value as T
+  }
+  const source = choice('datasource', COLLECTIONS, 'queue')
+  const playlistId = f.values.get('playlistid')
+  if (source === 'playlist' && !playlistId) f.invalid('playlistid', '请指定歌单 ID')
+  return {
+    source, playlistId: source === 'playlist' ? playlistId : undefined,
+    direction: choice('direction', ROW_DIRECTIONS, 'vertical'),
+    width: f.number('rowwidth', ROW_WIDTH.min, ROW_WIDTH.max, 128),
+    gap: f.number('rowgap', ROW_GAP.min, ROW_GAP.max, 4),
+    button: f.flag('rowbutton', true),
+  }
+}
+
+// List 使用固定尺寸窗口。旧 Queue 仍然由 RowLayout 决定是否启用自定义行。
+export function readQueueRows(f: Fields, list = false): QueueRows | undefined {
+  const collection = list ? readCollection(f) : undefined
+  const raw = f.values.get('rowlayout') ?? (collection ? ROW_PRESETS.双行 : undefined)
   const action = f.values.get('rowaction')?.toLowerCase() || 'single'
   const height = f.values.get('rowheight')
-  const cover = f.flag('rowcover', false)
-  if (!raw) return
+  const cover = f.flag('rowcover', !!collection)
+  if (!raw) {
+    if (collection) f.invalid('rowlayout', '需要列表项模板')
+    return
+  }
   if (!Object.hasOwn(ROW_ACTIONS, action)) return f.invalid('rowaction', '请使用 ' + Object.keys(ROW_ACTIONS).join('、'))
   const seen = new Set<RowField>()
   const lines = raw.split('|').map(line => line.split(',').map(value => {
@@ -59,9 +111,10 @@ export function readQueueRows(f: Fields): QueueRows | undefined {
     seen.add(key)
     return key
   }))
-  if (lines.length > 2 || !seen.has('title')) return f.invalid('rowlayout', '需要标题 Title，最多两行')
-  const automatic = lines.length === 2 ? 44 : 28
+  if (lines.length > 2 || (!collection && !seen.has('title'))) return f.invalid('rowlayout', '最多两行，原队列需要标题 Title')
+  const automatic = collection ? (collection.direction === 'horizontal' ? 128 : 56) : lines.length === 2 ? 44 : 28
   return {
+    ...(collection && { collection }),
     lines, cover, action: action as QueueRows['action'],
     height: height ? f.number('rowheight', ROW_HEIGHT.min, ROW_HEIGHT.max, automatic) : automatic,
   }

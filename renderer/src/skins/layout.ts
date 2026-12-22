@@ -1,7 +1,7 @@
 import { readContinuous, type Continuous } from './continuous'
 import { canUseStates, STATE_SLOTS, stateKey, readStates, type StateRule, type StateIndex } from './states'
 import { readLifecycle, type Lifecycle } from './lifecycle'
-import { readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
+import { supportsRows, readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
 import { TEXT_SOURCES, textSources, type TextSource } from './textBindings'
 import { BIND_TARGETS, bindingKeys, sourceNames, type MotionBindings } from './bindings'
 import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
@@ -85,6 +85,7 @@ const parts = {
   image: { name: '图片', repeatable: true, animate: true, requiresImage: true, images: layerImages },
   label: { name: '文本', repeatable: true, text: true, images: layerImages },
   shape: { name: '色块', repeatable: true, animate: true, images: layerImages },
+  list: { name: '列表', repeatable: true, size: [300, 168], colors: ROW_COLORS },
   container: { name: '容器', repeatable: true, size: [160, 96], images: layerImages },
   surface: { name: '独立表面', repeatable: true, images: layerImages },
   visualizer: { name: '音乐可视化' },
@@ -331,10 +332,14 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const configured = PART_DEFINITIONS[kind].colors?.filter(({ key }) => f.values.get(key.toLowerCase()))
     let rows: QueueRows | undefined
     try {
-      if (kind === 'queue') rows = readQueueRows(f)
+      if (supportsRows(kind)) rows = readQueueRows(f, kind === 'list')
       for (const { key } of configured ?? []) colors[key] = f.color(key.toLowerCase())
     } catch (error) {
-      if (!warn || kind !== 'queue') throw error
+      if (!warn || !supportsRows(kind)) throw error
+      if (kind === 'list') {
+        warn(String(error) + '，已停用此列表')
+        return
+      }
       rows = undefined
       warn((error instanceof Error ? error.message : String(error)) + '，已使用原始列表行')
     }
@@ -393,7 +398,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
     return {
       parent, clip, states, input,
-      rows, inline: kind === 'queue' && f.flag('inline', false),
+      rows, inline: kind === 'list' || (kind === 'queue' && f.flag('inline', false)),
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
       key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,

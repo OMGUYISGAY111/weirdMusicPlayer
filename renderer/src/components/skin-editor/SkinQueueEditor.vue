@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { SkinPart } from '@/skins/layout'
-import { ROW_ACTIONS, ROW_FIELDS, ROW_HEIGHT, ROW_PRESETS, type RowField } from '@/skins/queueRows'
+import { usePlaylistStore } from '@/stores/playlist'
+import { COLLECTIONS, ROW_DIRECTIONS, ROW_WIDTH, ROW_GAP, ROW_ACTIONS, ROW_FIELDS, ROW_HEIGHT, ROW_PRESETS, type RowField } from '@/skins/queueRows'
 
 const props = defineProps<{ item: SkinPart }>()
 const emit = defineEmits<{ patch: [changes: Record<string, string>] }>()
+const playlist = usePlaylistStore()
+const collection = computed(() => props.item.rows?.collection)
+const directory = computed(() => collection.value?.source === 'playlists')
+const choices = computed(() => playlist.playlists.filter(p => p.id.trim() === p.id && !/[\r\n]/.test(p.id)))
 const lines = computed(() => props.item.rows?.lines ?? [])
-const unused = computed(() => (Object.keys(ROW_FIELDS) as RowField[]).filter(key => !lines.value.flat().includes(key)))
+const unused = computed(() => (Object.keys(ROW_FIELDS) as RowField[]).filter(key =>
+  !lines.value.flat().includes(key) && (key !== 'count' || directory.value)))
 const encode = (rows: RowField[][]) => rows.filter(row => row.length).map(row => row.join(',')).join('|')
 const preset = computed(() => {
   const value = encode(lines.value)
@@ -16,7 +22,14 @@ const preset = computed(() => {
 function set(key: string, event: Event) {
   const input = event.target as HTMLInputElement
   const value = input.value
+  if (key === 'DataSource') {
+    const id = choices.value.find(p => p.id === playlist.activeId)?.id ?? choices.value[0]?.id
+    emit('patch', { DataSource: value, PlaylistId: value === 'playlist' ? id ?? '' : '' })
+    return
+  }
   if (key === 'RowHeight') input.value = String(props.item.rows!.height)
+  if (key === 'RowWidth') input.value = String(collection.value!.width)
+  if (key === 'RowGap') input.value = String(collection.value!.gap)
   emit('patch', { [key]: value })
 }
 
@@ -42,24 +55,49 @@ function add(row: number, event: Event) {
 
 <template>
   <section class="row-editor">
-    <label>显示<select name="inline" :value="Number(item.inline)" @change="set('Inline', $event)">
+    <template v-if="collection">
+      <strong>集合数据</strong>
+      <label>数据来源<select name="DataSource" :value="collection.source" @change="set('DataSource', $event)">
+        <option v-for="(label, key) in COLLECTIONS" :key="key" :value="key" :disabled="key === 'playlist' && !choices.length">{{ label }}</option>
+      </select></label>
+      <template v-if="collection.source === 'playlist'">
+        <label>指定歌单<select name="PlaylistId" :value="collection.playlistId" @change="set('PlaylistId', $event)">
+          <option v-if="!choices.some(p => p.id === collection?.playlistId)" disabled :value="collection.playlistId">歌单不存在</option>
+          <option v-for="p in choices" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select></label>
+        <p>保存本机歌单 ID，换设备后可能需要重新选择。</p>
+      </template>
+      <label>排列方式<select name="Direction" :value="collection.direction" @change="set('Direction', $event)">
+        <option v-for="(label, key) in ROW_DIRECTIONS" :key="key" :value="key">{{ label }}</option>
+      </select></label>
+      <label v-if="collection.direction === 'horizontal'">项目宽度<input type="number" name="RowWidth" :min="ROW_WIDTH.min" :max="ROW_WIDTH.max"
+        :value="collection.width" @change="set('RowWidth', $event)" /></label>
+      <label>项目间距<input type="number" name="RowGap" :min="ROW_GAP.min" :max="ROW_GAP.max"
+        :value="collection.gap" @change="set('RowGap', $event)" /></label>
+      <strong>列表项模板</strong>
+    </template>
+    <label v-else>显示<select name="inline" :value="Number(item.inline)" @change="set('Inline', $event)">
       <option value="0">按钮</option><option value="1">内嵌队列</option>
     </select></label>
     <template v-if="item.inline">
-      <label>歌曲行<select name="rowPreset" :value="preset" @change="set('RowLayout', $event)">
-        <option value="">原始样式</option>
+      <label>{{ collection ? '文本排列' : '歌曲行' }}<select name="rowPreset" :value="preset" @change="set('RowLayout', $event)">
+        <option v-if="!collection" value="">原始样式</option>
         <option v-for="(value, name) in ROW_PRESETS" :key="name" :value="value">{{ name }}</option>
         <option v-if="preset === 'custom'" value="custom" disabled>自定义</option>
       </select></label>
-      <p v-if="item.height < (item.rows?.height ?? 28) + item.fontSize * 2">拉高队列图层，为歌单选择和歌曲行留出空间。</p>
+      <p v-if="!collection && item.height < (item.rows?.height ?? 28) + item.fontSize * 2">拉高队列图层，为歌单选择和歌曲行留出空间。</p>
     </template>
     <template v-if="item.inline && item.rows">
       <select name="RowAction" aria-label="歌曲行激活方式" :value="item.rows.action" @change="set('RowAction', $event)">
         <option v-for="(label, key) in ROW_ACTIONS" :key="key" :value="key">{{ label }}</option>
       </select>
-      <p>{{ item.bindings?.OnRowActivate ? '激活后执行「交互」中的歌曲行动作。' : '激活后选曲。可在「交互」中添加动作。' }}</p>
-      <label>最小行高<input type="number" name="RowHeight" :min="ROW_HEIGHT.min" :max="ROW_HEIGHT.max"
+      <p v-if="directory">默认激活后进入歌单，播放键从第一首播放。下一级沿用此模板。</p>
+      <p v-else>默认激活后选曲，当前歌曲可暂停或恢复。</p>
+      <p v-if="item.bindings?.OnRowActivate">已绑定「交互」，条件成立时覆盖默认激活操作。独立播放键仍直接播放。</p>
+      <label>{{ collection ? '项目高度' : '最小行高' }}<input type="number" name="RowHeight" :min="ROW_HEIGHT.min" :max="ROW_HEIGHT.max"
         :value="item.rows.height" @change="set('RowHeight', $event)" /></label>
+      <label v-if="collection">独立播放键<input type="checkbox" name="RowButton" :checked="collection.button"
+        @change="emit('patch', { RowButton: collection.button ? '0' : '1' })" /></label>
       <label>显示封面<input type="checkbox" name="RowCover" :checked="item.rows.cover"
         @change="emit('patch', { RowCover: item.rows.cover ? '0' : '1' })" /></label>
       <div v-for="row in [0, 1]" :key="row" class="line">
@@ -70,14 +108,14 @@ function add(row: number, event: Event) {
           <button :aria-label="'右移' + ROW_FIELDS[field].name" :disabled="i === lines[row].length-1" @click="move(row, i, row, i+1)">→</button>
           <button :aria-label="ROW_FIELDS[field].name + '换行'" title="移到另一行" :disabled="lines.length === 1 && lines[0].length === 1"
             @click="move(row, i, 1-row)">{{ row ? '↑' : '↓' }}</button>
-          <button :aria-label="'移除' + ROW_FIELDS[field].name" :disabled="field === 'title'" @click="move(row, i)">×</button>
+          <button :aria-label="'移除' + ROW_FIELDS[field].name" :disabled="collection ? lines.flat().length === 1 : field === 'title'" @click="move(row, i)">×</button>
         </div>
         <select v-if="unused.length" :aria-label="'第' + (row + 1) + '行添加字段'" @change="add(row, $event)">
           <option value="" disabled selected>＋ 添加字段</option>
           <option v-for="key in unused" :value="key" :key="key">{{ ROW_FIELDS[key].name }}</option>
         </select>
       </div>
-      <p>预览使用示例歌曲。播放状态和总时长仅在当前曲目显示。</p>
+      <p>预览使用示例数据。每项自动绑定自己的字段，播放状态跟随当前项。</p>
     </template>
   </section>
 </template>

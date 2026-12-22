@@ -6,6 +6,9 @@ import meter from './templates/meter.ini?raw'
 import cursor from './templates/cursor.ini?raw'
 import track from './templates/track.ini?raw'
 import pulse from './templates/pulse.ini?raw'
+import covers from './templates/covers.ini?raw'
+import directory from './templates/directory.ini?raw'
+import retro from './templates/retro.ini?raw'
 import queue from './templates/queue.ini?raw'
 import lights from './templates/lights.ini?raw'
 
@@ -14,6 +17,9 @@ export const COMPONENT_TEMPLATES = [
   { name: '进度游标', ini: cursor, tip: '随播放进度从左向右移动。' },
   { name: '曲目信息卡', ini: track, tip: '显示标题、歌手、播放状态和队列来源歌单。' },
   { name: '双行歌单', ini: queue, tip: '单击选中，双击播放。已有队列时请直接编辑队列图层。' },
+  { name: '复古歌曲列表', ini: retro, tip: '单击选中，双击播放。跟随队列定位当前歌曲。' },
+  { name: '横向封面列表', ini: covers, tip: '横向滚动封面。可切换为指定歌单。' },
+  { name: '歌单目录', ini: directory, tip: '点击进入歌单，右侧按钮直接播放。' },
   { name: '节拍灯', ini: pulse, tip: '点模拟播放，观察频段和节拍推动灯光。' },
   { name: '分段音量灯', ini: lights, tip: '每段对应 20% 音量。' },
 ]

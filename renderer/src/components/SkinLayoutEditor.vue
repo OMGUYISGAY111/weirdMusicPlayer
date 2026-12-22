@@ -26,6 +26,7 @@ import { canInput } from '@/skins/continuous'
 import SkinInputEditor from './skin-editor/SkinInputEditor.vue'
 import SkinStateEditor from './skin-editor/SkinStateEditor.vue'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
+import { supportsRows } from '@/skins/queueRows'
 import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
 import SkinLifecycleEditor from './skin-editor/SkinLifecycleEditor.vue'
 import SkinInteractionEditor from './skin-editor/SkinInteractionEditor.vue'
@@ -428,7 +429,7 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
-        <SkinQueueEditor v-if="item?.kind === 'queue'" :item="item" @patch="patchLayer" />
+        <SkinQueueEditor v-if="item && supportsRows(item.kind)" :item="item" @patch="patchLayer" />
         <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
         <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
         <SkinStateEditor v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"

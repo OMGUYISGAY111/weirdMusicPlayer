@@ -3,6 +3,7 @@ import { computed, inject, ref, watch, type CSSProperties } from 'vue'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
+import { supportsRows } from './queueRows'
 import { caption } from './textBindings'
 import { resolveState, statePosition, type StateValues } from './states'
 import { isButtonArt, useArtwork } from './artwork'
@@ -75,6 +76,11 @@ watch(() => layout.lifecycle && !editing && !preview ? player.phase : undefined,
 }, { flush: 'sync' })
 
 const features = useFeatures()
+// 列表是可重复的数据视图，不抢占队列按钮和「更多」的功能位置。
+const queuePanel = computed(() => {
+  const queue = features.entries().queue
+  return queue && 'panel' in queue ? queue.panel : undefined
+})
 const frame = inject(musicFrameKey)
 const sources = computed(() => actionSources(layout.items))
 function dispatch(action: Sequence, source: HTMLElement, input?: GestureInput, row?: RowSelection) {
@@ -208,6 +214,10 @@ function placement(item: SkinPart, state: StateValues): CSSProperties {
     if (value) palette[field.variable] = value
   }
   if (item.rows) palette['--mp-row-height'] = units(item.rows.height)
+  if (item.rows?.collection) {
+    palette['--mp-row-width'] = units(item.rows.collection.width)
+    palette['--mp-row-gap'] = units(item.rows.collection.gap)
+  }
   return {
     ...palette,
     left: units(x), top: units(y), width: units(item.width), height: units(item.height),
@@ -255,7 +265,7 @@ const placed = computed(() => layout.items.map(item => {
         units((closed.y - item.y) * (1 - amount)) : undefined,
     }
   })
-  const bindings = disabled || editing || preview || item.kind === 'queue' ? undefined : activeBindings(item, player)
+  const bindings = disabled || editing || preview || supportsRows(item.kind) ? undefined : activeBindings(item, player)
   const config = item.input
   const control = config && !disabled && !editing && !preview &&
     (config.output.feedback !== 'progress' || player.hasDuration) ? {
@@ -335,6 +345,11 @@ watch([canvas, visible], ([root], _, cleanup) => {
           :disabled="preview" @click="host.minimize()">−</button>
         <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
           :disabled="preview" @click="host.closeWindow()">×</button>
+        <template v-else-if="item.kind === 'list'">
+          <component v-if="queuePanel" :is="queuePanel" :embedded="player" :preview="preview || editing"
+            :rows="item.rows" :activate-row="rowAction(item)" />
+          <span v-else role="status">此播放器未提供歌单</span>
+        </template>
         <FeatureSlot v-else-if="item.inline" v-slot="{ feature }" name="queue">
           <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" :rows="item.rows" :activate-row="rowAction(item)" />
         </FeatureSlot>

@@ -1,3 +1,4 @@
+import { supportsRows } from './queueRows'
 import { BADGES } from '@/playlist/presentation'
 import { MODE_VIEWS, PANEL_LABELS, type PanelId } from '@/features/registry'
 import { DEFAULT_PLAYBACK_MODE, PLAYBACK_MODES, type PlaybackMode } from '@/playlist/modes'
@@ -252,7 +253,7 @@ export function canBind(kind: SkinPart['kind']) {
 }
 
 export function canBindEvent(kind: SkinPart['kind'], event: Gesture) {
-  return event === 'OnRowActivate' ? kind === 'queue' : canBind(kind)
+  return event === 'OnRowActivate' ? supportsRows(kind) : canBind(kind)
 }
 
 export function groupsFor(items: SkinPart[], exampleGroup?: string) {
@@ -338,7 +339,7 @@ export function fixedClick(kind: SkinPart['kind'], event: Gesture) {
 
 export function opensGroup(part: SkinPart, group: string) {
   // 列表可能为空，歌曲行不能充当抽屉的唯一入口。
-  if (part.kind === 'queue') return false
+  if (supportsRows(part.kind)) return false
   return part.target === group || Object.values(part.bindings ?? {}).some(sequence =>
     sequence.some(action => prefixes.some(prefix => groupActions[prefix][1] !== false && action === prefix + group)))
 }

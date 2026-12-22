@@ -1,25 +1,34 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRowWindow } from './useRowWindow'
 import CoverImage from '@/components/CoverImage.vue'
 import { ROW_FIELDS, type QueueRows, type RowTrack } from '@/skins/queueRows'
 import type { SkinPlayer } from '@/skins/usePlayer'
 import { cssState, CSS_STATES } from '@/skins/skinCss'
 
 const props = defineProps<{
+  scope: string; directory: boolean; missing: boolean
   config: QueueRows; tracks: readonly RowTrack[]; currentId: string | null; player: SkinPlayer; preview?: boolean; badge: string
 }>()
-const emit = defineEmits<{ pick: [id: string, event: MouseEvent] }>()
+const emit = defineEmits<{ pick: [id: string, event: MouseEvent]; play: [id: string] }>()
 const demo: RowTrack[] = [
   { id: 'a', title: '沿海公路', artist: '晚风电台' },
   { id: 'b', title: '雨后的车站', artist: '林间列车' },
   { id: 'c', title: '夜航' },
 ]
-const tracks = computed(() => props.preview ? demo : props.tracks)
+const demoLists: RowTrack[] = [
+  { id: 'a', title: '通勤电台', count: 21 },
+  { id: 'b', title: '深夜收藏', count: 8 },
+  { id: 'c', title: '新建歌单', count: 0 },
+]
+const tracks = computed(() => props.preview ? (props.directory ? demoLists : demo) : props.tracks)
+const collection = computed(() => props.config.collection)
+const horizontal = computed(() => collection.value?.direction === 'horizontal')
 const current = computed(() => props.preview ? demo[0].id : props.currentId)
 const double = computed(() => props.config.action === 'double')
 const pending = ref<string>()
 const selected = computed(() => double.value ? (props.preview ? demo[1].id : pending.value) : undefined)
-watch([current, double], () => { pending.value = undefined })
+watch([current, double, () => props.scope], () => { pending.value = undefined })
 watch(tracks, items => {
   if (pending.value && !items.some(item => item.id === pending.value)) pending.value = undefined
 })
@@ -39,33 +48,45 @@ function activate(id: string, event: MouseEvent) {
   emit('pick', id, event)
 }
 
-const rows = computed(() => tracks.value.map((track, index) => {
+const { range, scroll, navigate, wheel, locate, offscreen } = useRowWindow(
+  tracks, current, horizontal, computed(() => props.scope), !!collection.value)
+const rows = computed(() => tracks.value.slice(range.value.first, range.value.end).map((track, n) => {
   const active = track.id === current.value
   return {
-    track, index,
-    duration: active && props.player.hasDuration ? props.player.duration : undefined,
+    track, index: n + range.value.first, active, playing: active && props.player.playing, selected: track.id === selected.value,
+    duration: !props.directory && active && props.player.hasDuration ? props.player.duration : undefined,
     status: active ? (props.preview ? CSS_STATES[cssState(props.player)] : props.badge) : '',
   }
 }))
 </script>
 
 <template>
-  <div class="embedded-tracks custom-rows">
-    <button v-for="row in rows" :key="row.track.id" class="queue-row" type="button"
-      :class="{ current: row.track.id === current, selected: row.track.id === selected }"
-      :aria-current="row.track.id === current ? 'true' : undefined"
-      :aria-pressed="double ? row.track.id === selected : undefined"
-      :title="row.track.title + (double ? ' · 双击或按回车激活' : '')"
-      @click="click($event, row.track.id)" @dblclick="double && activate(row.track.id, $event)">
-      <span v-if="config.cover" class="art" aria-hidden="true">♫<CoverImage v-if="row.track.cover" :src="row.track.cover" loading="lazy" /></span>
-      <span class="lines">
-        <span v-for="(line, n) in config.lines" :key="n" class="line">
-          <span v-for="field in line" :key="field" :data-field="field">{{ ROW_FIELDS[field].read(row) }}</span>
+  <div ref="viewport" class="embedded-tracks custom-rows" :class="{ collection, horizontal }"
+    @scroll="scroll" @keydown="navigate" @wheel="wheel">
+    <div v-if="collection" ref="spacer" class="extent" aria-hidden="true" :style="{ '--mp-length': tracks.length }" />
+    <div v-for="row in rows" :key="scope + ':' + row.track.id" class="entry" :data-row-index="row.index"
+      :data-id="row.track.id" :style="{ '--mp-index': row.index }">
+      <button class="queue-row" type="button" :aria-label="row.track.title" :class="{ current: row.active, selected: row.selected }"
+        :aria-current="row.active ? 'true' : undefined" :aria-pressed="double ? row.selected : undefined"
+        :title="row.track.title + (double ? ' · 双击或按回车激活' : '')"
+        @click="click($event, row.track.id)" @dblclick="double && activate(row.track.id, $event)">
+        <span v-if="config.cover" class="art" aria-hidden="true">♫<CoverImage v-if="row.track.cover" :src="row.track.cover" loading="lazy" /></span>
+        <span class="lines">
+          <span v-if="collection && row.active && player.errorMessage && !config.lines.flat().includes('status')"
+            class="error" role="status" :title="player.errorMessage">{{ row.status }}</span>
+          <span v-for="(line, n) in config.lines" :key="n" class="line">
+            <span v-for="field in line" :key="field" :data-field="field">{{ ROW_FIELDS[field].read(row) }}</span>
+          </span>
         </span>
-      </span>
-    </button>
-    <p v-if="!tracks.length" class="empty">暂无歌曲</p>
+      </button>
+      <button v-if="collection?.button" class="play-item" type="button" :disabled="row.track.count === 0"
+        :aria-label="(!directory && row.playing ? '暂停 ' : '播放 ') + row.track.title"
+        @click="!preview && emit('play', row.track.id)">{{ !directory && row.playing ? 'Ⅱ' : '▶' }}</button>
+    </div>
+    <p v-if="missing" class="empty" role="status">歌单不存在，请重新选择</p>
+    <p v-else-if="!tracks.length" class="empty">{{ directory ? '暂无歌单' : '暂无歌曲' }}</p>
   </div>
+  <button v-if="offscreen" type="button" class="locate" @click="locate">定位当前项</button>
 </template>
 
 <style scoped>
@@ -91,4 +112,33 @@ const rows = computed(() => tracks.value.map((track, index) => {
 [data-field=title] { font-weight: 600; }
 [data-field=index] { min-width: 1.4em; text-align: center; }
 .empty { font: inherit; opacity: .75; text-align: center; margin: .6em; }
+.collection {
+  flex: 1; position: relative; overflow-anchor: none; overflow-x: hidden;
+  scrollbar-color: color-mix(in srgb, currentColor 32%, transparent) transparent;
+  --mp-step: calc(var(--mp-row-height) + var(--mp-row-gap));
+}
+.error { color: var(--mp-danger); }
+.collection.horizontal { overflow-x: auto; overflow-y: hidden; --mp-step: calc(var(--mp-row-width) + var(--mp-row-gap)); }
+.extent { width: 1px; height: max(0px, calc(var(--mp-length) * var(--mp-step) - var(--mp-row-gap))); column-gap: var(--mp-row-gap); }
+.horizontal .extent { height: 1px; width: max(0px, calc(var(--mp-length) * var(--mp-step) - var(--mp-row-gap))); }
+.collection .entry { position: absolute; left: 0; top: calc(var(--mp-index) * var(--mp-step)); width: 100%; height: var(--mp-row-height); }
+.horizontal .entry { top: 0; left: calc(var(--mp-index) * var(--mp-step)); width: var(--mp-row-width); height: min(100%, var(--mp-row-height)); }
+.collection .entry .queue-row { height: 100%; min-height: 0; overflow: hidden; border-radius: inherit; }
+.collection .entry:has(.play-item) .queue-row { padding-right: 2.6em; }
+.horizontal .entry .queue-row { flex-direction: column; justify-content: center; align-items: stretch; gap: .2em; }
+.horizontal .entry:has(.play-item) .queue-row { padding-right: .55em; }
+.horizontal .entry:has(.play-item) .lines { padding-right: 1.65em; }
+.horizontal .lines { flex: none; }
+.horizontal .art { width: 100%; min-height: 0; flex: 1; aspect-ratio: auto; }
+.entry .play-item, .locate {
+  position: absolute; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); border: 0;
+  cursor: pointer; font: inherit; right: .3em; padding: 0; z-index: 1;
+}
+.entry .play-item { top: 50%; transform: translateY(-50%); width: 1.8em; height: 1.8em; max-height: 100%; border-radius: 50%; }
+.horizontal .play-item { top: auto; bottom: .3em; transform: none; }
+.entry .play-item:hover, .locate:hover { color: var(--mp-accent); }
+.embedded-queue .locate { bottom: .5em; width: auto; color: var(--mp-text); background: var(--mp-bg); padding: .25em .5em; }
+.entry .play-item:disabled { opacity: .3; cursor: default; }
+.entry:has(.current) .play-item { color: var(--mp-current-color); }
+.entry .play-item:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 </style>

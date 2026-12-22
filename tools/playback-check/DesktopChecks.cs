@@ -918,6 +918,22 @@ internal static class DesktopChecks
             return;
         }
         await CheckInputs();
+        await LoadDemo("随身唱片架", hasDecoration: false);
+        await Menu("settings");
+        await Scale(75);
+        await Click(".settings-close");
+        await Menu("desktop");
+        await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+        const string directoryRow = "[data-part=\"list.directory\"] .queue-row";
+        await Visible(directoryRow);
+        await MouseClick(directoryRow);
+        await Visible(".embedded-queue .return");
+        await MouseClick(".embedded-queue .return");
+        await Visible(directoryRow);
+        Check(await Js("document.querySelectorAll('.queue-dock .collection').length === 3"),
+            "随身唱片架在 75% 下同时显示三份列表，歌单可以进入和返回");
+        await Click(".desktop-bar [aria-label=退出桌面模式]");
+        await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
         await LoadDemo("机芯", hasDecoration: false);
         await Wait("part('play')?.parentElement.dataset.part === 'container.reel'");
         await Menu("settings");
