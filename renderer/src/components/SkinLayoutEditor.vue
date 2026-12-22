@@ -22,6 +22,8 @@ import { TEXT_SOURCES } from '@/skins/textBindings'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
 import { canUseStates, resolveState, statePosition } from '@/skins/states'
+import { canInput } from '@/skins/continuous'
+import SkinInputEditor from './skin-editor/SkinInputEditor.vue'
 import SkinStateEditor from './skin-editor/SkinStateEditor.vue'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
 import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
@@ -427,6 +429,7 @@ defineExpose({ requestClose })
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <SkinQueueEditor v-if="item?.kind === 'queue'" :item="item" @patch="patchLayer" />
+        <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
         <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
         <SkinStateEditor v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"
           :item="item" :layout="layout" :player="player" :assets="assets" :edits="edits" :preview="frame"

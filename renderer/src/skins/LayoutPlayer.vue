@@ -8,7 +8,7 @@ import { resolveState, statePosition, type StateValues } from './states'
 import { isButtonArt, useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
-import { musicFrameKey, resolvePose } from './bindings'
+import { BIND_SOURCES, musicFrameKey, resolvePose } from './bindings'
 import { lifecycleChanges } from './lifecycle'
 import { useSkinMotion } from './useSkinMotion'
 import { useDrawerDrag } from './useDrawerDrag'
@@ -256,10 +256,28 @@ const placed = computed(() => layout.items.map(item => {
     }
   })
   const bindings = disabled || editing || preview || item.kind === 'queue' ? undefined : activeBindings(item, player)
-  const clickable = bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
+  const config = item.input
+  const control = config && !disabled && !editing && !preview &&
+    (config.output.feedback !== 'progress' || player.hasDuration) ? {
+      config, dispatch,
+      get track() { return player.phase?.track },
+      snapshot() {
+        if (config.output.feedback === 'progress') {
+          const seconds = player.currentTime
+          return () => player.seekTo(seconds)
+        }
+        const { volume, muted } = player
+        return () => {
+          player.setVolume(volume)
+          if (muted && !player.muted) player.toggleMute()
+        }
+      },
+      get value() { return BIND_SOURCES[config.output.feedback].read(player, ratio) },
+    } : undefined
+  const clickable = !control && bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
   const handle = !editing && isDrawerHandle(item)
   return {
-    item: shown, bindings, clickable, handle, disabled, buttonArt, image, fill: state.FillColor,
+    item: shown, control, bindings, clickable, handle, disabled, buttonArt, image, fill: state.FillColor,
     get style() { return style.value }, get text() { return caption(item, textContext) },
   }
 }))
@@ -350,7 +368,7 @@ watch([canvas, visible], ([root], _, cleanup) => {
         <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
         <span v-else-if="text" class="caption" :title="text"
           :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
-        <PositionMap v-if="item.positionMap && art[item.positionMap]" :key="art[item.positionMap]" :fill="fill ?? item.colors?.FillColor"
+        <PositionMap v-if="!item.input && item.positionMap && art[item.positionMap]" :key="art[item.positionMap]" :fill="fill ?? item.colors?.FillColor"
           :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
           :disabled="item.kind === 'progress' && !player.hasDuration"
           @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />

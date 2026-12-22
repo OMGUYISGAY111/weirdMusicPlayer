@@ -78,7 +78,7 @@
 | 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 和 `parseSkinFolders` 定义可用素材并解析配置，`SkinView.vue` 解码后通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
 | 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
 | 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `PART_DEFINITIONS` 登记组件能力与新建尺寸，`SLIDER_COLORS` 声明滑杆局部配色，`parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
-| 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转，`skins/PositionMap.vue` 统一处理进度和音量的灰度取值与点亮 | 1 处计算 | ✅ 已收编 |
+| 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转，`skins/PositionMap.vue` 处理进度和音量的灰度点亮，采样见第 72 项 | 1 处计算 | ✅ 已收编 |
 | 37 | 皮肤按钮状态图 | `renderer/src/skins/artwork.ts` 的 `buttonKeys` 派生文件名，`ButtonArtwork.vue` 处理按下、悬停和普通图标的显示顺序 | 1 处选图 | ✅ 已收编 |
 | 38 | 皮肤随播放旋转 | `renderer/src/skins/layout.ts` 校验 `SpinRPM`，`SkinView.vue` 根据 `player.playing` 统一控制 `mp-spin` | 1 处动画 | ✅ 已收编 |
 | 39 | 皮肤缩放范围、按皮肤存档与拖动 | `renderer/src/stores/settings.ts` 的 `SKIN_SCALE`、`setSkinScale` 与 `skinFactor` 提供倍率，`components/QueuePlayer.vue` 的 `resizeSkin` 处理边缘拖动 | 1 处存档和范围校验 | ✅ 已收编 |
@@ -114,6 +114,7 @@
 | 69 | 动作参数来源 | `skins/interactions.ts` 的 `actionSources` 复用 `PLAYBACK_VARIABLES` 和当前实例的 `groupProgress`，`useProgress.ts` 的 `pointerPosition` 提供手势坐标，`QueuePanel.vue` 的 `activateRow` 向歌曲行事件传入当前项和选曲操作 | 由动作描述限制单位，编辑器、速查表与运行时共用 | ✅ 已收编 |
 | 70 | 播放器生命周期事件 | `playback/types.ts` 定义 `PlaybackPhase` 和 `isPlaybackActive`，`skins/lifecycle.ts` 的 `LIFECYCLE_EVENTS`、`lifecycleChanges`、`lifecycleOptions` 和 `readLifecycle` 统一事件判定和视觉动作范围 | 队列与独立播放共用判定，限时展开由 `useSkinMotion.ts` 按组取消 | ✅ 已收编 |
 | 71 | 图层条件属性与优先级 | `skins/states.ts` 的 `STATE_FIELDS`、`readStates`、`resolveState` 逐属性选取条件，`bindings.ts` 的 `poseDetails` 计算角度与不透明度，`usePlayer.ts` 的 `volumeIcon` 提供音量分档 | 正式布局、条件手势和编辑器共用判定，状态图沿用装饰图槽 | ✅ 已收编 |
+| 72 | 通用连续输入 | `skins/continuous.ts` 的 `INPUT_MODES`、`INPUT_HITS`、`readContinuous` 和 `dialRatio` 定义输入参数与角度映射，`interactions.ts` 的 `numericOutputs` 从数值动作派生，`ContinuousInput.vue` 处理捕获、键盘和取消，`positionMap.ts` 的 `readPixels` 和 `sampleGray` 共用灰度采样 | 滑杆和连续输入共用读图，动作沿用 `runActions` | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -245,6 +246,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'interface PlaybackPhase','type PlaybackStatus =','function isPlaybackActive\(','function groupOptions\(','const LIFECYCLE_EVENTS =','function lifecycleChanges\(','function lifecycleOptions\(','function readLifecycle\(','function scheduleClose\('
 # 71 图层条件属性与优先级
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const STATE_FIELDS =','const STATE_SLOTS =','function readStates\(','function resolveState\(','function poseDetails\(','function stateChanges\(','function statePosition\(','function canUseStates\(','const volumeIcon =','function conditionNamed\(','function layerImage\('
+# 72 连续输入与灰度像素
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const INPUT_MODES =','const INPUT_HITS =','const numericOutputs =','function canInput\(','function readContinuous\(','function dialRatio\(','function readPixels\(','function sampleGray\(','function alphaPath\(','const DRAG_THRESHOLD ='
 ```
 
 ### 重构的完成定义

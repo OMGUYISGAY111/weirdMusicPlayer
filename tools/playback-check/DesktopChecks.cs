@@ -253,6 +253,32 @@ internal static class DesktopChecks
                 """);
             await Wait($"document.querySelector('.skin-card .choose[aria-pressed=true]')?.title === {label}");
         }
+        async Task CheckInputs()
+        {
+            await LoadDemo("调音台");
+            await Menu("settings");
+            await Scale(75);
+            await Click(".settings-close");
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+            const string fader = "[data-input=\"shape.volume\"]";
+            await Visible(fader);
+            await MouseClick(fader, 0, -55);
+            await Wait("document.querySelector('[data-input=\"shape.volume\"]').ariaValueNow === '100'");
+            await MouseClick(fader, 0, 55);
+            await Wait("document.querySelector('[data-input=\"shape.volume\"]').ariaValueNow === '0'");
+            await MouseClick(fader);
+            Check(!await InRegion(368d / 580, .5) && await InRegion(561d / 580, .5),
+                "调音台在 75% 下推杆拖出两端仍可调节，右缘可命中，表面间隙穿透");
+            await Click(".desktop-bar [aria-label=退出桌面模式]");
+            await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
+        }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_INPUTS") == "1")
+        {
+            await Click(".settings-close");
+            await CheckInputs();
+            return;
+        }
         await Wait("document.querySelectorAll('.skin-card .thumbnail [data-state]').length === 3");
         await MouseClick(".skin-carousel .previous");
         await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]').title === '小 测试'");
@@ -891,6 +917,7 @@ internal static class DesktopChecks
             }
             return;
         }
+        await CheckInputs();
         await LoadDemo("机芯", hasDecoration: false);
         await Wait("part('play')?.parentElement.dataset.part === 'container.reel'");
         await Menu("settings");

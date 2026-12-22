@@ -568,6 +568,51 @@ test('固定封面和装饰图复用素材键，交互按钮保留原控件', ()
   assert.deepEqual(layout.items.map(p => p.source), [undefined, 'art-2', 'art-2'])
 })
 
+test('连续输入复用数值动作，按百分比或秒数换算，拒绝非数值动作和越界参数', async () => {
+  const { INPUT_MODES } = await vite.ssrLoadModule('/src/skins/continuous.ts')
+  const base = templateBase + '[Shape.pad]\nInput='
+  for (const mode of Object.keys(INPUT_MODES)) {
+    const { input } = layoutDocument(base + mode.toLowerCase()).layout.items.at(-1)
+    assert.equal(input.mode, mode)
+    assert.deepEqual(input.output.sequence(.4, input.maximum), ['SetVolume:40%'])
+  }
+  for (const [output, expected] of [['SeekTo', '25%'], ['SeekForward', '7.5'], ['VolumeDown', '7.5%']]) {
+    const { input } = layoutDocument(base + 'Relative\nOutput=' + output + '\nOutputMax=30').layout.items.at(-1)
+    assert.deepEqual(input.output.sequence(.25, input.maximum), [output + ':' + expected])
+    assert.deepEqual(input.output.sequence(NaN, input.maximum), [])
+  }
+  for (const bad of ['Script', 'Circular\nInputEnd=-135', 'Circular\nInputStart=-360', 'Vertical\nInputHit=foo',
+    'Wheel\nOutput=OpenPanel', 'Map\nInputStep=0', 'Relative\nInputGain=11', 'Wheel\nOutput=VolumeUp\nOutputMax=101']) {
+    assert.throws(() => layoutDocument(base + bad), /第 \d+ 行/)
+    const { issues, definitions } = readLayout(base + bad)
+    assert.match(issues.join(), /已忽略连续输入/)
+    assert.equal(definitions[0].layout.items.at(-1).input, undefined)
+  }
+  assert.throws(() => layoutDocument(templateBase + 'Input=Horizontal'), /不支持手势/)
+  const { layout } = layoutDocument(base + 'Map\nPositionMap=art-2.png')
+  assert.equal(layout.items.at(-1).positionMap, 'art-2')
+  assert.ok(imageSlots(layout, layout.items.at(-1)).some(([name]) => name === 'positionMap'))
+})
+
+test('环形正反方向、跨零、死区和接缝，以及透明处的灰度采样', async () => {
+  const { dialRatio } = await vite.ssrLoadModule('/src/skins/continuous.ts')
+  const { sampleGray, alphaPath } = await vite.ssrLoadModule('/src/skins/positionMap.ts')
+  assert.equal(dialRatio(0, 0, -135, 135), undefined)
+  assert.equal(dialRatio(0, -1, -135, 135), .5)
+  assert.equal(dialRatio(1, 1, 135, -135), 0)
+  assert.equal(dialRatio(-1, 1, 135, -135), 1)
+  assert.equal(dialRatio(0, -1, -90, 90), .5)
+  assert.equal(dialRatio(1, 10, -135, 135), 1)
+  assert.equal(dialRatio(-1, 10, -135, 135), 0)
+  assert.equal(dialRatio(.01, -1, 0, 360, .99), 1)
+  const pixels = { width: 3, height: 1, data: [0,0,0,255, 255,0,0,255, 127,0,0,0] }
+  assert.equal(alphaPath(pixels), 'M0 0H2v1H0Z')
+  assert.equal(sampleGray(pixels, 0, 0), 0)
+  assert.equal(sampleGray(pixels, .5, .5), 1)
+  assert.equal(sampleGray(pixels, .8, .3), undefined)
+  assert.equal(sampleGray(pixels, 1, .5), undefined)
+})
+
 test('灰度图滑杆校验用途和文件名，缺图保留布局，清空后恢复普通滑杆', () => {
   const ini = '[Window]\nWidth=320\nHeight=100\n[Play]\n[Progress]\nPositionMap=ART-1.PNG'
   const doc = layoutDocument(ini)

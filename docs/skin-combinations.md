@@ -32,6 +32,8 @@ node tools/ui-check/searchBar.mjs --skin-samples --chrome "C:\Program Files\Goog
 
 另用 `--skin-bindings` 替换 `--skin-samples` 可检查仪表编辑、输入校验、模拟隔离、反向、撤销、重做和单项解绑。保存和重扫使用模拟宿主，随后用浏览器播放本地 WAV，确认播放事件、定位到第 15 秒的请求和实际游标位置。随后修改表针角度，保存本机组件并跨皮肤插入，删除模板后重新打开皮肤，单击表盘验证静音和指针归位。加 `--screenshots` 可在 `artifacts/ui-check/meter-bindings.png` 查看编辑器，组件复用截图在 `artifacts/ui-check/component-templates.png`。
 
+用 `--skin-inputs` 打开「调音台」临时副本，检查参数修改、撤销、保存和重开。浏览器在 75% 倍率拖动旋钮和纵向推杆，检查单击互斥、相对拖动、灰度命中、滚轮、键盘、取消、切肤以及本地 WAV 的环形定位。宿主的 `desktop` 测试同时检查推杆边缘和两块表面之间的原生穿透。只跑这一项时，执行前在 PowerShell 设置 `$env:MP_CHECK_INPUTS='1'`，结束后用 `Remove-Item Env:MP_CHECK_INPUTS` 清除。
+
 用 `--skin-states` 打开「状态唱机」临时副本。模拟音量分档、静音与错误同时命中、状态图切换、优先级调整、解析和缓冲指示灯以及唱臂反向。临时图层叠加角度绑定和 CSS 动画，核对编辑器来源和浏览器合成读数。模拟宿主保存重开后，实际单击验证交互禁用与恢复，通过本地 WAV 验证播放和暂停。加 `--screenshots` 可查看 `artifacts/ui-check/state-deck.png`。
 
 用 `--skin-lifecycle` 检查「事件」的画布绑定、限时展开、撤销重做和模拟宿主保存重开。浏览器播放本地 WAV，验证独立播放、暂停、快进 30 秒、自然结束与自动切歌、连续切歌重新计时、手动打断和换肤取消。另用无效音频检查播放失败，通过派发媒体等待和恢复事件模拟缓冲灯，不依赖网络。

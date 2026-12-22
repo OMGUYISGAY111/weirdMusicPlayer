@@ -80,7 +80,7 @@ interface Controls {
 type Parameter =
   | { kind: 'row'; label: string; initial: string }
   | { kind: 'choice'; label: string; options: { value: string; label: string }[]; initial: string }
-  | { kind: 'number'; label: string; unit: 'seconds' | 'percent' | 'either'; initial: string; optional?: boolean; positive?: boolean }
+  | { kind: 'number'; feedback: 'volume' | 'progress'; label: string; unit: 'seconds' | 'percent' | 'either'; initial: string; optional?: boolean; positive?: boolean }
 type NumericParameter = Extract<Parameter, { kind: 'number' }>
 interface ActionSource {
   key: string
@@ -121,10 +121,10 @@ interface ActionDescription {
 }
 
 const volumeStep = {
-  kind: 'number', label: '步长', unit: 'percent', initial: VOLUME_STEP * 100 + '%', optional: true, positive: true,
+  kind: 'number', feedback: 'volume', label: '步长', unit: 'percent', initial: VOLUME_STEP * 100 + '%', optional: true, positive: true,
 } as const
 const seekStep = {
-  kind: 'number', label: '秒数', unit: 'seconds', initial: String(SEEK_SECONDS), optional: true, positive: true,
+  kind: 'number', feedback: 'progress', label: '秒数', unit: 'seconds', initial: String(SEEK_SECONDS), optional: true, positive: true,
 } as const
 const panels = Object.entries(PANEL_LABELS).map(([value, label]) => ({ value, label }))
 const percent = (value: string) => parseFloat(value) / 100
@@ -141,7 +141,7 @@ const actions = {
   Next: { label: '下一首', run: ({ player }) => { if (player.transport && player.canNext) player.next() } },
   ToggleMute: { label: '切换静音', run: ({ player }) => player.toggleMute() },
   SetVolume: {
-    label: '设置音量', parameter: { kind: 'number', label: '目标音量', unit: 'percent', initial: DEFAULT_VOLUME * 100 + '%' },
+    label: '设置音量', parameter: { kind: 'number', feedback: 'volume', label: '目标音量', unit: 'percent', initial: DEFAULT_VOLUME * 100 + '%' },
     run: ({ player }, value) => player.setVolume(percent(value)),
   },
   VolumeUp: {
@@ -161,7 +161,7 @@ const actions = {
     run: ({ player }, value) => player.seekTo(player.currentTime - Number(value)),
   },
   SeekTo: {
-    label: '跳转播放', parameter: { kind: 'number', label: '位置', unit: 'either', initial: '0' },
+    label: '跳转播放', parameter: { kind: 'number', feedback: 'progress', label: '位置', unit: 'either', initial: '0' },
     run: ({ player }, value) => {
       if (player.hasDuration) player.seekTo(value.endsWith('%') ? player.duration * percent(value) : Number(value))
     },
@@ -185,6 +185,21 @@ const actions = {
 type ActionName = keyof typeof actions
 const names = Object.keys(actions) as ActionName[]
 const descriptions: Record<ActionName, ActionDescription> = actions
+
+// 连续输入只从数值动作派生。增量动作在松手时提交一次，避免依赖设备采样率。
+export const numericOutputs = names.flatMap(name => {
+  const { label, parameter } = descriptions[name]
+  if (parameter?.kind !== 'number') return []
+  const percent = parameter.unit !== 'seconds'
+  return [{
+    name, label, feedback: parameter.feedback, incremental: !!parameter.positive,
+    unit: percent ? '%' : '秒', maximum: parameter.positive ? parseFloat(parameter.initial) : 100,
+    sequence(ratio: number, maximum: number): Sequence {
+      const value = ratio * maximum
+      return validAmount(parameter, value, percent) ? [`${name}:${value}${percent ? '%' : ''}`] : []
+    },
+  }]
+})
 
 export const MAX_ACTIONS = 8
 const groupActions = {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { decodeArtwork } from './artwork'
+import { readPixels, sampleGray } from './positionMap'
 
 const props = defineProps<{ url: string; fill?: string; ratio: number; disabled: boolean }>()
 const emit = defineEmits<{ change: [ratio: number] }>()
@@ -14,26 +14,11 @@ onBeforeUnmount(() => stop?.())
 // 父组件按图片 URL 重建实例。只在加载时回读一次，播放期间最多重绘 256 档。
 onMounted(async () => {
   try {
-    const image = await decodeArtwork(props.url, true)
-    const el = canvas.value
-    if (!el) return
-    const scale = Math.min(1, 1024 / Math.max(image.naturalWidth, image.naturalHeight))
-    el.width = Math.max(1, Math.round(image.naturalWidth * scale))
-    el.height = Math.max(1, Math.round(image.naturalHeight * scale))
-    const ctx = el.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(image, 0, 0, el.width, el.height)
-    const source = ctx.getImageData(0, 0, el.width, el.height)
+    const el = canvas.value!
+    const result = await readPixels(props.url, el)
+    if (!result || !canvas.value) return
+    const { ctx, source } = result
     const data = source.data
-    let min = 255, max = 0
-    for (let i = 0; i < data.length; i += 4) {
-      if (!data[i + 3]) continue
-      const gray = Math.round((data[i] + data[i + 1] + data[i + 2]) / 3)
-      data[i] = gray
-      min = Math.min(min, gray)
-      max = Math.max(max, gray)
-    }
-    if (min >= max) return
     pixels = source
     const frame = ctx.createImageData(el.width, el.height)
     const paint = (value: number) => {
@@ -54,11 +39,7 @@ onMounted(async () => {
 function sample(event: PointerEvent) {
   const el = canvas.value!
   if (!pixels || props.disabled || !event.isPrimary) return
-  const x = Math.floor(event.offsetX * pixels.width / el.clientWidth)
-  const y = Math.floor(event.offsetY * pixels.height / el.clientHeight)
-  if (x < 0 || y < 0 || x >= pixels.width || y >= pixels.height) return
-  const i = 4 * (y * pixels.width + x)
-  if (pixels.data[i + 3]) return pixels.data[i] / 255
+  return sampleGray(pixels, event.offsetX / el.clientWidth, event.offsetY / el.clientHeight)
 }
 function start(event: PointerEvent) {
   if (event.button !== 0) return

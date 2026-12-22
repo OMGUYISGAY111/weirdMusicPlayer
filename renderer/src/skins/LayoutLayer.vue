@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContinuousInput, { type InputControl } from './ContinuousInput.vue'
 import type { CSSProperties } from 'vue'
 import { DRAWER_PROGRESS, type SkinPart } from './layout'
 import type { Bindings } from './interactions'
@@ -6,6 +7,7 @@ import type { gestureDirective } from './gestures'
 import { StateButtonArt, useArtwork } from './artwork'
 
 interface Layer {
+  control?: InputControl
   item: SkinPart
   style: CSSProperties
   text: string | undefined
@@ -34,30 +36,37 @@ const art = useArtwork()
 
 <template>
   <TransitionGroup name="drawer" :css="!editing" @after-leave="afterLeave()" @before-leave="el => el.setAttribute('inert', '')">
-    <div v-for="{ item, style, text, bindings, clickable, handle, disabled, buttonArt, image, fill } in layers.get(parent)" :key="item.key" class="piece"
-      :data-container="item.kind === 'container' ? '' : undefined" :data-part="item.key"
-      :aria-disabled="disabled || undefined" :data-states="item.states ? '' : undefined"
-      v-gestures="bindings" :data-interactive="bindings ? '' : undefined"
-      :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
-      :aria-label="clickable ? text || item.key : undefined"
-      :data-group="item.group" :data-slide="item.closed ? style[DRAWER_PROGRESS] : undefined"
-      :data-drawer-content="!item.closed && item.group && drawerGroups.has(item.group) ? '' : undefined"
-      :data-pulling="pulling && pulling === item.group ? '' : undefined"
-      :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation, clipped: item.clip }"
-      v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
-      :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
-      :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
-      <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
-        <StateButtonArt v-if="buttonArt" :url="image">
-          <slot :item="item" :text="text" :handle="handle" :fill="fill" />
-        </StateButtonArt>
-        <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" />
+    <template v-for="{ item, style, text, bindings, clickable, handle, disabled, buttonArt, image, fill, control } in layers.get(parent)" :key="item.key">
+      <div class="piece"
+        :data-container="item.kind === 'container' ? '' : undefined" :data-part="item.key"
+        :aria-disabled="disabled || undefined" :data-states="item.states ? '' : undefined"
+        v-gestures="control ? undefined : bindings" :data-interactive="!control && bindings ? '' : undefined"
+        :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
+        :aria-label="clickable ? text || item.key : undefined"
+        :data-group="item.group" :data-slide="item.closed ? style[DRAWER_PROGRESS] : undefined"
+        :data-drawer-content="!item.closed && item.group && drawerGroups.has(item.group) ? '' : undefined"
+        :data-pulling="pulling && pulling === item.group ? '' : undefined"
+        :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation, clipped: item.clip }"
+        v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
+        :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
+        :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
+        <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
+          <StateButtonArt v-if="buttonArt" :url="image">
+            <slot :item="item" :text="text" :handle="handle" :fill="fill" />
+          </StateButtonArt>
+          <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" />
+        </div>
+        <!-- 子项相对外层定位，独立于装饰层的 CSS 变换和编辑态 inert。 -->
+        <LayoutLayer v-if="item.kind === 'container'" v-bind="$props" :parent="item.key" v-slot="child">
+          <slot v-bind="child" />
+        </LayoutLayer>
       </div>
-      <!-- 子项相对外层定位，独立于装饰层的 CSS 变换和编辑态 inert。 -->
-      <LayoutLayer v-if="item.kind === 'container'" v-bind="$props" :parent="item.key" v-slot="child">
-        <slot v-bind="child" />
-      </LayoutLayer>
-    </div>
+      <!-- 独立命中框跟随布局和抽屉，避免音量旋转反过来改变输入坐标。 -->
+      <ContinuousInput v-if="control" :item="item" :control="control" :bindings="bindings"
+        :data-slide="item.closed ? style[DRAWER_PROGRESS] : undefined" :data-pulling="pulling && pulling === item.group ? '' : undefined"
+        :data-drawer-content="!item.closed && item.group && drawerGroups.has(item.group) ? '' : undefined"
+        :style="{ left: style.left, top: style.top, width: style.width, height: style.height, zIndex: style.zIndex, translate: style.translate }" />
+    </template>
   </TransitionGroup>
 </template>
 
@@ -67,15 +76,15 @@ const art = useArtwork()
 [data-desktop-mask] { box-shadow: none; }
 .drawer-leave-active { pointer-events: none; }
 /* 只有展开坐标的内容不能跟随底板。保留节点，折返时沿用列表滚动位置。 */
-.piece[data-drawer-content]:is([data-pulling], .drawer-leave-active, .drawer-enter-from) {
+:is(.piece, .input-pad)[data-drawer-content]:is([data-pulling], .drawer-leave-active, .drawer-enter-from) {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
   /* 折返或失焦后，等底板吸附到展开位置再显示内容。 */
-  .piece[data-drawer-content]:not([data-pulling], .drawer-leave-active, .has-transition) {
+  :is(.piece, .input-pad)[data-drawer-content]:not([data-pulling], .drawer-leave-active, .has-transition) {
     transition: visibility 0s 120ms;
   }
-  .piece[data-slide] { transition: translate 120ms linear, --mp-drawer 120ms linear; }
+  :is(.piece, .input-pad)[data-slide] { transition: translate 120ms linear, --mp-drawer 120ms linear; }
   .piece.drawer-enter-active, .piece.drawer-leave-active { transition: filter 120ms ease; }
   .drawer-enter-from, .drawer-leave-to { filter: opacity(0); }
   :is(.drawer-enter-active, .drawer-leave-active) > .visual { transition: translate 120ms ease; }
@@ -106,7 +115,7 @@ const art = useArtwork()
   .piece.has-transition[data-states] > .visual {
     transition: background-color var(--mp-transition-duration) var(--mp-transition-easing);
   }
-  .piece[data-pulling] { transition: none !important; }
+  :is(.piece, .input-pad)[data-pulling] { transition: none !important; }
 }
 .visual {
   position: relative; width: 100%; height: 100%; display: grid;

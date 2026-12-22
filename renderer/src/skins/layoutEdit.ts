@@ -2,7 +2,7 @@ import { stateKey } from './states'
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
 import { allowsOverflow, canvasBox, parentName, partExtent } from './layoutGeometry'
-import { imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -227,6 +227,7 @@ export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
   if (item.inline) return []
   const { kind } = item
   const slots = [...(PART_DEFINITIONS[kind].images ?? [])]
+  if (item.input?.mode === 'Map') slots.push(positionMapSlot)
   if (item.hotspot) return slots.filter(([field]) => field === 'positionMap')
   if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
   if (kind === 'volume' || kind === 'mute') {

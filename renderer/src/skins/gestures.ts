@@ -2,6 +2,7 @@ import type { ObjectDirective } from 'vue'
 import { pointerPosition } from './useProgress'
 import type { Bindings, Sequence } from './interactions'
 
+export const DRAG_THRESHOLD = 8
 export const HOLD_MS = 550
 const DOUBLE_MS = 300
 export type GestureInput = ReturnType<typeof pointerPosition>
@@ -20,6 +21,7 @@ function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence
     window.clearTimeout(hold)
   }
   window.addEventListener('blur', cancel, { signal })
+  el.addEventListener('pointercancel', cancel, { signal })
   if (OnLongPress) {
     let x = 0, y = 0
     function release() { window.clearTimeout(hold) }
@@ -37,10 +39,10 @@ function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence
       }, HOLD_MS)
     }, { signal })
     el.addEventListener('pointermove', e => {
-      if (Math.hypot(e.clientX - x, e.clientY - y) > 8) release()
+      if (Math.hypot(e.clientX - x, e.clientY - y) > DRAG_THRESHOLD) release()
     }, { signal })
     el.addEventListener('pointerleave', release, { signal })
-    el.addEventListener('pointercancel', release, { signal })
+    el.addEventListener('lostpointercapture', release, { signal })
     el.addEventListener('pointerup', release, { signal })
   }
 
@@ -71,7 +73,7 @@ function listen(el: HTMLElement, bindings: Bindings, dispatch: (action: Sequence
         else button?.click()
       }, DOUBLE_MS)
     }, { capture: true, signal })
-    if (OnClick && el.getAttribute('role') === 'button') {
+    if (OnClick && el.matches('[role=button], [role=slider]')) {
       el.addEventListener('keydown', e => {
         if (e.key !== ' ' && e.key !== 'Enter') return
         e.preventDefault()

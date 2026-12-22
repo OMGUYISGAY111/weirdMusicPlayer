@@ -1,3 +1,4 @@
+import { readContinuous, type Continuous } from './continuous'
 import { canUseStates, STATE_SLOTS, stateKey, readStates, type StateRule, type StateIndex } from './states'
 import { readLifecycle, type Lifecycle } from './lifecycle'
 import { readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
@@ -35,7 +36,7 @@ export function layerImage(item: SkinPart | undefined, field: ImageField) {
 }
 export type ImageSlot = [keyof SkinAssets | ImageField, string]
 const layerImages: ImageSlot[] = [['source', '图层图片']]
-const positionMapSlot: ImageSlot = ['positionMap', '灰度位置图']
+export const positionMapSlot: ImageSlot = ['positionMap', '灰度位置图']
 
 interface PartDefinition {
   colors?: readonly ColorField[]
@@ -136,6 +137,7 @@ export interface SkinPart extends Box {
   clip?: boolean
   bindings?: Bindings
   states?: StateRule[]
+  input?: Continuous
   visibleWhen?: Condition
   openWhen?: Condition
   when?: Partial<Record<Gesture, Condition>>
@@ -336,10 +338,16 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       rows = undefined
       warn((error instanceof Error ? error.message : String(error)) + '，已使用原始列表行')
     }
+    let input: Continuous | undefined
+    try { input = readContinuous(kind, f) }
+    catch (error) {
+      if (!warn) throw error
+      warn(String(error) + '，已忽略连续输入')
+    }
     const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
-    const positionMap = supportsPositionMap(kind) ? DECORATIONS.find(key => key === map) : undefined
+    const positionMap = supportsPositionMap(kind) || input?.mode === 'Map' ? DECORATIONS.find(key => key === map) : undefined
     if (map && !positionMap) {
-      const reason = '仅限进度和音量，请选择装饰图 PNG'
+      const reason = '仅限进度、音量和灰度输入，请选择装饰图 PNG'
       if (!warn) f.invalid('positionmap', reason)
       else warn(`${f.values.at('positionmap')} PositionMap ${reason}`)
     }
@@ -384,7 +392,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
     return {
-      parent, clip, states,
+      parent, clip, states, input,
       rows, inline: kind === 'queue' && f.flag('inline', false),
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
@@ -436,7 +444,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (item.parent) continue
       // 同组普通图层只在展开后出现。纯装饰允许从画布边缘探出。
       if (item.group === fold.group && !item.closed) continue
-      if (!item.bindings && (item.kind === 'shape' || item.kind === 'image')) continue
+      if (!item.bindings && !item.input && (item.kind === 'shape' || item.kind === 'image')) continue
       const extent = partExtent(item, fold.group)
       if (width && extent.width > width) frame.invalid('closedwidth', `收起后 [${item.key}] 需要至少 ${extent.width} 像素宽`)
       if (height && extent.height > height) frame.invalid('closedheight', `收起后 [${item.key}] 需要至少 ${extent.height} 像素高`)

@@ -1,3 +1,4 @@
+import { INPUT_HITS, INPUT_MODES, canInput } from './continuous'
 import { STATE_FIELDS, STATE_SLOTS, stateFields, stateKey } from './states'
 import { LIFECYCLE_EVENTS, lifecycleOptions, SHOW_SECONDS } from './lifecycle'
 import { ROW_ACTIONS, ROW_COLORS, ROW_FIELDS, ROW_PRESETS } from './queueRows'
@@ -5,7 +6,7 @@ import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
 import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
-import { actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
+import { numericOutputs, actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
   DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
@@ -58,8 +59,20 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       note: '用于 skin.ini 的自由布局。可重复的组件用不同后缀命名。画布内必须保留可见的 [Play]。',
       rows: LAYOUT_PARTS.map(kind => entry(`[${kind}${repeatablePart(kind) ? '.1' : ''}]`, [
         PART_NAMES[kind], repeatablePart(kind) && '可重复', canBind(kind) && '手势', canHide(kind) && '条件显示',
-        canHotspot(kind) && '热区', canAnimate(kind) && '数值绑定',
+        canHotspot(kind) && '热区', canInput(kind) && '连续输入', canAnimate(kind) && '数值绑定',
       ].filter(Boolean).join(' · '))),
+    },
+    {
+      title: '连续输入', css: false,
+      note: '归一化为 0–1。环形从正上方顺时针计角。命中框不随图片旋转。增量动作松手提交，其他动作实时更新。',
+      rows: [
+        ...Object.entries(INPUT_MODES).map(([key, label]) => entry('Input=' + key, label)),
+        ...numericOutputs.map(o => entry('Output=' + o.name, o.label + (o.incremental ? ' · 上限 ' + o.maximum + o.unit : ''))),
+        ...Object.entries(INPUT_HITS).map(([key, label]) => entry('InputHit=' + key, label)),
+        entry('InputStart=-135', '起始角度'), entry('InputEnd=135', '结束角度'),
+        entry('InputStep=5', '滚轮和方向键步长，按满量程百分比'), entry('InputGain=0.25', '横拖一个组件宽度改变的比例'),
+        entry('OutputMax=30', '增量动作上限，单位为秒或百分数'), entry('PositionMap=art-1.png', '黑到白，透明处穿透'),
+      ],
     },
     {
       title: '事件与动作', css: false,
