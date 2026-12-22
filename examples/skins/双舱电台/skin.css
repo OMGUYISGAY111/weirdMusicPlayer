@@ -1,0 +1,54 @@
+/* 阳极氧化外壳、通风孔和两块内嵌面板。几何、命中和选中态由 skin.ini 管理。 */
+[data-part="shape.grille"] {
+  background-image: radial-gradient(circle, #090D13 1.25px, #343B44 1.7px, transparent 2px);
+  background-size: 6px 6px;
+  box-shadow: inset 0 1px 3px #0009, 0 1px #ffffff12;
+}
+[data-part="container.a"], [data-part="container.b"] {
+  background-image: linear-gradient(155deg, #1d252e 0%, #10151d 58%);
+  box-shadow: inset 0 1px 3px #000c, 0 1px #ffffff25, 0 0 0 1px #090c10;
+}
+[data-part="label.a-index"], [data-part="label.b-index"] {
+  box-shadow: inset 0 1px #ffffff69, 0 2px 5px #0007;
+}
+[data-state="playing"] [data-part="shape.lamp"] {
+  box-shadow: 0 0 9px #4efbd4;
+}
+[data-part="label.a-tab-disc"]:hover, [data-part="label.a-tab-info"]:hover,
+[data-part="label.a-tab-library"]:hover, [data-part="label.a-expand"]:hover,
+[data-part="label.a-collapse"]:hover { color: #ff925c; text-shadow: 0 0 9px #ff925c59; }
+[data-part="label.b-tab-disc"]:hover, [data-part="label.b-tab-info"]:hover,
+[data-part="label.b-tab-library"]:hover, [data-part="label.b-expand"]:hover,
+[data-part="label.b-collapse"]:hover { color: #63ddcc; text-shadow: 0 0 9px #63ddcc59; }
+
+/* 反光固定在转盘上方，封面随播放旋转。 */
+[data-part="shape.a-plate"], [data-part="shape.b-plate"] {
+  background-image: repeating-conic-gradient(#85909a 0deg 0.6deg, #1d252c 0.6deg 2.4deg);
+  box-shadow: 0 0 0 2px #0a0d11, 0 4px 12px #000a, inset 0 0 0 2px #22282e;
+}
+[data-part="shape.a-vinyl"], [data-part="shape.b-vinyl"] {
+  background-image:
+    radial-gradient(circle, transparent 63%, #080a0b 68%, #34393f 69%, #06070a 70%),
+    repeating-radial-gradient(circle, #03040588 0px 0.7px, #ffffff0a 1.3px 1.8px, transparent 2.6px),
+    conic-gradient(from 12deg, #0c0e11, #1f2226 36deg, #747b83 57deg, #171a1f 78deg, #06080a 108deg, #282d35 151deg, #0c0e11 184deg, #1f2226 216deg, #686f7a 237deg, #171a1f 258deg, #06080a 288deg, #282d35 331deg, #0c0e11);
+  box-shadow: 0 0 0 1px #000;
+}
+[data-part="shape.a-rim"], [data-part="shape.b-rim"] {
+  box-shadow: 0 0 0 2px #080a0c, 0 0 0 3px #ffffff1a, 0 0 0 6px #0a0b0d;
+}
+[data-part="shape.a-pin"], [data-part="shape.b-pin"] {
+  background-image: linear-gradient(140deg, #fff, #657381);
+  box-shadow: 0 0 0 3px #0d1218, 1px 2px 4px #0009;
+}
+[data-part="visualizer.a-meter"], [data-part="visualizer.b-meter"] {
+  box-shadow: 0 1px #ffffff20, 0 0 0 2px #06080a;
+}
+[data-part="play"] {
+  color: #15181c;
+  background-image: linear-gradient(#ffad74, #ff7840);
+  box-shadow: inset 0 1px #fff6, 0 0 0 3px #11171b, 0 1px 0 4px #ffffff18;
+}
+[data-part="previous"]:hover, [data-part="next"]:hover, [data-part="play"]:hover {
+  filter: brightness(1.15);
+  scale: 1.05;
+}

@@ -159,6 +159,34 @@ test('页面、详情与效果按最近的独立容器隔离，复制组件只�
   assert.equal(parseTemplate(captureTemplate(doc, find('container.deck-1'))).root.local.initialPage, 'cover')
 })
 
+test('双舱电台示例默认分屏，切换到双歌单时两个舱各自选曲', async () => {
+  const { createLocalState, localConfigs, directoryScope, playlistScope } = await vite.ssrLoadModule('/src/skins/localState.ts')
+  const { VISUALIZERS } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const ini = readFileSync(new URL('../../examples/skins/双舱电台/skin.ini', import.meta.url), 'utf8')
+  const { definitions, issues } = readLayout(ini)
+  assert.deepEqual(issues, [])
+  const { layout } = definitions[0]
+  const configs = localConfigs(layout)
+  const decks = []
+  for (const key of ['a', 'b']) {
+    const scope = 'container.' + key
+    const items = layout.items.filter(p => p.scope === scope)
+    const local = createLocalState(items, configs.get(scope), Object.keys(VISUALIZERS))
+    const find = name => items.find(p => p.key === name)
+    assert.equal(local.page, key === 'a' ? 'disc' : 'library')
+    await runActions(find('label.' + key + '-tab-library').bindings.OnClick, { local })
+    assert.equal(local.page, 'library')
+    const browse = (source, id, scope) => runActions(
+      items.find(p => p.rows?.collection.source === source).bindings.OnRowActivate,
+      { local, row: { id, scope, valid: () => true, pick: () => assert.fail('选中不应播放') } })
+    await browse('playlists', key, directoryScope)
+    await browse('local', 'song', playlistScope(key))
+    decks.push(local)
+  }
+  assert.deepEqual(decks.map(d => d.playlist), ['a', 'b'])
+  assert.deepEqual(decks.map(d => d.selection), ['a', 'b'].map(key => ({ id: 'song', scope: playlistScope(key) })))
+})
+
 test('跨组件页面跳转、非法持久化项、遮挡播放键和错误行来源给出诊断', () => {
   const base = templateBase + '[Container.c]\nWidth=180\nHeight=120\nLocalState=1\n'
   const child = '[Container.inner]\nParent=c\nWidth=120\nHeight=80\n[Label.item]\nParent=inner\nPage=我的歌单\n'
