@@ -35,7 +35,7 @@ export function lifecycleChanges(before: PlaybackPhase, after: PlaybackPhase): E
 
 export function lifecycleOptions(items: SkinPart[], exampleGroup?: string) {
   const choices: VisualAction[] = []
-  if (exampleGroup || items.some(p => p.kind === 'visualizer')) choices.push({ ...NEXT_EFFECT, kind: 'effect' })
+  if (exampleGroup || items.some(p => p.kind === 'visualizer' && p.scope === 'window')) choices.push({ ...NEXT_EFFECT, kind: 'effect' })
   for (const group of groupsFor(items, exampleGroup)) {
     for (const option of groupOptions(group)) choices.push({ ...option, kind: 'group', group })
     choices.push({

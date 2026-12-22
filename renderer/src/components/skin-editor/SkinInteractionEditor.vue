@@ -18,7 +18,7 @@ function setCondition(key: string, previous: string | undefined, event: Event) {
 }
 
 const rowEvent = computed(() => !!(item.inline && item.rows))
-const actions = computed(() => actionOptions(items).filter(a => rowEvent.value || a.parameter?.kind !== 'row'))
+const actions = computed(() => actionOptions(items, undefined, item).filter(a => rowEvent.value || a.parameter?.kind !== 'row'))
 function describe(key: string, wait: boolean) {
   const option = actions.value.find(a => a.name === key || (a.parameter && key.startsWith(a.name + ':')))!
   const param = option.parameter

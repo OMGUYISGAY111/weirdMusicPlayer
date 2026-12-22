@@ -1,3 +1,4 @@
+import { DETAIL_WHEN, readLocalConfig, readPage, localConfigs, pagesFor, type LocalConfig } from './localState'
 import { readContinuous, type Continuous } from './continuous'
 import { canUseStates, STATE_SLOTS, stateKey, readStates, type StateRule, type StateIndex } from './states'
 import { readLifecycle, type Lifecycle } from './lifecycle'
@@ -8,7 +9,7 @@ import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeomet
 import { PANEL_LABELS, type FeatureId } from '../features/registry'
 import type { IniSections, SkinAssets } from './external'
 import { isButtonArt } from './artwork'
-import { opensGroup, readInteractions, type Bindings, type Condition, type Gesture } from './interactions'
+import { canHide, opensGroup, readInteractions, type Bindings, type Condition, type Gesture } from './interactions'
 
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
 const MAX_CONTAINERS = 8
@@ -69,7 +70,7 @@ const parts = {
   play: { name: '播放' },
   previous: { name: '上一首' },
   next: { name: '下一首' },
-  cover: { name: '封面', animate: true, images: [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']] },
+  cover: { name: '封面', repeatable: true, animate: true, images: [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']] },
   title: { name: TEXT_SOURCES.title.name, text: true, images: layerImages },
   artist: { name: TEXT_SOURCES.artist.name, text: true, images: layerImages },
   currenttime: { name: TEXT_SOURCES.currenttime.name, text: true, images: layerImages },
@@ -88,12 +89,12 @@ const parts = {
   list: { name: '列表', repeatable: true, size: [300, 168], colors: ROW_COLORS },
   container: { name: '容器', repeatable: true, size: [160, 96], images: layerImages },
   surface: { name: '独立表面', repeatable: true, images: layerImages },
-  visualizer: { name: '音乐可视化' },
+  visualizer: { name: '音乐可视化', repeatable: true },
   toggle: {
     name: '分组开关', repeatable: true, hotspot: true,
     images: [['source', '展开图'], ['closedSource', '收起图']],
   },
-  effects: { name: '效果选择' },
+  effects: { name: '效果选择', repeatable: true },
   stop: { name: '停止', hotspot: true },
   minimize: { name: '最小化', hotspot: true },
   close: { name: '关闭窗口', hotspot: true },
@@ -134,6 +135,10 @@ interface Box {
   background?: string
 }
 export interface SkinPart extends Box {
+  scope: string
+  local?: LocalConfig
+  page?: string
+  detailWhen?: keyof typeof DETAIL_WHEN
   parent?: string
   clip?: boolean
   bindings?: Bindings
@@ -170,6 +175,7 @@ export interface SkinPart extends Box {
   source?: Decoration
 }
 export interface SkinLayout extends Box {
+  local: LocalConfig
   lifecycle?: Lifecycle
   items: SkinPart[]
   split: boolean
@@ -396,8 +402,21 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
+    const local = kind === 'container' && f.flag('localstate', false) ? readLocalConfig(f.values) : undefined
+    if (kind === 'container' && !local) {
+      for (const key of ['remember', 'initialpage']) {
+        if (f.values.get(key)) f.invalid(key, '请先为容器开启 LocalState=1')
+      }
+    }
+    const page = readPage(f.values, 'page')
+    const detail = f.values.get('detailwhen')?.toLowerCase()
+    const detailWhen = detail ? (Object.keys(DETAIL_WHEN) as (keyof typeof DETAIL_WHEN)[]).find(k => k === detail) : undefined
+    if (detail && !detailWhen) f.invalid('detailwhen', '请使用 Open 或 Closed')
+    if (!canHide(kind) && (page || detailWhen)) f.invalid(page ? 'page' : 'detailwhen', '此图层必须始终可见')
     return {
       parent, clip, states, input,
+      scope: container?.local ? container.key : container?.scope ?? 'window',
+      local, page, detailWhen,
       rows, inline: kind === 'list' || (kind === 'queue' && f.flag('inline', false)),
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
@@ -414,6 +433,11 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   }
   if (!items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
+  const layout = { ...canvas, items, local: readLocalConfig(frame.values), alphaClip, fold }
+  for (const [key, config] of localConfigs(layout)) {
+    if (config.initialPage && !pagesFor(items, key).includes(config.initialPage))
+      fields(key).invalid('initialpage', '本组件没有该页面 ' + config.initialPage)
+  }
   readInteractions(items, sections, warn)
   const lifecycle = readLifecycle(items, sections, warn)
   for (const item of items) {
@@ -425,7 +449,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     // 父级可以滑动，但任一端的播放键都不能被更外层的裁切框遮住。
     let left = item.x, top = item.y, right = left + item.width, bottom = top + item.height
     for (const p of path) {
-      if (p.visibleWhen || (p.group && !p.closed) ||
+      if (p.page || p.detailWhen || p.visibleWhen || (p.group && !p.closed) ||
           (p.clip && (left < 0 || top < 0 || right > p.width || bottom > p.height)))
         fields(item.key).invalid('parent', '播放必须始终可见')
       left += Math.min(p.x, p.closed?.x ?? p.x)
@@ -466,5 +490,5 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       }
     }
   }
-  return { ...canvas, items, alphaClip, split: !alphaClip && surfaces.length > 0, fold, lifecycle }
+  return { ...layout, split: !alphaClip && surfaces.length > 0, fold, lifecycle }
 }

@@ -80,6 +80,7 @@ export function newLayerKey(used: Set<string>, kind: SkinPart['kind'], preferred
     if (used.has(kind)) throw new Error('已有「' + PART_NAMES[kind] + '」图层，无法重复添加')
     return kind
   }
+  if (!preferred && ['cover', 'visualizer', 'effects'].includes(kind) && !used.has(kind)) return kind
   if (preferred && !used.has(preferred)) return preferred
   let index = 1
   const prefix = preferred && preferred !== kind && !/^[^.]+\.\d+$/.test(preferred)

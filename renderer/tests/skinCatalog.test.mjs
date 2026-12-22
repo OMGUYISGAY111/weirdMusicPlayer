@@ -134,6 +134,94 @@ test('模板缺图、单例冲突、容器过小或外部依赖给出诊断，�
   assert.deepEqual(readTemplates(null), [])
 })
 
+test('页面、详情与效果按最近的独立容器隔离，复制组件只重写父级引用', async () => {
+  const { createLocalState, localVisible, localConfigs } = await vite.ssrLoadModule('/src/skins/localState.ts')
+  const { VISUALIZERS } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const deck = parseTemplate(COMPONENT_TEMPLATES.find(t => t.name === '三页播放器').ini)
+  let doc = layoutDocument(templateBase)
+  for (let i = 0; i < 2; i++) doc = layoutDocument(insertTemplate(doc, undefined, {}, deck).text)
+  const { items } = doc.layout
+  const configs = localConfigs(doc.layout)
+  const build = scope => createLocalState(items.filter(p => p.scope === scope), configs.get(scope), Object.keys(VISUALIZERS))
+  const first = build('container.deck'), second = build('container.deck-1')
+  const find = key => items.find(p => p.key === key)
+  assert.equal(find('cover.art-1').scope, 'container.deck-1')
+  assert.equal(first.page, 'cover')
+  await runActions(find('label.infotab').bindings.OnClick, { local: first })
+  assert.equal(first.page, 'info')
+  assert.equal(localVisible(find('label.clock'), first), false)
+  await runActions(find('label.details').bindings.OnClick, { local: first })
+  assert.ok(localVisible(find('label.clock'), first))
+  assert.equal(second.page, 'cover')
+  assert.equal(second.details, false)
+  await runActions(['CloseDetails', 'OpenDetails', 'SetPage:lists'], { local: first })
+  assert.ok(first.details && !localVisible(find('label.clock'), first))
+  assert.equal(parseTemplate(captureTemplate(doc, find('container.deck-1'))).root.local.initialPage, 'cover')
+})
+
+test('跨组件页面跳转、非法持久化项、遮挡播放键和错误行来源给出诊断', () => {
+  const base = templateBase + '[Container.c]\nWidth=180\nHeight=120\nLocalState=1\n'
+  const child = '[Container.inner]\nParent=c\nWidth=120\nHeight=80\n[Label.item]\nParent=inner\nPage=我的歌单\n'
+  const doc = layoutDocument(base + 'InitialPage=我的歌单\n' + child)
+  assert.equal(doc.layout.items.at(-1).scope, 'container.c')
+  for (const bad of ['Remember=page,__proto__', 'InitialPage=missing', 'Page=bad,page', 'DetailWhen=yes',
+    child + '[Label.tab]\nOnClick=SetPage:我的歌单', '[Label.x]\nOnClick=SelectItem:@item.id',
+    '[List.x]\nOnRowActivate=BrowsePlaylist:@item.id', '[Play]\nPage=p', 'Page=p\n[Play]\nParent=c',
+    'DetailWhen=Closed\n[Play]\nParent=c']) {
+    assert.throws(() => layoutDocument(base + bad), /第 \d+ 行/, bad)
+  }
+  const fallback = readLayout(base + child + '[Label.tab]\nOnClick=SetPage:我的歌单\nOnLongPress=ToggleDetails')
+  assert.match(fallback.issues.join(), /OnClick/)
+  assert.deepEqual(fallback.definitions[0].layout.items.at(-1).bindings, { OnLongPress: ['ToggleDetails'] })
+})
+
+test('联动只接收仍有效的行，歌单变化清空选中，速查与两种导出复用实际双栏模板', async () => {
+  const { referenceSections, referenceText } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const { directoryScope, playlistScope } = await vite.ssrLoadModule('/src/skins/localState.ts')
+  const ini = COMPONENT_TEMPLATES.find(t => t.name === '双栏歌单').ini
+  const { items } = parseTemplate(ini)
+  const local = {}
+  const activate = (source, id, scope, valid = true) => runActions(
+    items.find(p => p.rows?.collection.source === source).bindings.OnRowActivate,
+    { local, row: { id, scope, valid: () => valid, pick: () => assert.fail('浏览不应播放') } })
+  await activate('playlists', 'A', directoryScope)
+  await activate('local', 'X', playlistScope('A'))
+  await activate('playlists', 'B', directoryScope, false)
+  assert.deepEqual(local.selection, { id: 'X', scope: playlistScope('A') })
+  assert.equal(local.playlist, 'A')
+  await activate('playlists', 'B', directoryScope)
+  assert.equal(local.selection, undefined)
+  const sections = referenceSections(items, [], {}, '')
+  for (const format of ['md', 'txt']) {
+    const text = referenceText(sections, format).replaceAll('\r\n', '\n')
+    assert.ok(text.includes(ini.trim().replaceAll('\r\n', '\n')))
+    assert.ok(text.includes('Remember=page,playlist') && text.includes('DataSource=local'))
+  }
+})
+
+test('本机偏好按皮肤与容器隔离，仅恢复明确勾选且仍有效的状态，损坏存档或拒绝存储时安全回退', async () => {
+  const { componentPreference } = await vite.ssrLoadModule('/src/stores/settings.ts')
+  const { createLocalState, LOCAL_FIELDS } = await vite.ssrLoadModule('/src/skins/localState.ts')
+  const { VISUALIZERS } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const storage = new Map()
+  globalThis.window = { localStorage: { setItem: (k, v) => storage.set(k, v), getItem: k => storage.get(k) ?? null } }
+  const pref = componentPreference('external:a', 'container.x')
+  const items = layoutDocument(templateBase + '[Label.a]\nPage=cover\n[Label.b]\nPage=info').layout.items
+  const restore = remember => createLocalState(items, { remember }, Object.keys(VISUALIZERS), pref.read())
+  const data = { page: 'info', details: true, effect: 'vortex', playlist: 'MyList', selection: { id: '1', scope: 'playlist:MyList' } }
+  pref.save(data)
+  assert.deepEqual(restore(Object.keys(LOCAL_FIELDS)), data)
+  assert.deepEqual(restore(['details']), { page: 'cover', details: true, effect: 'bars' })
+  assert.equal(componentPreference('external:b', 'container.x').read(), null)
+  assert.equal(componentPreference('external:a', 'container.y').read(), null)
+  pref.save({ ...data, page: 'gone', effect: 'bad', selection: {} })
+  assert.deepEqual(restore(['page', 'effect', 'selection']), restore([]))
+  window.localStorage.getItem = () => '{'
+  window.localStorage.setItem = () => { throw Error('quota') }
+  assert.equal(restore(['page']).page, 'cover')
+  assert.doesNotThrow(() => pref.save(data))
+})
+
 test('动态文本沿用播放器状态、旧图层读法和功能上下文，缺少队列时使用备用文本', async () => {
   const { caption, TEXT_SOURCES } = await vite.ssrLoadModule('/src/skins/textBindings.ts')
   const player = { displayTitle: '春天', displayArtist: '乐队', currentTime: 24, duration: 60, playing: true }

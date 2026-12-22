@@ -1,5 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { host, hostBridge } from '@/bridge/host'
+import { directoryScope, playlistScope, queueScope } from '@/skins/localState'
+import { playlistRow } from '@/skins/queueRows'
 import { usePlaylistStore } from '@/stores/playlist'
 import { useSettingsStore } from '@/stores/settings'
 import { PLAYBACK_MODES } from '@/playlist/modes'
@@ -87,6 +89,15 @@ export function useQueueFeatures() {
     },
     queue: {
       get label() { return playlist.queueName },
+      lookupRow(scope: string, id: string) {
+        if (scope === directoryScope) {
+          const record = playlist.playlists.find(list => list.id === id)
+          return record && playlistRow(record)
+        }
+        const items = scope === queueScope(playlist.playerListId) ? playlist.state.items :
+          playlist.playlists.find(list => playlistScope(list.id) === scope)?.items
+        return items?.find(track => track.id === id)
+      },
       get sourcePlaylist() { return playlist.queueSource },
       get hint() { return playlist.state.items.length + ' 首' },
       get title() {

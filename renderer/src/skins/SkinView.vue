@@ -10,7 +10,7 @@ import type { Skin } from './types'
 import type { SkinPlayer } from './usePlayer'
 import LayoutPlayer from './LayoutPlayer.vue'
 
-const props = defineProps<{ skin: Skin; player: SkinPlayer; cssEnabled?: boolean; desktop?: boolean; draftCss?: string; editing?: boolean }>()
+const props = defineProps<{ skin: Skin; player: SkinPlayer; cssEnabled?: boolean; desktop?: boolean; draftCss?: string; editing?: boolean; editKey?: string }>()
 const emit = defineEmits<{ artworkSizes: [sizes: ArtworkSizes] }>()
 const { ratio } = useProgress(props.player)
 const state = computed(() => cssState(props.player))
@@ -74,7 +74,7 @@ const skinStyle = computed(() => {
   <component :is="view" :key="skin.id" :player="player"
     :data-mp-css="scope" :data-state="state" :data-muted="String(player.silent)" :data-desktop="String(!!desktop)"
     :class="{ skin: !!scope, 'is-playing': player.playing }"
-    v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout, editing: props.editing, preview: props.draftCss !== undefined } : {}"
+    v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout, skinId: skin.id, editing: props.editing, editKey: props.editKey, preview: props.draftCss !== undefined } : {}"
     :style="skinStyle" :data-skin-accent="colors?.Accent" :data-skin-assets="Object.keys(artwork).join(' ') || undefined">
     <template v-if="$slots.mode" #mode><slot name="mode" /></template>
     <template v-if="$slots.actions" #actions><slot name="actions" /></template>

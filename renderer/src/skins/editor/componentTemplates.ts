@@ -8,6 +8,8 @@ import track from './templates/track.ini?raw'
 import pulse from './templates/pulse.ini?raw'
 import covers from './templates/covers.ini?raw'
 import directory from './templates/directory.ini?raw'
+import pages from './templates/pages.ini?raw'
+import linked from './templates/linked.ini?raw'
 import retro from './templates/retro.ini?raw'
 import queue from './templates/queue.ini?raw'
 import lights from './templates/lights.ini?raw'
@@ -20,6 +22,8 @@ export const COMPONENT_TEMPLATES = [
   { name: '复古歌曲列表', ini: retro, tip: '单击选中，双击播放。跟随队列定位当前歌曲。' },
   { name: '横向封面列表', ini: covers, tip: '横向滚动封面。可切换为指定歌单。' },
   { name: '歌单目录', ini: directory, tip: '点击进入歌单，右侧按钮直接播放。' },
+  { name: '三页播放器', ini: pages, tip: '切换封面、歌曲信息和歌单。点时间详情展开或收起，封面页可切换可视化效果。' },
+  { name: '双栏歌单', ini: linked, tip: '左栏浏览，右栏选中歌曲。独立播放键开始播放，每份组件单独记住选择。' },
   { name: '节拍灯', ini: pulse, tip: '点模拟播放，观察频段和节拍推动灯光。' },
   { name: '分段音量灯', ini: lights, tip: '每段对应 20% 音量。' },
 ]
@@ -89,8 +93,10 @@ export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefine
   let text = doc.text
   for (const part of items) {
     const fields = layerFields(sections, part)
-    if (part === root) Object.assign(fields, placement)
-    else fields.Parent = parentName(keys.get(part.parent!))
+    if (part === root) {
+      Object.assign(fields, placement)
+      if (root.kind === 'container' && !sections.get(root.key)!.entries.has('localstate')) Object.assign(fields, { LocalState: 1 })
+    } else fields.Parent = parentName(keys.get(part.parent!))
     text = appendSection(text, keys.get(part.key)!, fields)
   }
   return { text, key: keys.get(root.key)! }

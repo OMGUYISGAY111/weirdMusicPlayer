@@ -1,3 +1,5 @@
+import { DETAIL_WHEN, LOCAL_FIELDS } from './localState'
+import linked from './editor/templates/linked.ini?raw'
 import { INPUT_HITS, INPUT_MODES, canInput } from './continuous'
 import { STATE_FIELDS, STATE_SLOTS, stateFields, stateKey } from './states'
 import { LIFECYCLE_EVENTS, lifecycleOptions, SHOW_SECONDS } from './lifecycle'
@@ -132,6 +134,40 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       ],
     },
     {
+      title: '局部状态与联动', css: false,
+      note: '状态由最近开启独立状态的父容器管理，未指定时属于当前画布。预览不读写偏好。页面和详情条件与原显示条件同时生效，不能隐藏播放键。',
+      rows: [
+        entry('LocalState=1', '写在容器上，子图层共用页面、歌单、选中项、详情和可视化效果。复制容器后分别控制。'),
+        entry('Page=info', '所属页面 · 同名图层一起显示，留空跨页显示。页面名使用文字、数字、下划线或短横线。'),
+        entry('InitialPage=info', '画布或独立容器的初始页面，默认第一项 Page。'),
+        entry('OnClick=SetPage:info', '切换到同一组件内已有的页面。导航按钮通常不填 Page。'),
+        ...Object.entries(DETAIL_WHEN).map(([key, label]) => entry('DetailWhen=' + key, label + '显示 · OnClick=ToggleDetails 切换')),
+        entry('Remember=page,playlist', '在画布或独立容器中逐项选择本机偏好，默认不存。可选 ' +
+          Object.entries(LOCAL_FIELDS).map(([key, label]) => key + '（' + label + '）').join('、')),
+        entry('OnRowActivate=BrowsePlaylist:@item.id', '全部歌单 · 只浏览，联动同一组件的 DataSource=local。'),
+        entry('OnRowActivate=SelectItem:@item.id,OpenDetails', '选中但不播放。用 TextBind=LocalTitle 或 LocalArtist 显示选中歌曲。'),
+        entry(linked.trim().replaceAll('\r\n', '\n'), '双栏歌单组件 · 调整容器位置后放入已有画布。'),
+      ],
+    },
+    {
+      title: '集合与列表', css: false,
+      note: '在 [List.名称] 下选数据来源。目录默认进入歌单，独立播放键从第一首播放。RowLayout 用逗号分字段、竖线换行，最多两行。旧 [Queue] 用 Inline 开启内嵌队列。',
+      rows: [
+        ...Object.entries(COLLECTIONS).map(([key, label]) => entry('DataSource=' + key, '列表 · ' + label)),
+        ...Object.entries(ROW_DIRECTIONS).map(([key, label]) => entry('Direction=' + key, '列表 · ' + label)),
+        entry('PlaylistId=', '指定歌单的本机 ID，可在编辑器按名称选择'),
+        entry('RowWidth=128', '横向列表项目宽度'), entry('RowGap=4', '项目间距'),
+        entry('RowButton=1', '独立播放键，目录中播放该歌单第一首'),
+        ...Object.entries(ROW_FIELDS).map(([key, field]) => entry('RowLayout=' + key, '列表项 · ' + field.name)),
+        entry('Inline=1', '队列 · 在画布内显示列表'),
+        ...Object.entries(ROW_PRESETS).map(([name, value]) =>
+          entry('RowLayout=' + value, '内嵌队列 · ' + name + '，可选 ' + Object.keys(ROW_FIELDS).join('、'))),
+        entry('RowHeight=44\nRowCover=1', '自定义列表行 · 最小行高与歌曲封面'),
+        ...Object.entries(ROW_ACTIONS).map(([key, label]) => entry('RowAction=' + key, '自定义列表行 · ' + label)),
+        ...ROW_COLORS.map(field => entry(field.key + '=' + field.fallback, '自定义列表行 · ' + field.label)),
+      ],
+    },
+    {
       title: '布局示例', css: false,
       note: '以下是 skin.ini 片段。位置和尺寸按设计画布的像素填写，具体值按图层调整。',
       rows: [
@@ -147,18 +183,6 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
-        ...Object.entries(COLLECTIONS).map(([key, label]) => entry('DataSource=' + key, '列表 · ' + label)),
-        ...Object.entries(ROW_DIRECTIONS).map(([key, label]) => entry('Direction=' + key, '列表 · ' + label)),
-        entry('PlaylistId=', '指定歌单的本机 ID，可在编辑器按名称选择'),
-        entry('RowWidth=128', '横向列表项目宽度'), entry('RowGap=4', '项目间距'),
-        entry('RowButton=1', '独立播放键，目录中播放该歌单第一首'),
-        ...Object.entries(ROW_FIELDS).map(([key, field]) => entry('RowLayout=' + key, '列表项 · ' + field.name)),
-        entry('Inline=1', '队列 · 在画布内显示列表'),
-        ...Object.entries(ROW_PRESETS).map(([name, value]) =>
-          entry('RowLayout=' + value, '内嵌队列 · ' + name + '，可选 ' + Object.keys(ROW_FIELDS).join('、'))),
-        entry('RowHeight=44\nRowCover=1', '自定义列表行 · 最小行高与歌曲封面'),
-        ...Object.entries(ROW_ACTIONS).map(([key, label]) => entry('RowAction=' + key, '自定义列表行 · ' + label)),
-        ...ROW_COLORS.map(field => entry(field.key + '=' + field.fallback, '自定义列表行 · ' + field.label)),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),
         entry('Source=art-1.png\nClosedSource=art-2.png', '分组开关 · 展开图和收起图，省略收起图时沿用展开图'),
         entry(`Group=${group}`, '把图层加入分组'),

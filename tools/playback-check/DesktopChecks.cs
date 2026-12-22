@@ -925,6 +925,30 @@ internal static class DesktopChecks
             return;
         }
         await CheckInputs();
+        // 直接使用编辑器内置的两份模板，在独立 profile 内组合出可点按的布局。
+        var localDemo = Directory.CreateDirectory(Path.Combine(form.Options.UserDataDir, "local-demo")).FullName;
+        var templates = Path.Combine("renderer", "src", "skins", "editor", "templates");
+        File.WriteAllText(Path.Combine(localDemo, "skin.ini"),
+            "[Skin]\nName=组件联动\n[Window]\nWidth=724\nHeight=244\n[Play]\nX=14\nY=188\n[More]\nX=668\nY=194\n" +
+            File.ReadAllText(Path.Combine(templates, "pages.ini")) + "\n" +
+            File.ReadAllText(Path.Combine(templates, "linked.ini")).Replace("[Container.browser]", "[Container.browser]\nX=292"));
+        await LoadDemo("组件联动", hasDecoration: false, source: localDemo);
+        await Menu("desktop");
+        await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+        await MouseClick("[data-part=\"label.infotab\"]");
+        await MouseClick("[data-part=\"label.details\"]");
+        await Wait("!!part('label.clock')?.getClientRects().length && part('label.clock').innerText.includes('/')");
+        await Visible("[data-part=\"list.directory\"] .queue-row");
+        await MouseClick("[data-part=\"list.directory\"] .queue-row");
+        await Wait("!!part('list.directory')?.querySelector('.selected') && !part('list.songs')?.innerText.includes('请选择歌单')");
+        await MouseClick("[data-part=\"label.listtab\"]");
+        await Visible("[data-part=\"list.library\"] .queue-row");
+        await MouseClick("[data-part=\"label.infotab\"]");
+        await Wait("!!part('label.clock')?.getClientRects().length && part('label.clock').innerText.includes('/')");
+        Check(await Js("!!part('list.directory')?.querySelector('.selected') && !part('list.directory')?.querySelector('.return')"),
+            "桌面模板切页保留详情，双栏歌单只在另一栏显示歌曲");
+        await Click(".desktop-bar [aria-label=退出桌面模式]");
+        await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
         await LoadDemo("随身唱片架", hasDecoration: false);
         await Menu("settings");
         await Scale(75);

@@ -6,10 +6,12 @@ import { statusView } from '@/playlist/presentation'
 import type { RowSelection } from '@/skins/interactions'
 import type { SkinPlayer } from '@/skins/usePlayer'
 import QueueRows from './QueueRows.vue'
+import { type LocalState, directoryScope, playlistScope, queueScope } from '@/skins/localState'
 import { playlistRow, type QueueRows as RowSettings } from '@/skins/queueRows'
 import { formatTimecode } from '@/lib/format'
 
 const props = defineProps<{
+  local?: LocalState
   embedded?: SkinPlayer; preview?: boolean; rows?: RowSettings
   activateRow?: (row: RowSelection, event: MouseEvent) => void
 }>()
@@ -17,11 +19,13 @@ const list = ref('')
 const playlist = usePlaylistStore()
 const collection = computed(() => props.rows?.collection)
 const directory = computed(() => collection.value?.source === 'playlists' && !list.value)
-const listId = computed(() => collection.value?.playlistId ?? list.value)
+const linked = computed(() => collection.value?.source === 'local')
+const listId = computed(() => linked.value ? props.local?.playlist : collection.value?.playlistId ?? list.value)
+const awaitingPlaylist = computed(() => linked.value && !listId.value && !props.preview)
 const selected = computed(() => playlist.playlists.find(p => p.id === listId.value))
 const missing = computed(() => !!collection.value && !!listId.value && !selected.value && !props.preview)
-const scope = computed(() => directory.value ? 'playlists' : listId.value ? 'playlist:' + listId.value :
-  'queue:' + (playlist.playerListId ?? ''))
+const scope = computed(() => directory.value ? directoryScope : listId.value ? playlistScope(listId.value) :
+  queueScope(playlist.playerListId))
 const rootEl = ref<HTMLElement | null>(null)
 const items = computed(() => playlist.state.items)
 const currentId = computed(() => playlist.state.currentId)
@@ -30,7 +34,7 @@ const status = computed(() => statusView(playlist.state))
 const busy = computed(() => status.value.busy)
 const visibleTracks = computed(() => {
   if (directory.value) return playlist.playlists.map(playlistRow)
-  if (missing.value) return []
+  if (missing.value || awaitingPlaylist.value) return []
   return selected.value?.items ?? items.value
 })
 const rowCurrent = computed(() => {
@@ -46,7 +50,7 @@ onMounted(() => {
 /** 点当前曲目 = 暂停 / 继续，点别的曲目 = 在队列里切过去（队列顺序不变） */
 function onPick(id: string): void {
   if (props.preview) return
-  if (missing.value) return
+  if (missing.value || awaitingPlaylist.value) return
   if (directory.value) {
     const record = playlist.playlists.find(p => p.id === id)
     if (record?.items.length) void playlist.playFrom(id, record.items[0].id)
@@ -72,12 +76,13 @@ function activateRow(id: string, event: MouseEvent) {
   }
   if (!props.activateRow) return onPick(id)
   const origin = scope.value
+  const valid = () => scope.value === origin && (!listId.value || !!selected.value) &&
+    visibleTracks.value.some(track => track.id === id)
   props.activateRow({
-    id,
+    id, scope: origin, valid,
     pick(trackId) {
       // 等待抽屉期间可能已经切换列表或移除歌曲。不能用旧行 ID 操作新列表。
-      if (scope.value !== origin || (listId.value && !selected.value)) return
-      if (visibleTracks.value.some(track => track.id === trackId)) onPick(trackId)
+      if (trackId === id && valid()) onPick(trackId)
     },
   }, event)
 }
@@ -102,7 +107,8 @@ function currentLabel(id: string): string {
       <option v-for="p in playlist.playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
     </select>
     <QueueRows v-if="rows" :key="collection ? 'collection' : list" :scope="scope" :directory="directory"
-      :missing="missing" :config="rows" :tracks="visibleTracks" :player="embedded" :preview="preview"
+      :linked-id="local?.selection?.scope === scope ? local.selection.id : directory ? local?.playlist : undefined"
+      :awaiting-playlist="awaitingPlaylist" :missing="missing" :config="rows" :tracks="visibleTracks" :player="embedded" :preview="preview"
       :current-id="rowCurrent" :badge="status.badge" @pick="activateRow" @play="onPick" />
     <div v-else class="embedded-tracks">
       <button v-for="track in visibleTracks" :key="track.id" type="button" class="queue-row"

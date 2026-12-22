@@ -8,6 +8,7 @@ interface FeatureInfo {
   label: string
   hint?: string
   readonly sourcePlaylist?: string
+  lookupRow?: (scope: string, id: string) => { title: string; artist?: string } | undefined
   title?: string
   disabled?: boolean
   result?: { ok: boolean; text: string; detail: string } | null

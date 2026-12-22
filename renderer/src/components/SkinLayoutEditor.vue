@@ -27,6 +27,7 @@ import SkinInputEditor from './skin-editor/SkinInputEditor.vue'
 import SkinStateEditor from './skin-editor/SkinStateEditor.vue'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
 import { supportsRows } from '@/skins/queueRows'
+import SkinLocalEditor from './skin-editor/SkinLocalEditor.vue'
 import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
 import SkinLifecycleEditor from './skin-editor/SkinLifecycleEditor.vue'
 import SkinInteractionEditor from './skin-editor/SkinInteractionEditor.vue'
@@ -88,7 +89,7 @@ const colorFields = computed(() => {
   const part = item.value
   if (!part || part.hotspot || !definition.value?.colors || (part.kind === 'queue' && (!part.inline || !part.rows))) return []
   const theme = inheritedStyle()
-  return definition.value.colors.filter(field => !('doubleOnly' in field) || part.rows?.action === 'double').map(field => {
+  return definition.value.colors.filter(field => !('doubleOnly' in field) || part.rows?.action === 'double' || part.kind === 'list').map(field => {
     const custom = part.colors?.[field.key]
     const fallback = 'fallback' in field ? field.fallback : undefined
     const value = custom ?? fallback ?? theme.getPropertyValue(field.variable).trim()
@@ -200,6 +201,7 @@ function add(key: string) {
   const initial = PART_DEFINITIONS[kind]
   const [w, h] = initial.size ?? (initial.text ? [144, 28] : [40, 40])
   const fields = layerPlacement(current.layout, item.value, kind, w, h)
+  if (kind === 'container' && !fields.Parent) fields.LocalState = 1
   if (kind === 'label') fields.Text = '新文本'
   if (kind === 'shape') fields.Background = '#9183ed'
   if (initial.requiresImage) fields.Source = images.value[0]
@@ -408,7 +410,7 @@ defineExpose({ requestClose })
             @pointerup="finish(false, $event)" @pointercancel="finish(true, $event)" @lostpointercapture="finish(true, $event)"
             @click.capture.prevent.stop @dragstart.prevent>
             <div class="drawing" aria-hidden="true">
-              <SkinView editing :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"
+              <SkinView editing :edit-key="selected" :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"
                 @artwork-sizes="sizes = $event" />
             </div>
             <div v-if="snap" class="grid" :style="{ backgroundSize: (800 / layout.width) + '% ' + (800 / layout.height) + '%' }"></div>
@@ -431,6 +433,7 @@ defineExpose({ requestClose })
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <SkinQueueEditor v-if="item && supportsRows(item.kind)" :item="item" @patch="patchLayer" />
         <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
+        <SkinLocalEditor :item="item" :layout="layout" @patch="patchLayer" />
         <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
         <SkinStateEditor v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"
           :item="item" :layout="layout" :player="player" :assets="assets" :edits="edits" :preview="frame"

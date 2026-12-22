@@ -7,6 +7,7 @@ import type { SkinPlayer } from '@/skins/usePlayer'
 import { cssState, CSS_STATES } from '@/skins/skinCss'
 
 const props = defineProps<{
+  linkedId?: string; awaitingPlaylist?: boolean
   scope: string; directory: boolean; missing: boolean
   config: QueueRows; tracks: readonly RowTrack[]; currentId: string | null; player: SkinPlayer; preview?: boolean; badge: string
 }>()
@@ -27,7 +28,7 @@ const horizontal = computed(() => collection.value?.direction === 'horizontal')
 const current = computed(() => props.preview ? demo[0].id : props.currentId)
 const double = computed(() => props.config.action === 'double')
 const pending = ref<string>()
-const selected = computed(() => double.value ? (props.preview ? demo[1].id : pending.value) : undefined)
+const selected = computed(() => (double.value ? (props.preview ? demo[1].id : pending.value) : undefined) ?? props.linkedId)
 watch([current, double, () => props.scope], () => { pending.value = undefined })
 watch(tracks, items => {
   if (pending.value && !items.some(item => item.id === pending.value)) pending.value = undefined
@@ -67,7 +68,7 @@ const rows = computed(() => tracks.value.slice(range.value.first, range.value.en
     <div v-for="row in rows" :key="scope + ':' + row.track.id" class="entry" :data-row-index="row.index"
       :data-id="row.track.id" :style="{ '--mp-index': row.index }">
       <button class="queue-row" type="button" :aria-label="row.track.title" :class="{ current: row.active, selected: row.selected }"
-        :aria-current="row.active ? 'true' : undefined" :aria-pressed="double ? row.selected : undefined"
+        :aria-current="row.active ? 'true' : undefined" :aria-pressed="double || linkedId ? row.selected : undefined"
         :title="row.track.title + (double ? ' · 双击或按回车激活' : '')"
         @click="click($event, row.track.id)" @dblclick="double && activate(row.track.id, $event)">
         <span v-if="config.cover" class="art" aria-hidden="true">♫<CoverImage v-if="row.track.cover" :src="row.track.cover" loading="lazy" /></span>
@@ -83,7 +84,8 @@ const rows = computed(() => tracks.value.slice(range.value.first, range.value.en
         :aria-label="(!directory && row.playing ? '暂停 ' : '播放 ') + row.track.title"
         @click="!preview && emit('play', row.track.id)">{{ !directory && row.playing ? 'Ⅱ' : '▶' }}</button>
     </div>
-    <p v-if="missing" class="empty" role="status">歌单不存在，请重新选择</p>
+    <p v-if="awaitingPlaylist" class="empty" role="status">请选择歌单</p>
+    <p v-else-if="missing" class="empty" role="status">歌单不存在，请重新选择</p>
     <p v-else-if="!tracks.length" class="empty">{{ directory ? '暂无歌单' : '暂无歌曲' }}</p>
   </div>
   <button v-if="offscreen" type="button" class="locate" @click="locate">定位当前项</button>

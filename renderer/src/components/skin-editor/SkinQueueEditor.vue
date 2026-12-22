@@ -67,6 +67,7 @@ function add(row: number, event: Event) {
         </select></label>
         <p>保存本机歌单 ID，换设备后可能需要重新选择。</p>
       </template>
+      <p v-if="collection.source === 'local'">同一组件里放一份「全部歌单」，将激活动作设为「浏览歌单（不播放）」。</p>
       <label>排列方式<select name="Direction" :value="collection.direction" @change="set('Direction', $event)">
         <option v-for="(label, key) in ROW_DIRECTIONS" :key="key" :value="key">{{ label }}</option>
       </select></label>
@@ -91,7 +92,7 @@ function add(row: number, event: Event) {
       <select name="RowAction" aria-label="歌曲行激活方式" :value="item.rows.action" @change="set('RowAction', $event)">
         <option v-for="(label, key) in ROW_ACTIONS" :key="key" :value="key">{{ label }}</option>
       </select>
-      <p v-if="directory">默认激活后进入歌单，播放键从第一首播放。下一级沿用此模板。</p>
+      <p v-if="directory">默认激活后进入歌单。要联动另一列表，在「交互」中选择「浏览歌单（不播放）」。</p>
       <p v-else>默认激活后选曲，当前歌曲可暂停或恢复。</p>
       <p v-if="item.bindings?.OnRowActivate">已绑定「交互」，条件成立时覆盖默认激活操作。独立播放键仍直接播放。</p>
       <label>{{ collection ? '项目高度' : '最小行高' }}<input type="number" name="RowHeight" :min="ROW_HEIGHT.min" :max="ROW_HEIGHT.max"

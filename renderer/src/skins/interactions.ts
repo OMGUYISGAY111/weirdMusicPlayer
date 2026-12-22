@@ -1,3 +1,4 @@
+import { directoryScope, pagesFor, selectLocalRow, type LocalState } from './localState'
 import { supportsRows } from './queueRows'
 import { BADGES } from '@/playlist/presentation'
 import { MODE_VIEWS, PANEL_LABELS, type PanelId } from '@/features/registry'
@@ -62,9 +63,12 @@ export function activeBindings(item: SkinPart, player: SkinPlayer) {
 
 export interface RowSelection {
   id: string
+  scope: string
+  valid(): boolean
   pick(id: string): void
 }
 interface Controls {
+  local: LocalState
   row?: RowSelection
   player: SkinPlayer
   ratio: Readonly<Ref<number>>
@@ -134,6 +138,21 @@ const actions = {
   Play: { label: '播放', run: ({ player }) => { if (player.canPlay && !player.canPause) void player.play() } },
   Pause: { label: '暂停', run: ({ player }) => { if (player.canPause) player.pause() } },
   PlayPause: { label: '播放 / 暂停', run: ({ player }) => { if (player.canPlay) void player.onPlayButton() } },
+  SetPage: {
+    label: '切换组件页面', parameter: { kind: 'choice' as const, label: '页面', initial: '', options: [] },
+    run: ({ local }, value) => { local.page = value },
+  },
+  OpenDetails: { label: '展开组件详情', run: ({ local }) => { local.details = true } },
+  CloseDetails: { label: '收起组件详情', run: ({ local }) => { local.details = false } },
+  ToggleDetails: { label: '切换组件详情', run: ({ local }) => { local.details = !local.details } },
+  BrowsePlaylist: {
+    label: '浏览歌单（不播放）', parameter: { kind: 'row', label: '歌单目录 · 当前歌单 ID', initial: '@item.id' },
+    run: ({ local, row }) => { if (row) selectLocalRow(local, row, true) },
+  },
+  SelectItem: {
+    label: '选中当前项（不播放）', parameter: { kind: 'row', label: '当前列表项 · 唯一 ID', initial: '@item.id' },
+    run: ({ local, row }) => { if (row) selectLocalRow(local, row, false) },
+  },
   PickTrack: {
     label: '选取歌曲', parameter: { kind: 'row', label: '当前列表项 · 歌曲 ID', initial: '@item.id' },
     run: ({ row }) => { if (row) row.pick(row.id) },
@@ -278,10 +297,18 @@ interface ActionOption {
   parameter?: Parameter
 }
 
-export function actionOptions(items: SkinPart[], exampleGroup?: string): ActionOption[] {
+export function actionOptions(items: SkinPart[], exampleGroup?: string, item?: SkinPart): ActionOption[] {
   const available = [...actionSources(items).values()]
-  const options: ActionOption[] = names.map(name => {
-    const { label, parameter } = descriptions[name]
+  const pages = pagesFor(items, item?.scope)
+  if (!pages.length && exampleGroup) pages.push('info')
+  const options: ActionOption[] = names.filter(name =>
+    (name !== 'SetPage' || pages.length > 0) &&
+    (name !== 'BrowsePlaylist' || !item || item.rows?.collection?.source === directoryScope)
+  ).map(name => {
+    const { label } = descriptions[name]
+    const parameter: Parameter | undefined = name === 'SetPage'
+      ? { ...actions.SetPage.parameter, initial: pages[0], options: pages.map(value => ({ value, label: value })) }
+      : descriptions[name].parameter
     const required = parameter && (parameter.kind !== 'number' || !parameter.optional)
     const sources = parameter?.kind === 'number'
       ? available.filter(s => parameter.unit === 'either' || parameter.unit === s.unit) : undefined
@@ -294,7 +321,7 @@ export function actionOptions(items: SkinPart[], exampleGroup?: string): ActionO
 }
 
 export function parameterHint(param: Parameter): string {
-  if (param.kind === 'row') return '仅在激活歌曲行时使用 ' + param.initial
+  if (param.kind === 'row') return param.label + ' · 仅在激活列表项时使用 ' + param.initial
   if (param.kind === 'choice') return param.label + '可选 ' + param.options.map(item => item.value).join('、')
   if (param.unit === 'either') return '位置应为非负秒数或 0–100%'
   if (param.unit === 'percent') return param.positive ? '步长应大于 0 且不超过 100%' : '目标音量应在 0–100% 之间'
@@ -346,7 +373,7 @@ export function opensGroup(part: SkinPart, group: string) {
 
 // 扫描时逐条降级，编辑器则在写入前提示具体行号。
 export function readInteractions(items: SkinPart[], sections: IniSections, warn?: (message: string) => void) {
-  const allowed = new Map(actionOptions(items).map(option => [option.name.toLowerCase(), option]))
+  const byScope = new Map<string, Map<string, ActionOption>>()
   for (const item of items) {
     const section = sections.get(item.key)!
     function readCondition(key: string, supported: boolean) {
@@ -368,6 +395,13 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       const value = section.get(key)
       const condition = readCondition(key + 'when', !!value && !fixedClick(item.kind, event))
       if (!value || condition === false) continue
+      // 只为实际绑定了手势的作用域生成选项。目录比普通行多一个浏览动作。
+      const keyForOptions = item.scope + (item.rows?.collection?.source === directoryScope ? '.directory' : '')
+      let allowed = byScope.get(keyForOptions)
+      if (!allowed) {
+        allowed = new Map(actionOptions(items, undefined, item).map(option => [option.name.toLowerCase(), option]))
+        byScope.set(keyForOptions, allowed)
+      }
       const tokens = value.split(',').map(token => token.trim().toLowerCase())
       const sequence = tokens.map(token => readStep(token, allowed, event))
       if (!canBindEvent(item.kind, event) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||

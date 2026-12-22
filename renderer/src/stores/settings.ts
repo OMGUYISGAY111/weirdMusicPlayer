@@ -10,6 +10,21 @@ const scaleKey = (id: SkinId) => `music-player.skin-scale.v1.${id}`
 export const SKIN_SCALE = { min: 50, max: 200, normal: 100 } as const
 const COMPACT_KEY = 'music-player.compact.v1'
 
+// 每个布局实例只在初始化时读取偏好，不在不同播放器或预览之间同步运行中的状态。
+export function componentPreference(id: SkinId, scope: string) {
+  const key = 'music-player.component.v1.' + JSON.stringify([id, scope])
+  return {
+    read(): unknown {
+      try { return JSON.parse(window.localStorage.getItem(key) ?? 'null') }
+      catch { return undefined }
+    },
+    save(value: object) {
+      try { window.localStorage.setItem(key, JSON.stringify(value)) }
+      catch { /* 无法写入时仍保留本次操作。 */ }
+    },
+  }
+}
+
 const cssKey = 'music-player.skin-css.v1'
 function cssEnabled() {
   try { return window.localStorage.getItem(cssKey) !== 'off' }

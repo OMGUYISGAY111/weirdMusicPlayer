@@ -1,3 +1,4 @@
+import { directoryScope, type LocalState } from './localState'
 import type { Ref } from 'vue'
 import type { FeatureMap } from '../features/registry'
 import { formatTimecode } from '../lib/format'
@@ -6,9 +7,15 @@ import type { SkinPlayer } from './usePlayer'
 import type { SkinPart } from './layout'
 
 interface TextContext {
+  local?: LocalState
   player: SkinPlayer
   time: Readonly<Ref<string>>
   entries: () => FeatureMap
+}
+
+function selectedRow(c: TextContext) {
+  const row = c.local?.selection
+  return row && c.entries().queue?.lookupRow?.(row.scope, row.id)
 }
 
 // 只读取当前播放器提供的数据。独立播放器没有队列时，使用作者填写的备用文本。
@@ -23,6 +30,10 @@ export const TEXT_SOURCES = {
   mode: { name: '播放模式', read: c => c.entries().mode?.hint },
   queuesource: { name: '队列来源歌单', read: c => c.entries().queue?.sourcePlaylist },
   queuesize: { name: '队列歌曲数', read: c => c.entries().queue?.hint },
+  localpage: { name: '组件 · 当前页面', read: c => c.local?.page },
+  localplaylist: { name: '组件 · 浏览歌单名', read: c => c.local?.playlist && c.entries().queue?.lookupRow?.(directoryScope, c.local.playlist)?.title },
+  localtitle: { name: '组件 · 选中项名称', read: c => selectedRow(c)?.title },
+  localartist: { name: '组件 · 选中项歌手', read: c => selectedRow(c)?.artist },
   playlistcount: { name: '歌单总数', read: c => c.entries().library?.hint },
 } satisfies Record<string, { name: string; read: (context: TextContext) => string | undefined }>
 export type TextSource = keyof typeof TEXT_SOURCES

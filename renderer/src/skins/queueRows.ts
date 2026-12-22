@@ -9,7 +9,7 @@ export function supportsRows(kind: SkinPart['kind']) {
 }
 
 export type RowTrack = Pick<PlaylistTrack, 'id' | 'title' | 'artist' | 'cover'> & { count?: number }
-export const COLLECTIONS = { queue: '当前播放队列', playlists: '全部歌单', playlist: '指定歌单中的歌曲' }
+export const COLLECTIONS = { queue: '当前播放队列', playlists: '全部歌单', playlist: '指定歌单中的歌曲', local: '组件正在浏览的歌单' }
 export const ROW_DIRECTIONS = { vertical: '纵向', horizontal: '横向' }
 export const ROW_WIDTH = { min: 48, max: 640 }
 export const ROW_GAP = { min: 0, max: 64 }

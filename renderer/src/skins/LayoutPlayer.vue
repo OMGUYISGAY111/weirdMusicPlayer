@@ -3,6 +3,9 @@ import { computed, inject, ref, watch, type CSSProperties } from 'vue'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
+import { componentPreference } from '@/stores/settings'
+import type { SkinId } from './types'
+import { createLocalState, localConfigs, localVisible, type LocalState } from './localState'
 import { supportsRows } from './queueRows'
 import { caption } from './textBindings'
 import { resolveState, statePosition, type StateValues } from './states'
@@ -24,14 +27,41 @@ import { useFeatures } from '@/features/context'
 import { gestureDirective, type GestureInput } from './gestures'
 import { actionSources, activeBindings, matchesCondition, runActions, type Sequence, type RowSelection } from './interactions'
 
-const { layout, player, editing, preview } = defineProps<{
-  layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
+const { layout, player, editing, preview, skinId, editKey } = defineProps<{
+  skinId: SkinId; editKey?: string; layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
 }>()
 const effects = Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]
-const selectedEffect = ref<SkinPart['effect']>()
-const effect = computed(() => selectedEffect.value ?? layout.items.find(p => p.effect)?.effect ?? effects[0])
-function cycle(step: number) {
-  selectedEffect.value = effects[(effects.indexOf(effect.value) + step + effects.length) % effects.length]
+// 状态属于布局实例。按容器键索引而非挂在 DOM 上，换页卸载子图层时仍保留。
+const locals = computed(() => {
+  const map = new Map<string, LocalState>()
+  for (const [scope, config] of localConfigs(layout)) {
+    const saved = !editing && !preview && config.remember.length ? componentPreference(skinId, scope).read() : undefined
+    map.set(scope, createLocalState(layout.items.filter(p => p.scope === scope), config, effects, saved))
+  }
+  // 通过图层树进入对应页面，避免编辑时多个页面重叠。导航按钮也预览其目的页。
+  const focus = editing && layout.items.find(p => p.key === editKey)
+  if (focus) {
+    for (const p of [focus, ...ancestors(layout.items, focus)]) {
+      const state = map.get(p.scope)!
+      const jump = p.bindings?.OnClick?.find(a => a.startsWith('SetPage:'))
+      if (p.page || jump) state.page = p.page ?? jump?.split(':')[1]
+      if (p.detailWhen) state.details = p.detailWhen === 'open'
+    }
+  }
+  return map
+})
+const local = (scope = 'window') => locals.value.get(scope)!
+watch(locals, (states, _, cleanup) => {
+  if (editing || preview) return
+  for (const [scope, { remember }] of localConfigs(layout)) {
+    if (!remember.length) continue
+    const state = states.get(scope)!
+    const preference = componentPreference(skinId, scope)
+    cleanup(watch(() => Object.fromEntries(remember.map(key => [key, state[key]])), preference.save, { flush: 'sync' }))
+  }
+}, { immediate: true })
+function cycle(step: number, state = local()) {
+  state.effect = effects[(effects.indexOf(state.effect) + step + effects.length) % effects.length]
 }
 function stop() {
   player.pause()
@@ -54,7 +84,6 @@ watch(() => layout, () => {
   drawer.cancel()
   motion.cancelAll()
   expanded.value.clear()
-  selectedEffect.value = undefined
 })
 watch(dragging, (drag, before) => {
   if (drag && !before) motion.cancel(drag.group)
@@ -84,9 +113,13 @@ const queuePanel = computed(() => {
 const frame = inject(musicFrameKey)
 const sources = computed(() => actionSources(layout.items))
 function dispatch(action: Sequence, source: HTMLElement, input?: GestureInput, row?: RowSelection) {
+  const key = source.dataset.input ?? source.closest<HTMLElement>('.piece[data-part]')?.dataset.part
+  const item = layout.items.find(p => p.key === key)
+  if (!item) return
+  const state = local(item.scope)
   return runActions(action, {
-    ratio, input, row, groupProgress, sources: sources.value,
-    player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1),
+    local: state, ratio, input, row, groupProgress, sources: sources.value,
+    player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1, state),
     openPanel: id => features.openPanel(id, source.querySelector('button') ?? source),
     nextMode(target) {
       const mode = features.entries().mode
@@ -288,7 +321,7 @@ const placed = computed(() => layout.items.map(item => {
   const handle = !editing && isDrawerHandle(item)
   return {
     item: shown, control, bindings, clickable, handle, disabled, buttonArt, image, fill: state.FillColor,
-    get style() { return style.value }, get text() { return caption(item, textContext) },
+    get style() { return style.value }, get text() { return caption(item, { ...textContext, local: local(item.scope) }) },
   }
 }))
 function isClosed(item: SkinPart) {
@@ -301,7 +334,7 @@ function switchArt(item: SkinPart) {
   return item.source && art.value[item.source]
 }
 const visible = computed(() => placed.value.filter(({ item }) =>
-  (editing || matchesCondition(item.visibleWhen, player)) && (item.closed || !isClosed(item))))
+  localVisible(item, local(item.scope)) && (editing || matchesCondition(item.visibleWhen, player)) && (item.closed || !isClosed(item))))
 const layers = computed(() => groupLayers(visible.value, row => row.item))
 function fitTargets() {
   if (canvas.value) fitButtonTargets(canvas.value)
@@ -334,11 +367,11 @@ watch([canvas, visible], ([root], _, cleanup) => {
         :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle, fill }">
         <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
           :player="player" :part="item.kind" />
-        <MusicVisualizer v-else-if="item.effect" :effect="effect" />
+        <MusicVisualizer v-else-if="item.effect" :effect="local(item.scope).effect" />
         <div v-else-if="item.kind === 'effects'" class="effect-selector">
-          <button aria-label="上一个效果" type="button" @click="cycle(-1)">‹</button>
-          <span>{{ VISUALIZERS[effect] }}</span>
-          <button aria-label="下一个效果" type="button" @click="cycle(1)">›</button>
+          <button aria-label="上一个效果" type="button" @click="cycle(-1, local(item.scope))">‹</button>
+          <span>{{ VISUALIZERS[local(item.scope).effect] }}</span>
+          <button aria-label="下一个效果" type="button" @click="cycle(1, local(item.scope))">›</button>
         </div>
         <button v-else-if="item.kind === 'stop'" class="group-switch" type="button" title="停止" aria-label="停止" @click="stop">■</button>
         <button v-else-if="item.kind === 'minimize'" class="group-switch" type="button" title="最小化" aria-label="最小化"
@@ -346,12 +379,12 @@ watch([canvas, visible], ([root], _, cleanup) => {
         <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
           :disabled="preview" @click="host.closeWindow()">×</button>
         <template v-else-if="item.kind === 'list'">
-          <component v-if="queuePanel" :is="queuePanel" :embedded="player" :preview="preview || editing"
+          <component v-if="queuePanel" :is="queuePanel" :local="local(item.scope)" :embedded="player" :preview="preview || editing"
             :rows="item.rows" :activate-row="rowAction(item)" />
           <span v-else role="status">此播放器未提供歌单</span>
         </template>
         <FeatureSlot v-else-if="item.inline" v-slot="{ feature }" name="queue">
-          <component v-if="'panel' in feature" :is="feature.panel" :embedded="player" :preview="preview" :rows="item.rows" :activate-row="rowAction(item)" />
+          <component v-if="'panel' in feature" :is="feature.panel" :local="local(item.scope)" :embedded="player" :preview="preview" :rows="item.rows" :activate-row="rowAction(item)" />
         </FeatureSlot>
         <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
           :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" :class="{ handle }"
