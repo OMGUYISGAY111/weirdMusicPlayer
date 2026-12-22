@@ -9,6 +9,7 @@
  *   - 纯浏览器里 `pnpm dev:web` 也能跑，所有调用自动降级为本地模拟值。
  */
 import { reactive } from 'vue'
+import type { ReferenceFormat } from '../skins/reference'
 import { supportedAudioTypes } from '../playback/supportedAudioTypes'
 import type { StreamRecoveryResult } from '../playback/streamRecovery'
 import { DEFAULT_LIMIT } from '../search/songVideoSearch'
@@ -90,6 +91,7 @@ export interface CefHostApi {
   chooseDataDirectory(): Promise<string>
   /** 把整库播放列表写到用户选的文件，返回 { ok, canceled, path, error } */
   exportPlaylists(json: string): Promise<string>
+  exportSkinReference(text: string, format: ReferenceFormat): Promise<string>
   /** 选播放列表文件并读回文本，返回 { ok, canceled, path, fileName, text, error } */
   importPlaylists(): Promise<string>
   /** 把一首歌的音频下载到设置里的下载目录，返回 JSON { ok, path, fileName, bytes, directory, error } */
@@ -274,8 +276,8 @@ export interface PickCookiesFileResult {
   error: string
 }
 
-/** 导出播放列表的结果；canceled 为 true 表示用户取消了保存框 */
-export interface PlaylistExportResult {
+/** 导出文本文件的结果；canceled 为 true 表示用户取消了保存框 */
+export interface TextExportResult {
   ok: boolean
   canceled: boolean
   path: string
@@ -283,7 +285,7 @@ export interface PlaylistExportResult {
 }
 
 /** 导入播放列表的结果；text 是文件原文，解析在前端完成 */
-export interface PlaylistImportResult extends PlaylistExportResult {
+export interface PlaylistImportResult extends TextExportResult {
   fileName: string
   text: string
 }
@@ -404,6 +406,17 @@ async function invoke<T>(call: (api: CefHostApi) => Promise<T>, fallback: T): Pr
   } catch (error) {
     console.error('[bridge] 调用宿主失败', error)
     return fallback
+  }
+}
+
+async function exportText(save: (api: CefHostApi) => Promise<string>, error: string): Promise<TextExportResult> {
+  const failure = { ok: false, canceled: false, path: '', error }
+  const raw = await invoke(save, '')
+  if (!raw) return failure
+  try {
+    return JSON.parse(raw) as TextExportResult
+  } catch {
+    return failure
   }
 }
 
@@ -662,16 +675,21 @@ export const host = {
     }
   },
 
-  /** 导出播放列表：宿子弹保存框并写文件 */
-  async exportPlaylists(json: string): Promise<PlaylistExportResult> {
-    const empty: PlaylistExportResult = { ok: false, canceled: false, path: '', error: '浏览器预览模式没有宿主，无法保存文件' }
-    const raw = await invoke<string | null>((api) => api.exportPlaylists(json), null)
-    if (!raw) return empty
-    try {
-      return JSON.parse(raw) as PlaylistExportResult
-    } catch (error) {
-      return { ...empty, error: String(error) }
+  exportPlaylists(json: string) {
+    return exportText(api => api.exportPlaylists(json), '浏览器预览模式没有宿主，无法保存文件')
+  },
+
+  async exportSkinReference(text: string, format: ReferenceFormat): Promise<TextExportResult> {
+    if (!window.CefSharp && !window.hostApi?.exportSkinReference) {
+      const link = document.createElement('a')
+      const type = format === 'md' ? 'text/markdown' : 'text/plain'
+      link.href = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }))
+      link.download = '皮肤速查表.' + format
+      try { link.click() }
+      finally { setTimeout(() => URL.revokeObjectURL(link.href), 1000) }
+      return { ok: true, canceled: false, path: '', error: '' }
     }
+    return exportText(api => api.exportSkinReference(text, format), '保存失败，请检查客户端版本和目录权限。')
   },
 
   /** 导入播放列表：宿子弹文件框并读回原文，解析在前端 */

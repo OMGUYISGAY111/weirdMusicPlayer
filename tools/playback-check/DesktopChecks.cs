@@ -460,6 +460,11 @@ internal static class DesktopChecks
         await MouseClick(".css-editor .open-reference");
         await Visible(".skin-reference input");
         await Visible(".skin-reference .insert");
+        await Visible(".skin-reference .save-reference");
+        Check(await Js("typeof window.hostApi.exportSkinReference === 'function' && document.querySelector('.skin-reference select').value === 'md'"),
+            "桌面速查表可另存，默认 Markdown，客户端导出方法已绑定");
+        await Js("window.hostApi.exportSkinReference('demo', 'ini').then(r => window.refusedFormat = !JSON.parse(r).ok)");
+        await Wait("window.refusedFormat === true");
         await Wait("document.querySelector('.skin-reference[open]')?.textContent.includes('var(--mp-progress)') === true");
         await Capture("skin-reference");
         await MouseClick(".skin-reference .top button");
@@ -471,6 +476,8 @@ internal static class DesktopChecks
         await Visible(".layout-editor .design");
         await MouseClick(".layout-editor .open-reference");
         await Visible(".skin-reference nav button");
+        await Visible(".skin-reference select");
+        await Visible(".skin-reference .save-reference");
         await Wait("document.querySelector('.skin-reference[open]')?.textContent.includes('[play]') === true");
         await MouseClick(".skin-reference .top button");
         await Wait("!document.querySelector('.skin-reference[open]')");

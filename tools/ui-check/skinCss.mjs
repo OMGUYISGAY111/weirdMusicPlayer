@@ -136,6 +136,16 @@ export async function checkSkinCss(page, check) {
     const sheet = find('.skin-reference')
     const found = sheet.open && sheet.textContent.includes('var(--mp-progress)') && sheet.textContent.includes('shape.light')
     await search('--MP-PROGRESS')
+    const exports = []
+    window.hostApi.exportSkinReference = async (text, format) => {
+      exports.push({ text, format })
+      return JSON.stringify({ ok: true, canceled: true, path: '', error: '' })
+    }
+    await click('.skin-reference .save-reference')
+    const cancelExport = sheet.open && find('.skin-reference .status').textContent.includes('已取消') &&
+      exports[0].format === 'md' && exports[0].text.includes('## 组件 · skin.ini') &&
+      exports[0].text.includes('[data-part="shape.light"]') && exports[0].text.includes('## CSS 属性 · skin.css') &&
+      find('.skin-reference input').value === '--MP-PROGRESS' && draft.value === original
     await click('.skin-reference .entry button')
     const copiedVar = copied === 'var(--mp-progress)'
     await click('.skin-reference .insert')
@@ -201,6 +211,18 @@ export async function checkSkinCss(page, check) {
     await click('.layout-editor .open-reference')
     await search('label.1')
     const addedPart = find('.skin-reference').textContent.includes('[data-part="label.1"]')
+    await change('.skin-reference select', 'txt')
+    window.hostApi.exportSkinReference = async (text, format) => {
+      exports.push({ text, format })
+      return JSON.stringify({ ok: false, canceled: false, error: '写入失败' })
+    }
+    await click('.skin-reference .save-reference')
+    const exportError = find('.skin-reference .status').textContent.includes('写入失败')
+    window.hostApi.exportSkinReference = async () => JSON.stringify({ ok: true, canceled: false, path: '皮肤速查表.txt' })
+    await click('.skin-reference .save-reference')
+    const savedReference = exportError && exports[1].format === 'txt' && exports[1].text.includes('【组件】 skin.ini') &&
+      exports[1].text.includes('[data-part="label.1"]') && exports[1].text.includes('var(--mp-progress)') &&
+      find('.skin-reference .status').textContent.includes('已保存到 皮肤速查表.txt')
     find('.skin-reference input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await tick()
     const escaped = !find('.skin-reference').open && !find('.layout-editor .discard')
@@ -230,9 +252,11 @@ export async function checkSkinCss(page, check) {
       folder.css === savedCss && folder.ini.startsWith(initialIni) && folder.ini.includes('布局测试') &&
       find('.queue-dock [data-part="label.1"]').style.zIndex === '4'
     settings.hide()
-    return { reference, copied, isolated, simulated, paused, silent, toggle, guarded, stored, halfway, loading, failed, desktop, live,
+    return { cancelExport, savedReference, reference, copied, isolated, simulated, paused, silent, toggle, guarded, stored, halfway, loading, failed, desktop, live,
       updatedParts, validated, removed, restored, protectedLayout, applied }
   })()`)
+  check('CSS 速查搜索后导出完整 Markdown，取消保留查询与草稿', editor.cancelExport, editor)
+  check('布局速查另存 TXT 带草稿图层，失败可重试', editor.savedReference, editor)
   check('CSS 速查按中文和变量名搜索，复制与插入保留选区并可撤销', editor.reference, editor)
   check('选取自由布局图层并复制公开选择器', editor.copied === '[data-part="shape.light"]', editor)
   check('低音律动与节拍光圈只在编辑器内模拟，暂停后归零', editor.simulated && editor.paused, editor)

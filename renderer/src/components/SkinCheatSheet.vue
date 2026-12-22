@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import type { SkinAssets } from '@/skins/external'
 import type { SkinPart } from '@/skins/layout'
 import { partSelector, skinParts } from '@/skins/skinCss'
-import { referenceSections } from '@/skins/reference'
+import { REFERENCE_FORMATS, referenceFile, referenceSections, referenceText, type ReferenceFormat } from '@/skins/reference'
 
 const props = defineProps<{
   css?: boolean
@@ -19,6 +20,8 @@ const results = ref<HTMLElement>()
 const query = ref('')
 const active = ref(props.css ? 'CSS 变量' : '组件')
 const message = ref('')
+const format = ref<ReferenceFormat>('md')
+const saving = ref(false)
 const open = ref(false)
 const parts = ref<string[]>([])
 const computedVars = ref<Record<string, string>>({})
@@ -58,6 +61,21 @@ function show() {
   open.value = true
   dialog.showModal()
 }
+async function saveReference() {
+  if (saving.value) return
+  saving.value = true
+  message.value = ''
+  try {
+    const result = await host.exportSkinReference(referenceText(sections.value, format.value), format.value)
+    if (result.canceled) message.value = '已取消保存'
+    else if (!result.ok) message.value = result.error || '速查表保存失败'
+    else message.value = result.path ? '已保存到 ' + result.path : '已请求浏览器下载完整速查表'
+  } catch {
+    message.value = '速查表保存失败，请重试'
+  } finally {
+    saving.value = false
+  }
+}
 async function copy(code: string) {
   message.value = await copyText(code) ? '已复制 ' + code.split('\n')[0] : '请选中代码后手动复制'
 }
@@ -86,7 +104,7 @@ function insert(code: string) {
         <div ref="results" class="results">
           <p v-if="!matches.length">没找到匹配项。试试「封面」「静音」或「beat」。</p>
           <section v-for="section in matches" :key="section.title">
-            <h3>{{ section.title }} <small>{{ section.css ? 'skin.css' : 'skin.ini' }}</small></h3>
+            <h3>{{ section.title }} <small>{{ referenceFile(section.css) }}</small></h3>
             <p>{{ section.note }}</p>
             <div v-for="row in section.rows" :key="row.code" class="entry">
               <div><code>{{ row.code }}</code><span v-if="row.hint">{{ row.hint }}</span></div>
@@ -96,7 +114,17 @@ function insert(code: string) {
           </section>
         </div>
       </div>
-      <div class="status" role="status">{{ message || (css ? '插入会替换选中的文字，可用 Ctrl + Z 撤销。' : '复制后可粘贴到对应的皮肤文件。') }}</div>
+      <div class="bottom">
+        <div class="status" role="status" :title="message">
+          {{ message || (query.trim() ? '另存为包含全部分类，不受搜索影响。' : css ? '插入会替换选中的文字，可用 Ctrl + Z 撤销。' : '复制后可粘贴到对应的皮肤文件。') }}
+        </div>
+        <select v-model="format" aria-label="速查表文件格式" :disabled="saving">
+          <option v-for="(label, key) in REFERENCE_FORMATS" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <button type="button" class="save-reference" :disabled="saving" title="另存全部分类、代码和说明" @click="saveReference">
+          {{ saving ? '保存中…' : '另存为…' }}
+        </button>
+      </div>
     </div>
   </dialog>
 </template>
@@ -109,7 +137,7 @@ function insert(code: string) {
 }
 .skin-reference::backdrop { background: rgb(10 18 30 / 34%); }
 .sheet { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr) auto; }
-.top, .entry { display: flex; align-items: center; gap: 8px; }
+.top, .entry, .bottom { display: flex; align-items: center; gap: 8px; }
 .top { padding: 14px 16px; border-bottom: 1px solid var(--mp-border); }
 .top strong { font-size: 16px; margin-right: 6px; }
 .top input { min-width: 0; flex: 1; padding: 8px 12px; border-radius: 9px; }
@@ -128,12 +156,17 @@ p { margin: 0 0 10px; }
 .entry > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .entry span { display: block; margin-top: 3px; }
 code { white-space: pre-wrap; user-select: text; font: 13px/1.5 Consolas, monospace; }
-.status { padding: 8px 16px; border-top: 1px solid var(--mp-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bottom { padding: 8px 16px; border-top: 1px solid var(--mp-border); min-width: 0; }
+.bottom select { font: inherit; padding: 6px 8px; border: 1px solid var(--mp-border); border-radius: 7px; background: var(--mp-bg); color: inherit; }
+.save-reference { background: var(--mp-accent-soft); color: var(--mp-accent); }
+.status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 600px) {
   .content { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   nav { display: flex; border: none; padding: 5px; }
   nav button { width: auto; }
-  .top { flex-wrap: wrap; padding: 10px; }
+  .top, .bottom { flex-wrap: wrap; padding: 10px; }
+  .bottom { justify-content: flex-end; }
+  .status { flex-basis: 100%; }
   .top input { flex-basis: 100%; order: 1; }
   .top strong { flex: 1; }
   .entry { flex-wrap: wrap; }

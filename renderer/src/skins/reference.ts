@@ -202,3 +202,31 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
   ]
   return sections.filter(section => section.rows.length)
 }
+
+export const REFERENCE_FORMATS = { md: 'Markdown (.md)', txt: '纯文本 (.txt)' }
+export type ReferenceFormat = keyof typeof REFERENCE_FORMATS
+export const referenceFile = (css: boolean) => css ? 'skin.css' : 'skin.ini'
+
+// 导出打开时的完整分组，保留代码换行。动态示例和样式只代表当前预览。
+export function referenceText(sections: ReturnType<typeof referenceSections>, format: ReferenceFormat) {
+  const md = format === 'md'
+  const lines = [
+    md ? '# 皮肤速查表' : '皮肤速查表', '',
+    '各条是独立的配置或样式片段。图层名、分组名、素材状态和当前样式来自打开速查表时的皮肤预览。',
+  ]
+  for (const section of sections) {
+    const file = referenceFile(section.css)
+    lines.push('', md ? `## ${section.title} · ${file}` : `【${section.title}】 ${file}`, '', section.note, '')
+    for (const { code, hint } of section.rows) {
+      const label = hint ? ' — ' + hint : ''
+      if (!md) lines.push(code + label)
+      else if (code.includes('\n') || code.includes('`')) {
+        const fence = '`'.repeat(Math.max(3, ...Array.from(code.matchAll(/`+/g), m => m[0].length + 1)))
+        lines.push('', fence + (section.css ? 'css' : 'ini'), code, fence)
+        if (hint) lines.push(hint)
+        lines.push('')
+      } else lines.push('- `' + code + '`' + label)
+    }
+  }
+  return lines.join('\n').replace(/\r?\n/g, '\r\n') + '\r\n'
+}

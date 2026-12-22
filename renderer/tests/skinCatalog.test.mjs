@@ -333,6 +333,32 @@ test('速查表覆盖真实清单，并按当前图层、分组、素材和样�
   assert.ok(!fresh.includes('OpenGroup:info') && !fresh.includes(partSelector('shape.唱臂')))
 })
 
+test('速查表导出全部分类、提示和多行代码，保留当前图层，Markdown 和纯文本可独立使用', async () => {
+  const { referenceSections, referenceText } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const { items } = layoutDocument(combo + 'OpenGroup:info\n[Shape.唱臂]').layout
+  const sections = referenceSections(items, [], { play: url }, 'shape.唱臂', { '--mp-extra': '32px' })
+  const md = referenceText(sections, 'md')
+  const txt = referenceText(sections, 'txt')
+  assert.ok(md.startsWith('# 皮肤速查表\r\n'))
+  assert.ok(txt.startsWith('皮肤速查表\r\n'))
+  assert.ok(md.includes('```ini\r\n[Window]\r\nWidth=640\r\nHeight=120\r\n```'))
+  assert.ok(!txt.includes('```'))
+  for (const section of sections) {
+    const name = section.css ? 'skin.css' : 'skin.ini'
+    assert.ok(md.includes('## ' + section.title + ' · ' + name))
+    assert.ok(txt.includes('【' + section.title + '】 ' + name))
+    for (const text of [md, txt]) {
+      assert.ok(text.includes(section.note))
+      for (const { code, hint } of section.rows) {
+        assert.ok(text.includes(code.replaceAll('\n', '\r\n')), code)
+        assert.ok(text.includes(hint), hint)
+      }
+      assert.ok(text.includes('shape.唱臂') && text.includes('OpenGroup:info') && text.includes('32px'))
+      assert.ok(!text.includes(url))
+    }
+  }
+})
+
 const bindAction = value => layoutDocument(templateBase + '[Cover]\nOnClick=' + value).layout.items[1].bindings.OnClick
 
 test('步长沿用播放器默认值，秒数、比例和百分比支持小数，零值保留', async () => {

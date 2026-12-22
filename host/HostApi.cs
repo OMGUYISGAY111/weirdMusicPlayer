@@ -463,31 +463,45 @@ internal sealed class HostApi
     };
 
     /// <summary>把整库播放列表 JSON 导出到用户选的文件（UTF-8 无 BOM）。</summary>
-    public string ExportPlaylists(string json)
+    public string ExportPlaylists(string json) => ExportText(json, "json");
+
+    /// <summary>速查表只接受文本和格式，保存位置始终由用户选择。</summary>
+    public string ExportSkinReference(string text, string format)
     {
+        if (format is not ("md" or "txt"))
+            return JsonSerializer.Serialize(new { ok = false, canceled = false, path = "", error = "速查表只支持 Markdown 或 TXT" }, JsonOptions);
+        return ExportText(text, format);
+    }
+
+    private string ExportText(string text, string extension)
+    {
+        var playlist = extension == "json";
+        var category = playlist ? "playlist" : "skin_reference";
         try
         {
-            if (string.IsNullOrWhiteSpace(json))
+            if (string.IsNullOrWhiteSpace(text))
             {
                 return JsonSerializer.Serialize(
-                    new { ok = false, canceled = false, path = string.Empty, error = "没有可导出的播放列表" }, JsonOptions);
+                    new { ok = false, canceled = false, path = string.Empty, error = playlist ? "没有可导出的播放列表" : "速查表内容为空" }, JsonOptions);
             }
 
-            var path = ShowPlaylistFileDialog(save: true);
+            var path = ShowTextFileDialog(extension);
             if (path is null)
             {
                 return JsonSerializer.Serialize(
                     new { ok = true, canceled = true, path = string.Empty, error = string.Empty }, JsonOptions);
             }
 
-            File.WriteAllText(path, json, new UTF8Encoding(false));
-            PlaybackLog.Write("playlist", "exported", new { path, chars = json.Length });
+            if (!playlist && !string.Equals(Path.GetExtension(path), "." + extension, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("请使用 ." + extension + " 扩展名保存速查表");
+            File.WriteAllText(path, text, new UTF8Encoding(false));
+            PlaybackLog.Write(category, "exported", new { path, chars = text.Length });
             return JsonSerializer.Serialize(
                 new { ok = true, canceled = false, path, error = string.Empty }, JsonOptions);
         }
         catch (Exception ex)
         {
-            PlaybackLog.Exception("playlist", "export_failed", ex);
+            PlaybackLog.Exception(category, "export_failed", ex);
             return JsonSerializer.Serialize(
                 new { ok = false, canceled = false, path = string.Empty, error = ex.Message }, JsonOptions);
         }
@@ -502,7 +516,7 @@ internal sealed class HostApi
         const long maxBytes = 8 * 1024 * 1024;
         try
         {
-            var path = ShowPlaylistFileDialog(save: false);
+            var path = ShowTextFileDialog();
             if (path is null)
             {
                 return JsonSerializer.Serialize(
@@ -537,7 +551,7 @@ internal sealed class HostApi
     }
 
     /// <summary>导出用保存框、导入用打开框；必须在 UI 线程弹。</summary>
-    private string? ShowPlaylistFileDialog(bool save)
+    private string? ShowTextFileDialog(string? extension = null)
     {
         if (_form.IsDisposed)
         {
@@ -549,14 +563,20 @@ internal sealed class HostApi
 
         void Show()
         {
-            if (save)
+            if (extension != null)
             {
+                var playlist = extension == "json";
                 using var dialog = new SaveFileDialog
                 {
-                    Title = "导出播放列表",
-                    Filter = "播放列表 (*.json)|*.json|所有文件 (*.*)|*.*",
-                    FileName = $"音乐播放器-播放列表-{DateTime.Now:yyyyMMdd-HHmm}.json",
-                    DefaultExt = "json",
+                    Title = playlist ? "导出播放列表" : "另存皮肤速查表",
+                    Filter = extension switch
+                    {
+                        "md" => "Markdown 文档 (*.md)|*.md",
+                        "txt" => "纯文本 (*.txt)|*.txt",
+                        _ => "播放列表 (*.json)|*.json|所有文件 (*.*)|*.*",
+                    },
+                    FileName = playlist ? $"音乐播放器-播放列表-{DateTime.Now:yyyyMMdd-HHmm}.json" : $"皮肤速查表.{extension}",
+                    DefaultExt = extension,
                     AddExtension = true,
                     OverwritePrompt = true,
                     RestoreDirectory = true,
