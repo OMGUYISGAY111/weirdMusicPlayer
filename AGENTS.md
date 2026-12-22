@@ -64,7 +64,7 @@
 | 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
 | 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 的 `openPanel` 和 `toggle` 管理入口与状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
 | 21 | 搜索条件、请求和结果 | `renderer/src/stores/search.ts` → `useSearchStore`，`components/SearchBar.vue` 和 `skins/FormControl.vue` 共用输入，按次筛选站点 | 1 处实现 | ✅ 已收编 |
-| 22 | 搜索结果的播放和加入歌单 | `renderer/src/search/useSearchActions.ts` → `onPlay` + `onAdd`，`SearchResults.vue` 和 `QueuePanel.vue` 共用 | 1 处实现 | ✅ 已收编 |
+| 22 | 搜索结果的播放和加入歌单 | `renderer/src/search/useSearchActions.ts` → `onPlay` + `onAdd`，`SearchResults.vue` 和 `QueuePanel.vue` 共用。目标选项由 `useSearchActions` 的 `playlistOptions` 派生，`components/PlaylistTargetMenu.vue` 管理选择菜单 | 1 处实现 | ✅ 已收编 |
 | 23 | 皮肤播放操作契约与队列接线 | `renderer/src/playback/types.ts` → `PlayerPlayback`，`playlist/playbackAdapter.ts` → `createQueuePlayback`，独立实例由 `skins/usePlayer.ts` 提供默认实现 | 每种场景 1 处 | ✅ 已收编 |
 | 24 | 队列播放键语义、失败处理和重试计时 | `renderer/src/playlist/playlist.ts` → `isPreparing`、`canPausePlayback`、`toggle`、`fail`、`scheduleAutoRetry` | 1 处实现 | ✅ 已收编 |
 | 25 | 紧凑模式偏好、切换与仅播放器布局 | `renderer/src/stores/settings.ts` → `compact` + `canToggleCompact` + `toggleCompact`，`playerOnly` 供 `App.vue` 和 `QueuePlayer.vue` 共用 | 1 处实现 | ✅ 已收编 |
@@ -163,7 +163,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 18、19、20 播放功能注册、回退与公共面板
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function playerFeatures','function useQueueFeatures','type FeatureId =','function createLayout','const MODE_VIEWS','type PanelId =','const PANEL_LABELS =','function openPanel\(','host\.downloadTrack\(','<FeaturePanel','function provideFeatures'
 # 21、22 搜索入口与结果操作
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "defineStore\('search'",'storeToRefs\(useSearchStore','trackFromSearch\(item\)','playlist\.playNow\(','playlist\.addTo\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "defineStore\('search'",'storeToRefs\(useSearchStore','trackFromSearch\(item\)','playlist\.playNow\(','playlist\.addTo\(','const playlistOptions =','function chooseTarget\(','<PlaylistTargetMenu'
 # 23、24 队列操作 / 失败处理。直接操作控制器只在独立播放器和队列适配器中出现。
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'interface PlayerPlayback','function createQueuePlayback','function isPreparing','function canPausePlayback','function toggle\(','function scheduleAutoRetry','queue\.fail\(','controller\.(play|pause|seek)\('
 # 25、26 紧凑模式和歌单管理

@@ -1,4 +1,5 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { PlaylistOption } from '@/playlist/library'
 import type { MediaSearchItem } from '@/bridge/host'
 import { useSearchStore } from '@/stores/search'
 import { usePlaylistStore } from '@/stores/playlist'
@@ -6,6 +7,12 @@ import { trackFromSearch } from '@/playlist/hostAdapter'
 
 export function useSearchActions() {
   const playlist = usePlaylistStore()
+  const playlistOptions = computed<PlaylistOption[]>(() => playlist.playlists.map((record) => ({
+    id: record.id,
+    name: record.name,
+    count: record.items.length,
+    active: record.id === playlist.activeId,
+  })))
   const search = useSearchStore()
   const status = ref('')
   watch([() => search.mode, () => search.searching], () => { status.value = '' })
@@ -29,5 +36,5 @@ export function useSearchActions() {
     const result = await playlist.playNow(track)
     if (scope === search.resultScope) status.value = result.message
   }
-  return { playlist, status, onAdd, onPlay }
+  return { playlist, playlistOptions, status, onAdd, onPlay }
 }

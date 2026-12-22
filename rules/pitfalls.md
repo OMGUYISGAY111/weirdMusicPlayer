@@ -724,6 +724,16 @@
 
 **教训** 带实时读数的属性面板要在连续多帧之间测试输入过程，不能只派发 change 事件。
 
+### 13.16 皮肤搜索结果的加号直接写入当前歌单
+
+**现象** 点「寻声」搜索结果右侧的加号，歌曲直接加入当前歌单，无法选择其他歌单或新建歌单。
+
+**根因** 皮肤列表复用了搜索结果的写入操作，但调用时把目标写成了当前歌单 ID。原有的目标选择菜单只在搜索页和公共搜索面板中渲染。
+
+**解法** [QueueRows.vue](../renderer/src/features/QueueRows.vue) 传出行 ID 和点击事件，[QueuePanel.vue](../renderer/src/features/QueuePanel.vue) 和 [VideoSearch.vue](../renderer/src/components/VideoSearch.vue) 共用 [PlaylistTargetMenu.vue](../renderer/src/components/PlaylistTargetMenu.vue)。选择目标后才调用 `onAdd`。皮肤菜单挂到播放条，避开列表裁切。
+
+**教训** 验证多入口的写入操作时，至少准备两个歌单，检查选择前、取消后和选择非当前目标后的数据，并确认播放队列不变。
+
 ---
 
 ## 速查索引
@@ -789,3 +799,4 @@
 | 13.13 | 常显开关一直显示展开图 |
 | 13.14 | 仪表回归通过但模拟宿主缺少播放日志接口 |
 | 13.15 | 节拍读数刷新覆盖未提交的绑定参数 |
+| 13.16 | 皮肤搜索结果的加号直接写入当前歌单 |

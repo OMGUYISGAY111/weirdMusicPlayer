@@ -44,20 +44,67 @@ export async function checkSkinForms(page, check) {
     await tick()
     return state('find') === 'success' && search.results.size === 3 && part('list.results').innerText.includes(song.title)
   }))
-  if (process.argv.includes('--screenshots')) {
+  async function screenshot(name) {
+    if (!process.argv.includes('--screenshots')) return
     const clip = await run(() => {
-      const { x, y, width, height } = document.querySelector('.queue-dock .layout-canvas').getBoundingClientRect()
-      return { x, y, width, height, scale: 1 }
+      const canvas = document.querySelector('.queue-dock .layout-canvas').getBoundingClientRect()
+      const menu = document.querySelector('.queue-dock .add-menu')?.getBoundingClientRect()
+      if (!menu) return { x: canvas.x, y: canvas.y, width: canvas.width, height: canvas.height, scale: 1 }
+      const x = Math.min(canvas.left, menu.left) - 8
+      const y = Math.min(canvas.top, menu.top) - 8
+      return { x, y, width: Math.max(canvas.right, menu.right) - x + 8, height: Math.max(canvas.bottom, menu.bottom) - y + 8, scale: 1 }
     })
     const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip })
     const { mkdir, writeFile } = await import('node:fs/promises')
     await mkdir('artifacts/ui-check', { recursive: true })
-    await writeFile('artifacts/ui-check/skin-forms.png', Buffer.from(data, 'base64'))
+    await writeFile('artifacts/ui-check/' + name + '.png', Buffer.from(data, 'base64'))
+  }
+  await screenshot('skin-forms')
+  await run(async () => {
+    const m = window.meter
+    m.target = m.store.create('通勤收藏')
+    m.current = m.store.create('工作音乐')
+    await m.tick()
+  })
+  const choose = async selector => {
+    const box = await page.box('.queue-dock .add-menu ' + selector)
+    if (!box) throw Error('找不到目标歌单 ' + selector)
+    await page.clickAt(box.cx, box.cy)
+    await new Promise(r => setTimeout(r, 150))
   }
   await hit('list.results', '.add-item')
-  check('加入歌单不播放', await run(() => {
-    const { store, song } = window.meter
-    return store.active.items[0]?.title === song.title && !store.currentTrack
+  check('加号打开目标选择菜单，未选之前不写入', await run(() => {
+    const menu = document.querySelector('.queue-dock .add-menu')
+    return menu?.innerText.includes('通勤收藏') && menu.innerText.includes('工作音乐') &&
+      menu.contains(document.activeElement) && window.meter.store.playlists.every(p => !p.items.length)
+  }))
+  await screenshot('playlist-target')
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  check('Esc 取消并返回加号，歌单不变', await run(async () => {
+    const { store, tick } = window.meter
+    await tick()
+    return !document.querySelector('.add-menu') && document.activeElement.matches('.add-item') && store.playlists.every(p => !p.items.length)
+  }))
+  await hit('list.results', '.add-item')
+  const target = '.add-menu-item:has([title="通勤收藏"])'
+  await choose(target)
+  check('加入非当前歌单，不切换、不播放', await run(() => {
+    const { store, target, current, song, part } = window.meter
+    return store.playlists.find(p => p.id === target).items[0]?.title === song.title &&
+      store.activeId === current && !store.active.items.length && !store.currentTrack &&
+      part('list.results').innerText.includes('已加入「通勤收藏」')
+  }))
+  await hit('list.results', '.add-item')
+  await choose(target)
+  check('重复加入只提示已有，不重复写入', await run(() => {
+    const { store, target, part } = window.meter
+    return store.playlists.find(p => p.id === target).items.length === 1 && part('list.results').innerText.includes('里已有')
+  }))
+  await hit('list.results', '[data-row-index="1"] .add-item')
+  await choose('.add-menu-new')
+  check('新建歌单只加入点击的第二首，保留当前选择', await run(() => {
+    const { store, current } = window.meter
+    return store.playlists.at(-1).items[0]?.title === '风从海面来' && store.activeId === current && !store.currentTrack
   }))
   await hit('list.results', '.play-item')
   check('立即播放后可以下载当前歌曲', await run(async () => {
@@ -108,6 +155,30 @@ export async function checkSkinForms(page, check) {
     m.part('submit.find', 'button').click()
     await m.tick()
     return m.state('find') === 'success' && m.part('list.results').innerText.includes('链接曲目')
+  }))
+  await hit('list.results', '.add-item')
+  await hit('field.query', 'input')
+  check('点菜单外取消，不写入歌曲', await run(() =>
+    !document.querySelector('.add-menu') && !window.meter.store.active.items.length))
+  check('普通搜索页仍可在菜单中选择目标歌单', await run(async () => {
+    const { click, store } = window.meter
+    await click('.results.page .vs-add')
+    await click('body > .add-menu .add-menu-item:has([title="工作音乐"])')
+    return store.active.items[0]?.title === '链接曲目'
+  }))
+  check('播放器搜索面板选择歌单后保留面板', await run(async () => {
+    const { click, tick } = window.meter
+    await click('.queue-dock .more-btn')
+    await click('.more-panel [data-feature="search"]')
+    await click('.feature-panel .vs-add')
+    const target = document.querySelector('.feature-panel .add-menu-item:has([title="通勤收藏"])')
+    if (!target) return false
+    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    target.click()
+    await tick()
+    const { store, target: id } = window.meter
+    return document.querySelector('.feature-panel')?.innerText.includes('已加入「通勤收藏」') &&
+      store.playlists.find(p => p.id === id).items[1]?.title === '链接曲目'
   }))
 }
 

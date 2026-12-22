@@ -1,18 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import VideoSearch from '@/components/VideoSearch.vue'
-import type { PlaylistOption } from '@/playlist/library'
 import { useSearchActions } from '@/search/useSearchActions'
 
 defineProps<{ compact?: boolean }>()
 
-const { playlist, status, onPlay, onAdd } = useSearchActions()
-const playlistOptions = computed<PlaylistOption[]>(() => playlist.playlists.map((record) => ({
-  id: record.id,
-  name: record.name,
-  count: record.items.length,
-  active: record.id === playlist.activeId,
-})))
+const { playlist, playlistOptions, status, onPlay, onAdd } = useSearchActions()
 </script>
 
 <template>

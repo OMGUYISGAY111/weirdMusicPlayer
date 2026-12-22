@@ -7,12 +7,12 @@ import type { SkinPlayer } from '@/skins/usePlayer'
 import { cssState, CSS_STATES } from '@/skins/skinCss'
 
 const props = defineProps<{
-  searchList?: boolean; addTo?: string
+  searchList?: boolean
   linkedId?: string; awaitingPlaylist?: boolean
   scope: string; directory: boolean; missing: boolean
   config: QueueRows; tracks: readonly RowTrack[]; currentId: string | null; player: SkinPlayer; preview?: boolean; badge: string
 }>()
-const emit = defineEmits<{ add: [id: string]; pick: [id: string, event: MouseEvent]; play: [id: string] }>()
+const emit = defineEmits<{ add: [id: string, event: MouseEvent]; pick: [id: string, event: MouseEvent]; play: [id: string] }>()
 const demo: RowTrack[] = [
   { id: 'a', title: '沿海公路', artist: '晚风电台' },
   { id: 'b', title: '雨后的车站', artist: '林间列车' },
@@ -81,9 +81,9 @@ const rows = computed(() => tracks.value.slice(range.value.first, range.value.en
           </span>
         </span>
       </button>
-      <button v-if="searchList && collection?.button" class="row-tool add-item" type="button" :disabled="!addTo"
-        :title="'加入歌单 · ' + addTo" :aria-label="'加入歌单 ' + addTo + ' · ' + row.track.title"
-        @click="!preview && emit('add', row.track.id)">＋</button>
+      <button v-if="searchList && collection?.button" class="row-tool add-item" type="button" aria-haspopup="menu"
+        title="选择歌单" :aria-label="'加入歌单 · ' + row.track.title"
+        @click="!preview && emit('add', row.track.id, $event)">＋</button>
       <button v-if="collection?.button" class="row-tool play-item" type="button" :disabled="row.track.count === 0"
         :aria-label="(!directory && row.playing ? '暂停 ' : '播放 ') + row.track.title"
         @click="!preview && emit('play', row.track.id)">{{ !directory && row.playing ? 'Ⅱ' : '▶' }}</button>

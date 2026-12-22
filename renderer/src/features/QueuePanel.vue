@@ -7,6 +7,7 @@ import { statusView } from '@/playlist/presentation'
 
 import type { RowSelection } from '@/skins/interactions'
 import type { SkinPlayer } from '@/skins/usePlayer'
+import PlaylistTargetMenu from '@/components/PlaylistTargetMenu.vue'
 import QueueRows from './QueueRows.vue'
 import { type LocalState, directoryScope, playlistScope, queueScope } from '@/skins/localState'
 import { playlistRow, type QueueRows as RowSettings } from '@/skins/queueRows'
@@ -18,7 +19,8 @@ const props = defineProps<{
   activateRow?: (row: RowSelection, event: MouseEvent) => void
 }>()
 const list = ref('')
-const { playlist, onPlay, onAdd, status: resultMessage } = useSearchActions()
+const targetMenu = ref<InstanceType<typeof PlaylistTargetMenu>>()
+const { playlist, playlistOptions, onPlay, onAdd, status: resultMessage } = useSearchActions()
 const search = useSearchStore()
 const searchingList = computed(() => collection.value?.source === 'search')
 const searchMessage = computed(() => {
@@ -28,9 +30,9 @@ const searchMessage = computed(() => {
   if (search.feedback.state === 'success' && search.results.size) return ''
   return taskText(search.feedback)
 })
-function addResult(id: string) {
+function choosePlaylist(id: string, event: MouseEvent) {
   const result = search.results.get(id)
-  if (searchingList.value && result && !props.preview) onAdd(result.item, playlist.activeId)
+  if (searchingList.value && result && !props.preview) targetMenu.value?.open(result.item, event)
 }
 const collection = computed(() => props.rows?.collection)
 const directory = computed(() => collection.value?.source === 'playlists' && !list.value)
@@ -131,8 +133,9 @@ function currentLabel(id: string): string {
       <option value="">{{ rows ? '当前队列' : 'Now Playing' }}</option>
       <option v-for="p in playlist.playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
     </select>
+    <PlaylistTargetMenu v-if="searchingList && !preview" ref="targetMenu" :key="scope" :playlists="playlistOptions" @add="onAdd" />
     <div v-if="searchMessage" class="result-note" role="status" :title="searchMessage">{{ searchMessage }}</div>
-    <QueueRows v-if="rows" :search-list="searchingList" :add-to="playlist.active?.name" @add="addResult" :key="collection ? 'collection' : list" :scope="scope" :directory="directory"
+    <QueueRows v-if="rows" :search-list="searchingList" @add="choosePlaylist" :key="collection ? 'collection' : list" :scope="scope" :directory="directory"
       :linked-id="local?.selection?.scope === scope ? local.selection.id : directory ? local?.playlist : undefined"
       :awaiting-playlist="awaitingPlaylist" :missing="missing" :config="rows" :tracks="visibleTracks" :player="embedded" :preview="preview"
       :current-id="rowCurrent" :badge="status.badge" @pick="activateRow" @play="onPick" />

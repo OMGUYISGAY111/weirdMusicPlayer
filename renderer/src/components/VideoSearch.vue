@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
+import PlaylistTargetMenu from './PlaylistTargetMenu.vue'
 import { storeToRefs } from 'pinia'
 import { copyText } from '@/lib/clipboard'
 import { formatDuration } from '@/lib/format'
@@ -24,7 +25,7 @@ import CoverImage from './CoverImage.vue'
  *   - 「打开」/ 点标题 → 交给宿主用系统浏览器打开（不会把 CEF 窗口导航走）
  *   - 「复制链接」      → 复制视频页地址
  *   - 「立即播放」      → emit('play', item)，由页面决定怎么播
- *   - 「加入列表」      → emit('add', item)，组件不依赖列表实现
+ *   - 「加入列表」      → emit('add', item, playlistId)，组件不依赖列表实现
  */
 
 interface Props {
@@ -54,13 +55,7 @@ watch(() => props.limit, (value) => { if (value !== undefined) search.limit = va
 const supportedSites = SEARCH_SOURCES.map((source) => source.kindLabel).join(' / ')
 
 const copiedUrl = ref('')
-
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onDocumentKeydown, true)
-  document.removeEventListener('scroll', onViewportChange, true)
-  window.removeEventListener('resize', onViewportChange)
-})
+const targetMenu = ref<InstanceType<typeof PlaylistTargetMenu>>()
 
 // 兼容原来的用法：外部通过 ref 调 search() / clear()，真正执行在 store 里
 defineExpose({ search: () => search.search(), clear: () => search.clear() })
@@ -69,66 +64,6 @@ defineExpose({ search: () => search.search(), clear: () => search.clear() })
 function openItem(item: MediaSearchItem): void {
   void host.openExternalUrl(item.url)
 }
-
-// ── 「加入列表」时选择目标列表的浮层 ──────────────────────────────────
-const addMenu = ref<{ item: MediaSearchItem; trigger: HTMLElement } | null>(null)
-const addMenuEl = ref<HTMLElement | null>(null)
-const addMenuStyle = ref<{ left: string; top: string; visibility: 'hidden' | 'visible' }>({
-  left: '0px',
-  top: '0px',
-  visibility: 'hidden',
-})
-
-async function openAddMenu(item: MediaSearchItem, event: MouseEvent): Promise<void> {
-  const trigger = event.currentTarget
-  if (!(trigger instanceof HTMLElement)) return
-  const anchor = trigger.getBoundingClientRect()
-  addMenuStyle.value = { left: `${Math.round(anchor.left)}px`, top: `${Math.round(anchor.bottom + 6)}px`, visibility: 'hidden' }
-  addMenu.value = { item, trigger }
-  await nextTick()
-  const box = addMenuEl.value?.getBoundingClientRect()
-  if (!box) return
-  const left = Math.min(Math.max(8, anchor.left), Math.max(8, window.innerWidth - box.width - 8))
-  const top = Math.min(Math.max(8, anchor.bottom + 6), Math.max(8, window.innerHeight - box.height - 8))
-  addMenuStyle.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, visibility: 'visible' }
-  addMenuEl.value?.querySelector('button')?.focus({ preventScroll: true })
-}
-
-function chooseTarget(playlistId: string | null): void {
-  const current = addMenu.value
-  if (!current) return
-  current.trigger.focus({ preventScroll: true })
-  addMenu.value = null
-  emit('add', current.item, playlistId)
-}
-
-function onDocumentPointerDown(event: PointerEvent): void {
-  if (!addMenu.value) return
-  const target = event.target
-  if (target instanceof Node && addMenuEl.value?.contains(target)) return
-  if (target instanceof Node && addMenu.value.trigger.contains(target)) return
-  addMenu.value = null
-}
-
-function onDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || event.isComposing || !addMenu.value) return
-  event.preventDefault()
-  addMenu.value.trigger.focus({ preventScroll: true })
-  addMenu.value = null
-}
-
-/** 页面滚动 / 缩放后锚点会跑偏，直接收起浮层 */
-function onViewportChange(event: Event): void {
-  if (event.target instanceof Node && addMenuEl.value?.contains(event.target)) return
-  if (addMenu.value) addMenu.value = null
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onDocumentKeydown, true)
-  document.addEventListener('scroll', onViewportChange, true)
-  window.addEventListener('resize', onViewportChange)
-})
 
 async function copyItem(item: MediaSearchItem): Promise<void> {
   const ok = await copyText(item.url)
@@ -197,7 +132,7 @@ function panelFallback(panel: SearchPanel): string {
         <p class="vs-state">{{ linkItem.url }}</p>
         <div class="vs-item-actions">
           <button type="button" class="vs-play" @click="emit('play', linkItem)">立即播放</button>
-          <button type="button" class="vs-add" @click="openAddMenu(linkItem, $event)">加入列表</button>
+          <button type="button" class="vs-add" aria-haspopup="menu" @click="targetMenu?.open(linkItem, $event)">加入列表</button>
           <button type="button" @click="openItem(linkItem)">打开</button>
         </div>
       </section>
@@ -283,7 +218,7 @@ function panelFallback(panel: SearchPanel): string {
               </p>
               <div class="vs-item-actions">
                 <button type="button" class="vs-play" @click="emit('play', item)">立即播放</button>
-                <button type="button" class="vs-add" @click="openAddMenu(item, $event)">加入列表</button>
+                <button type="button" class="vs-add" aria-haspopup="menu" @click="targetMenu?.open(item, $event)">加入列表</button>
                 <button type="button" @click="openItem(item)">打开</button>
                 <button type="button" @click="copyItem(item)">
                   {{ copiedUrl === item.url ? '已复制' : '复制链接' }}
@@ -296,35 +231,8 @@ function panelFallback(panel: SearchPanel): string {
     </div>
   </section>
 
-  <!-- 播放器内保留 DOM 父子关系，避免选择歌单被判为点击面板外部。 -->
-  <Teleport to="body" :disabled="compact">
-    <div
-      v-if="addMenu"
-      ref="addMenuEl"
-      data-desktop-surface
-      class="add-menu"
-      :style="addMenuStyle"
-      role="menu"
-      aria-label="选择播放列表"
-    >
-      <p class="add-menu-title">加入播放列表</p>
-      <button
-        v-for="option in playlists"
-        :key="option.id"
-        type="button"
-        role="menuitem"
-        class="add-menu-item"
-        @click="chooseTarget(option.id)"
-      >
-        <span class="add-menu-name">{{ option.name }}</span>
-        <span class="add-menu-meta">{{ option.count }} 首<template v-if="option.active"> · 选中</template></span>
-      </button>
-      <p v-if="!playlists.length" class="add-menu-empty">还没有播放列表</p>
-      <button type="button" role="menuitem" class="add-menu-item add-menu-new" @click="chooseTarget(null)">
-        ＋ 新建列表并加入
-      </button>
-    </div>
-  </Teleport>
+  <PlaylistTargetMenu ref="targetMenu" :compact="compact" :playlists="playlists" :key="search.resultScope"
+    @add="(item, id) => emit('add', item, id)" />
 </template>
 
 <style scoped>
@@ -338,79 +246,6 @@ function panelFallback(panel: SearchPanel): string {
 
 .vs-link-summary { display: flex; align-items: flex-start; gap: 14px; }
 .vs-link-cover { width: 144px; max-width: 35%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--mp-track); }
-
-/* 「加入列表」浮层：跟着按钮定位，超出屏幕时自动收进来 */
-.add-menu {
-  position: fixed;
-  z-index: 70;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 200px;
-  max-width: 280px;
-  max-height: min(360px, 70vh);
-  overflow-y: auto;
-  padding: 6px;
-  border: 1px solid var(--mp-border);
-  border-radius: 12px;
-  background: var(--mp-panel);
-  box-shadow: var(--mp-shadow-lg);
-}
-
-.add-menu-title {
-  margin: 2px 8px 4px;
-  font-size: 11.5px;
-  color: var(--mp-dim);
-}
-
-.add-menu-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  padding: 7px 10px;
-  font-size: 12.5px;
-  text-align: left;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--mp-text);
-}
-
-.add-menu-item:hover {
-  background: var(--mp-hover);
-  border-color: transparent;
-  transform: none;
-}
-
-.add-menu-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.add-menu-meta {
-  flex: 0 0 auto;
-  font-size: 11px;
-  color: var(--mp-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.add-menu-new {
-  justify-content: flex-start;
-  color: var(--mp-accent);
-  border-top: 1px solid var(--mp-border);
-  border-radius: 0 0 8px 8px;
-  margin-top: 2px;
-  padding-top: 8px;
-}
-
-.add-menu-empty {
-  margin: 4px 8px 6px;
-  font-size: 11.5px;
-  color: var(--mp-dim);
-}
 
 .vs-head {
   display: flex;

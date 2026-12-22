@@ -145,7 +145,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('OnClick=RunSearch,OpenGroup:results', '用图层手势搜索并展开抽屉。文件操作只接受提交按钮，不能由生命周期或手势串联。'),
         entry('OpenGroup=results', '提交时展开已有的 results 分组，保留 [Toggle.results] 供用户收起。'),
         entry('Text=下载\nRunningText=下载中…\nSuccessText=已保存\nFailureText=重试', Object.values(TASK_STATES).join(' / ') + '。取消文件选择回到空闲，下载不提供百分比。'),
-        entry('DataSource=search', '用于 List，行尾播放或加入当前管理的歌单。RowButton=0 隐藏这两个按钮。'),
+        entry('DataSource=search', '用于 List，行尾 ▶ 播放，＋ 选择已有歌单或新建后加入。RowButton=0 隐藏这两个按钮。'),
         entry(search.trim().replaceAll('\r\n', '\n'), '搜索与下载组件 · 放入已有画布。'),
       ],
     },
