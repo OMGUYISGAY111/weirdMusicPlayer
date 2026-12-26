@@ -4,11 +4,20 @@ import type { QueueFeatures } from './queueFeatures'
 import VolumeControl from './VolumeControl.vue'
 
 /** 通用操作在独立播放器和队列中都可用。队列操作由 QueuePlayer 注入。 */
-const common = {
-  volume: { label: '音量', control: VolumeControl },
-} satisfies Record<string, Feature>
+function common(returnMain?: () => void) {
+  return {
+    volume: { label: '音量', control: VolumeControl },
+    ...(returnMain && {
+      returnMain: {
+        label: '回到主皮肤', priority: 10, closeOnRun: true,
+        paths: ['M9 5 3 11l6 6', 'M3 11h11a6 6 0 0 1 6 6v2'],
+        run: returnMain,
+      },
+    }),
+  } satisfies Record<string, Feature>
+}
 
-type Registered = typeof common & QueueFeatures
+type Registered = ReturnType<typeof common> & QueueFeatures
 export type FeatureId = keyof Registered
 export type PanelId = { [K in FeatureId]: Registered[K] extends { panel: unknown } ? K : never }[FeatureId]
 // 面板短名称供布局和手势共用。带 run 的宿主操作不能通过面板 ID 执行。
@@ -49,6 +58,6 @@ export const MODE_VIEWS = {
   },
 } satisfies Record<PlaybackMode, { label: string; paths: readonly string[] }>
 
-export function playerFeatures(queue?: QueueFeatures): FeatureMap {
-  return { ...common, ...queue }
+export function playerFeatures(queue?: QueueFeatures, returnMain?: () => void): FeatureMap {
+  return { ...common(returnMain), ...queue }
 }

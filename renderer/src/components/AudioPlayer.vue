@@ -5,7 +5,7 @@ import { usePlayer, type PlayerEvents, type PlayerProps } from '@/skins/usePlaye
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import SkinView from '@/skins/SkinView.vue'
-import type { SkinId } from '@/skins/types'
+import { MAIN_SKIN, type SkinId } from '@/skins/types'
 import { provideFeatures } from '@/features/context'
 import { playerFeatures } from '@/features/registry'
 import type { QueueFeatures } from '@/features/queueFeatures'
@@ -19,7 +19,11 @@ const activeSkin = computed(() => catalog.resolveSkin(props.skin))
 const emit = defineEmits<PlayerEvents>()
 const controller = props.controller ?? createHostMediaController(props.defaultVolume)
 const player = usePlayer(controller, props, emit)
-const entries = computed(() => playerFeatures(props.queueFeatures))
+const entries = computed(() => {
+  const skin = activeSkin.value
+  const child = skin.kind === 'external' && skin.family && skin.family.root !== skin.id && settings.activeSkin.id === skin.id
+  return playerFeatures(props.queueFeatures, child ? () => settings.switchSkin(MAIN_SKIN) : undefined)
+})
 const { fallback, close } = provideFeatures(player, () => entries.value)
 watch([activeSkin, entries], () => close())
 

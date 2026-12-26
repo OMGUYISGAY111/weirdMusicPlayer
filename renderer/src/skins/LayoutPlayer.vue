@@ -27,9 +27,10 @@ import type { SkinPlayer } from './usePlayer'
 import { pointerPosition, useProgress } from './useProgress'
 import PositionMap from './PositionMap.vue'
 import MusicVisualizer from './MusicVisualizer.vue'
+import type { FeatureId } from '@/features/registry'
 import { useFeatures } from '@/features/context'
 import { gestureDirective, type GestureInput } from './gestures'
-import { actionSources, activeBindings, matchesCondition, runActions, type Sequence, type RowSelection } from './interactions'
+import { actionSources, activeBindings, matchesCondition, returnsToMain, runActions, type Sequence, type RowSelection } from './interactions'
 
 const { layout, player, editing, preview, skinId, editKey } = defineProps<{
   skinId: SkinId; editKey?: string; layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
@@ -364,15 +365,23 @@ const visible = computed(() => placed.value.filter(({ item }) =>
   localVisible(item, local(item.scope)) && (editing || (!item.hiddenByOpacity && matchesCondition(item.visibleWhen, player))) && (item.closed || !isClosed(item))))
 const layers = computed(() => groupLayers(visible.value, row => row.item))
 watch(() => {
-  if (editing || preview || !layout.items.some(p => p.component?.provides.length)) return []
+  if (editing || preview) return []
+  const checkReturn = !!features.entries().returnMain
+  if (!checkReturn && !layout.items.some(p => p.component?.provides.length)) return []
   const active = new Set(visible.value.filter(p => !p.disabled).map(p => p.item.key))
-  return visible.value.flatMap(({ item }) => {
+  const ids: FeatureId[] = []
+  for (const { item, bindings } of visible.value) {
+    if (!active.has(item.key)) continue
     const feature = providedBy(item)
-    if (!feature || !active.has(item.key)) return []
+    const home = checkReturn && returnsToMain(item.rows ? activeBindings(item, player) : bindings)
+    if (!feature && !home) continue
     const path = ancestors(layout.items, item)
+    if (!path.every(p => active.has(p.key))) continue
+    if (home) ids.push('returnMain')
     const owner = path.find(p => p.component)
-    return owner?.component?.provides.includes(feature) && path.every(p => active.has(p.key)) ? [feature] : []
-  })
+    if (feature && owner?.component?.provides.includes(feature)) ids.push(feature)
+  }
+  return ids
 }, (ids, _, cleanup) => {
   const release = [...new Set(ids)].map(id => features.supply(id))
   cleanup(() => release.forEach(fn => fn()))

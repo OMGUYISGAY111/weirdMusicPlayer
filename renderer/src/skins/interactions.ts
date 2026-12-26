@@ -62,6 +62,12 @@ export function activeBindings(item: SkinPart, player: SkinPlayer) {
   return Object.keys(active).length ? active : undefined
 }
 
+// 切换即结束动作链，后续的 SwitchSkin 不会执行。
+export function returnsToMain(bindings?: Bindings) {
+  return !!bindings && Object.values(bindings).some(sequence =>
+    sequence.find(step => step.startsWith('SwitchSkin:')) === 'SwitchSkin:' + MAIN_SKIN)
+}
+
 export interface RowSelection {
   id: string
   scope: string

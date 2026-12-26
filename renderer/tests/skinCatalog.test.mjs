@@ -1536,6 +1536,19 @@ function trio() {
   return { ...read('三态电台', ''), variants: [read('mini', 'variants/mini/'), read('display', 'variants/display/')] }
 }
 
+test('更多菜单只对生效且能到达的回主皮肤动作去重', async () => {
+  const { returnsToMain } = await vite.ssrLoadModule('/src/skins/interactions.ts')
+  const { definitions: [, mini] } = parseSkinFolders({ folders: [trio()], warnings: [] })
+  const item = mini.layout.items.find(p => p.key === 'label.home')
+  assert.equal(returnsToMain(item.bindings), true)
+  const conditional = { ...item, when: { OnClick: 'Playing' } }
+  assert.equal(returnsToMain(activeBindings(conditional, { playing: false })), false)
+  assert.equal(returnsToMain(activeBindings(conditional, { playing: true })), true)
+  assert.equal(returnsToMain({ OnDoubleClick: ['ToggleMute', 'SwitchSkin:main'] }), true)
+  assert.equal(returnsToMain({ OnLongPress: ['SwitchSkin:display', 'SwitchSkin:main'] }), false)
+  assert.equal(returnsToMain({ OnClick: ['SwitchSkin:mainland'] }), false)
+})
+
 test('三态电台只登记一张卡，主皮肤与子皮肤互切不写偏好，子皮肤可省略播放和返回', async () => {
   const folder = trio()
   const { definitions, issues } = parseSkinFolders({ folders: [folder], warnings: [] })

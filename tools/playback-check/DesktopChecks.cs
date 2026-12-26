@@ -384,6 +384,14 @@ internal static class DesktopChecks
             var miniPath = Path.Combine(root, "variants", "mini", "skin.ini");
             var parent = Path.Combine(root, "skin.ini");
             var mainText = File.ReadAllText(parent);
+            async Task CheckNoReturn()
+            {
+                await Click(".more-btn");
+                await Wait("!!document.querySelector('.more-panel')");
+                Check(!await Js("!!document.querySelector('.more-panel [data-feature=returnMain]')"),
+                    "主皮肤和自带返回手势的子皮肤不重复显示菜单入口");
+                await Click(".more-btn");
+            }
             Check(library.SaveLayout(name + "/variants/..", false, mainText, "bad") != "" &&
                 library.SaveCss(mini + "/variants/deeper", "", "", "bad") != "" &&
                 library.SaveCss(mini, "", "", ".layout-canvas { opacity: 1; }") == "" &&
@@ -401,12 +409,14 @@ internal static class DesktopChecks
             const string toMini = "[data-part=\"label.mini\"]";
             const string home = "[data-part=\"label.home\"]";
             await Visible(toMini);
+            await CheckNoReturn();
             await Js("window.trioWidth = document.querySelector('.layout-canvas').getBoundingClientRect().width");
             await MouseClick(toMini);
             await Visible(home);
             await Wait("!document.querySelector('.queue-dock [data-part=play]') && document.querySelector('.layout-canvas').getBoundingClientRect().width < trioWidth");
             for (var i = 0; i < 40 && await InRegion(-.10, .5); i++) await Task.Delay(50);
             Check(!await InRegion(-.10, .5) && await InRegion(.10, .5), "迷你横条收窄后两侧空白穿透，按钮区仍可操作");
+            await CheckNoReturn();
             await MouseClick(home);
             await Visible(toMini);
             await Wait("!!document.querySelector('.queue-dock [data-part=play]') && document.querySelector('.layout-canvas').getBoundingClientRect().width === trioWidth");
@@ -424,6 +434,14 @@ internal static class DesktopChecks
             await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
             await Menu("settings");
             const string picker = "select[aria-label=子皮肤]";
+            await Wait($"document.querySelector('{picker}')?.value === 'display'");
+            await Click(".settings-close");
+            await Menu("returnMain");
+            await Wait("!!document.querySelector('.queue-dock [data-part=play]') && !document.querySelector('.more-panel') && trioProgress() >= trioTime");
+            Check(true, "看板没有返回手势，更多菜单一键回到主皮肤并保持播放");
+            await Menu("settings");
+            await Wait($"document.querySelector('{picker}')?.value === 'main'");
+            await Js($"inputValue('{picker}', 'display', 'change')");
             await Wait($"document.querySelector('{picker}')?.value === 'display'");
             await Js($"inputValue('{picker}', 'main', 'change')");
             await Wait("!!document.querySelector('.queue-dock [data-part=play]')");
