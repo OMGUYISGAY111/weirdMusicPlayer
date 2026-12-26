@@ -86,7 +86,7 @@
 | 41 | 自由布局支点、状态过渡与数值绑定 | `renderer/src/skins/layout.ts` 的 `motion` 校验参数，`skins/bindings.ts` 的 `BIND_SOURCES`、`BIND_TARGETS`、`bindingKeys` 和 `resolvePose` 统一提供信号、目标、配置键与映射结果，`components/skin-editor/SkinBindingEditor.vue` 负责编辑和模拟调节 | 1 处校验和派生 | ✅ 已收编 |
 | 42 | 外部皮肤 CSS | `renderer/src/skins/skinCss.ts` 的 `compileSkinCss` 校验规则，`useSkinCss` 隔离实例，`SkinView.vue` 提供播放数据 | 1 处编译与挂载 | ✅ 已收编 |
 | 43 | CSS 编辑与模拟播放 | `renderer/src/components/SkinCssEditor.vue` 管理草稿与预设，`skins/useSkinPreview.ts` 提供独立快照，`skinCss.ts` 的 `partSelector` 从实际图层生成选择器 | 复用皮肤视图与播放状态派生 | ✅ 已收编 |
-| 44 | 皮肤 CSS 与布局文件保存 | `host/SkinLibrary.cs` 的 `SaveFile` 检查目录、原文和大小，`skins/catalog.ts` 的 `saveDraft` 复用 `externalSkinId` 并检查扫描结果 | 1 处写入 | ✅ 已收编 |
+| 44 | 皮肤 CSS 与布局文件保存 | `host/SkinLibrary.cs` 的 `SaveFile` 检查目录、原文和大小，`skins/catalog.ts` 的 `saveDraft` 和 `createVariant` 通过 `writeDraft` 保存并检查扫描结果 | 1 处写入 | ✅ 已收编 |
 | 45 | 复制文本 | `renderer/src/lib/clipboard.ts` 的 `copyText` 处理剪贴板和兼容回退 | 1 处实现 | ✅ 已收编 |
 | 46 | 皮肤音乐响应 | `renderer/src/playback/music.ts` 的 `MUSIC_CHANNEL_NAMES` 派生 `MUSIC_CHANNELS` 和绑定来源，`musicSource` 与 `createMeter` 分析信号，`skins/skinCss.ts` 的 `useSkinCss` 按需供给 CSS、可视化与绑定 | 1 处分析 | ✅ 已收编 |
 | 47 | 皮肤布局编辑 | `renderer/src/skins/layoutEdit.ts` 的 `dragBox`、`dragCanvas` 计算控件与画布边界，`editSection` 按 `readSections` 行号回写，`components/SkinLayoutEditor.vue` 维护编辑视图倍率，`components/skin-editor/SkinLayerTree.vue` 维护图层列表折叠状态（`collapsedLayers`），`skins/editor/useLayoutDocument.ts` 管理草稿、图片差异和撤销历史 | 复用 `LAYOUT_PARTS`、`parseLayout` 和模拟播放 | ✅ 已收编 |
@@ -119,7 +119,7 @@
 | 74 | 组件局部状态与联动 | `skins/localState.ts` 的 `LOCAL_FIELDS`、`localConfigs`、`createLocalState`、`localVisible` 和 `selectLocalRow` 定义状态、可见性和行选择，`layout.ts` 按父容器确定归属，`LayoutPlayer.vue` 管理实例，`stores/settings.ts` 的 `componentPreference` 按皮肤与容器保存勾选项 | 编辑器、列表和速查表共用，播放仍走原入口 | ✅ 已收编 |
 | 75 | 皮肤表单和任务反馈 | `skins/forms.ts` 的 `FORM_FIELDS` 和 `readForm` 定义绑定与提交配置，`features/tasks.ts` 的 `TASKS`、`TASK_STATES` 和 `taskText` 提供名称与反馈。`stores/search.ts` 派生搜索结果与状态，`stores/playlist.ts` 的 `transfer` 跟踪歌单文件操作，`features/queueFeatures.ts` 汇总下载等任务 | 表单、编辑器、文本绑定和速查表共用 | ✅ 已收编 |
 | 76 | 自定义组件封装与实例参数 | `skins/components.ts` 的 `readComponent`、`exposures`、`providedBy` 读取元数据和识别能力，`skins/editor/componentParts.ts` 的 `groupSelection`、`properties`、`overrideFields` 组合图层、生成可选属性和回写实例 | 复用第 66 项的存档和插入，`features/layout.ts` 的 `supply` 参与更多菜单去重 | ✅ 已收编 |
-| 77 | 子皮肤归属与切换 | `skins/external.ts` 的 `parseSkinFolders` 与 `variantId` 按包生成标识和目标，`stores/settings.ts` 的 `switchSkin` 只切换当前包的临时形态 | 主皮肤偏好沿用第 17 项，`interactions.ts` 的 `returnsToMain` 识别返回动作，沿用第 19 项菜单去重 | ✅ 已收编 |
+| 77 | 子皮肤归属与切换 | `skins/external.ts` 的 `variantKey`、`variantFolder` 和 `variantId` 供扫描和添加共用，`stores/settings.ts` 的 `switchSkin` 只切换当前包的临时形态 | 主皮肤偏好沿用第 17 项，`interactions.ts` 的 `returnsToMain` 识别返回动作，沿用第 19 项菜单去重 | ✅ 已收编 |
 | 78 | 皮肤文字样式与本机字体 | `skins/typography.ts` 的 `FONT_FIELDS`、`readTypography` 和 `fontStack` 定义属性、校验与回退，`host/HostApi.cs` 的 `ListFontFamilies` 读取 Windows 字体清单 | 图层和组件共用 `SkinFontPicker.vue`，速查表复用属性定义 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
@@ -263,7 +263,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 76 自定义组件封装及参数
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function readComponent\(','function exposures\(','function providedBy\(','function groupSelection\(','function properties\(','function overrideFields\(','function packageImages\(','function supply\('
 # 77 子皮肤归属与切换
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'interface SkinFamily','const MAIN_SKIN =','const variantId =','function switchSkin\(','SwitchSkin: \{','function returnsToMain\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'interface SkinFamily','const MAIN_SKIN =','const variantId =','function variantKey\(','const variantFolder =','function createVariant\(','function writeDraft\(','function switchSkin\(','SwitchSkin: \{','function returnsToMain\('
 # 78 文字样式和系统字体
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const FONT_FIELDS','function readTypography\(','function fontStack\(','function hasTypography\(','function validFont\('
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'InstalledFontCollection','string ListFontFamilies\('

@@ -480,6 +480,61 @@ internal static class DesktopChecks
             await Wait($"document.querySelector('{target}')?.value === 'display'");
             Check(File.ReadAllText(parent) == mainText && File.ReadAllText(miniPath).Contains("OnDoubleClick=SwitchSkin:display"),
                 "编辑器内切换主皮肤和子皮肤，取消保留草稿，放弃不写盘，保存并切换只写原文档");
+            await Click(".layout-editor .back");
+            const string pack = "添加测试";
+            const string packText = "[Skin]\nId=custom-root\n[Window]\nWidth=320\nHeight=96\n[Play]\n[Title]\nX=60\nWidth=160\n[More]\nX=260\n";
+            Check(library.SaveLayout(pack, true, "", packText) == "" &&
+                library.SaveLayout(pack + "/variants/..", true, "", "bad") != "" &&
+                library.SaveLayout(pack + "/other/a", true, "", "bad") != "" &&
+                library.SaveLayout("不存在/variants/a", true, "", "bad") != "" &&
+                library.SaveLayout(mini + "/variants/a", true, "", "bad") != "",
+                "新建只接受已有主目录下的一层子皮肤");
+            await Click(".refresh-skins");
+            await PickSkin(pack);
+            await Click(".edit-layout");
+            await Wait("!document.querySelector('.edit-variant') && !!document.querySelector('.layout-editor .add-variant')");
+            async Task CreateVariant(string id)
+            {
+                await Js($"inputValue('.new-variant input', '{id}')");
+                await Click(".new-variant [type=submit]");
+            }
+            await Click(".layout-editor .add-variant");
+            await CreateVariant("main");
+            await Wait("document.querySelector('.new-variant .notice')?.innerText.includes('main')");
+            await CreateVariant("../bad");
+            await Wait("!!document.querySelector('.new-variant .notice')");
+            await Click(".new-variant [type=button]");
+            var packDir = Path.Combine(library.EnsureFolder(), pack);
+            var variantsDir = Path.Combine(packDir, "variants");
+            Check(!Directory.Exists(variantsDir), "保留名、非法名称与取消均不创建目录");
+            await Click(".layout-editor .add-variant");
+            await CreateVariant("Mini");
+            await Wait($"document.querySelector('{variant}')?.value === 'mini' && !!document.querySelector('.layers [data-layer=cover]')");
+            var firstFile = Path.Combine(variantsDir, "Mini", "skin.ini");
+            var firstText = File.ReadAllText(firstFile);
+            Check(library.SaveLayout(pack + "/variants/Mini", true, "", "bad") != "" &&
+                File.ReadAllText(firstFile) == firstText && File.ReadAllText(Path.Combine(packDir, "skin.ini")) == packText,
+                "首次添加创建独立起始布局，拒绝覆盖已有皮肤");
+            await Click(".layers [data-layer=play]");
+            await Click(".layout-editor .hide");
+            await Click(".layout-editor .add-variant");
+            await CreateVariant("mini");
+            await Wait("!!document.querySelector('.new-variant .notice')");
+            await CreateVariant("看板");
+            await Click(".layout-editor .resume");
+            await Wait($"document.querySelector('{variant}').options.length === 3 && !document.querySelector('.layers [data-layer=play]')");
+            await Click(".layout-editor .undo");
+            await Wait("!!document.querySelector('.layers [data-layer=play]')");
+            await Click(".layout-editor .redo");
+            await Js($"inputValue('{variant}', '看板', 'change')");
+            await Click(".layout-editor .save-layout");
+            await Wait($"document.querySelector('{variant}')?.value === '看板'");
+            await EditVariant("mini");
+            Check(File.Exists(Path.Combine(variantsDir, "看板", "skin.ini")) &&
+                !Directory.Exists(Path.Combine(variantsDir, "Mini", "variants")) &&
+                !await Js("!!document.querySelector('.layers [data-layer=play]')") &&
+                await Js("localStorage.getItem('music-player.skin.v1') === 'external:custom-root'"),
+                "在子皮肤中添加同级皮肤，继续编辑保留撤销栈，保存重开不影响主皮肤");
             return;
         }
         async Task CheckInputs()

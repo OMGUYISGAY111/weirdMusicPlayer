@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { host } from '@/bridge/host'
-import { ASSET_KEYS, externalSkinId, parseSkinFolders, type SkinAssets } from './external'
+import { ASSET_KEYS, externalSkinId, parseSkinFolders, variantFolder, variantId, variantKey, VARIANT_NAME_ERROR, type SkinAssets } from './external'
 import { DEFAULT_SKIN, isBuiltinSkinId, PLAYER_SKINS } from './registry'
-import type { BuiltinSkin, BuiltinSkinId, ExternalSkinDefinition, ExternalSkinId, Skin, SkinId } from './types'
+import type { BuiltinSkin, BuiltinSkinId, ExternalSkin, ExternalSkinDefinition, ExternalSkinId, Skin, SkinId } from './types'
 
 const builtins = new Map<BuiltinSkinId, BuiltinSkin>()
 for (const id of Object.keys(PLAYER_SKINS) as BuiltinSkinId[]) {
@@ -81,24 +81,42 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
     }
   }
 
+  async function createVariant(skin: ExternalSkin, name: string, ini: string) {
+    const root = getSkin(skin.family?.root ?? skin.id)
+    if (root?.kind !== 'external' || !root.source) return { error: '主皮肤已移除，请返回设置刷新皮肤。' }
+    const child = name.trim()
+    const key = variantKey(child, root.family?.options ?? [])
+    if (!key) return { error: VARIANT_NAME_ERROR }
+    const folder = variantFolder(root.source.folder, child)
+    return writeDraft(variantId(root.id, key), folder, 'ini', ini)
+  }
+
   async function saveDraft(skin: Skin, folder: string, key: 'ini' | 'css', text: string, images: SkinAssets = {}) {
     const name = skin.kind === 'builtin' ? folder.trim() : folder
     const id = skin.kind === 'builtin' ? externalSkinId(name) : skin.id
+    if (skin.kind === 'builtin' && name.includes('/')) return { error: '副本名称不能包含路径。' }
     if (skin.kind === 'builtin' && hasSkin(id)) return { error: '该标识已被使用，请换一个名称。' }
-    const original = skin.kind === 'external' ? skin.source?.[key] ?? '' : ''
+    return writeDraft(id, name, key, text, skin, images)
+  }
+
+  // 仅编辑已有外部皮肤时允许覆盖文件。新建子皮肤和内置皮肤另存都要求目标目录不存在。
+  async function writeDraft(id: ExternalSkinId, name: string, key: 'ini' | 'css', text: string,
+    skin?: Skin, images: SkinAssets = {}) {
+    const existing = skin?.kind === 'external' ? skin : undefined
+    const original = existing?.source?.[key] ?? ''
     const edits = ASSET_KEYS.filter(k => images[k]).map(k => ({
-      Key: k, Original: skin.kind === 'external' ? skin.assets?.[k] ?? '' : '', Data: images[k],
+      Key: k, Original: existing?.assets?.[k] ?? '', Data: images[k],
     }))
     const error = key === 'ini'
-      ? await host.saveSkinLayout(name, skin.kind === 'builtin', original, text, edits.length ? JSON.stringify(edits) : undefined)
-      : await host.saveSkinCss(name, skin.kind === 'builtin' ? skin.id : '', original, text)
+      ? await host.saveSkinLayout(name, !existing, original, text, edits.length ? JSON.stringify(edits) : undefined)
+      : await host.saveSkinCss(name, skin?.kind === 'builtin' ? skin.id : '', original, text)
     if (error) return { error }
     await scan()
     const updated = getSkin(id)
     if (updated?.kind !== 'external' || updated.source?.folder !== name || updated.source[key] !== text ||
         edits.some(edit => !updated.assets?.[edit.Key]))
       return { error: '文件已写入，目录暂未更新，请返回设置刷新皮肤。' }
-    return { id }
+    return { id, updated }
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -136,5 +154,5 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
     }
   })
   return { skins, ready, getSkin, hasSkin, resolveSkin, refresh, scan, scanning, messages,
-    preview, switchingPreview, togglePreview, saveDraft }
+    preview, switchingPreview, togglePreview, saveDraft, createVariant }
 })

@@ -74,12 +74,20 @@ export const externalSkinId = (key: string): ExternalSkinId => `external:${encod
 export const variantId = (root: ExternalSkinId, key: string): ExternalSkinId =>
   key === MAIN_SKIN ? root : `${root}/${encodeURIComponent(key)}`
 
+export const variantFolder = (parent: string, child: string) => parent + '/variants/' + child
+export function variantKey(name: string, options: SkinFamily['options']) {
+  const key = name.toLowerCase()
+  if (!/^[\p{L}\p{N}_-]+$/u.test(key) || key === MAIN_SKIN || options.some(o => o.value === key)) return
+  return key
+}
+export const VARIANT_NAME_ERROR = '子皮肤 ID 只能使用字母、数字、下划线和短横线，不能重复或使用 main'
+
 export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: ExternalSkinId) => Skin | undefined) {
   const definitions: ExternalSkinDefinition[] = []
   const issues = [...warnings]
   const seen = new Set<string>()
   function prepare(folder: Scan['folders'][number], parent?: string) {
-    const path = parent ? parent + '/variants/' + folder.name : folder.name
+    const path = parent ? variantFolder(parent, folder.name) : folder.name
     const warn = (message: string) => issues.push(`${path}：${message}`)
     const sections = readSections(folder.ini, warn)
     const skin = sections.get('skin')
@@ -168,9 +176,9 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
     const children = []
     for (const child of folder.variants ?? []) {
       const entry = prepare(child, folder.name)
-      const value = entry.key.toLowerCase()
-      if (!/^[\p{L}\p{N}_-]+$/u.test(value) || options.some(o => o.value === value)) {
-        entry.warn('子皮肤 ID 只能使用字母、数字、下划线和短横线，不能重复或使用 main')
+      const value = variantKey(entry.key, options)
+      if (!value) {
+        entry.warn(VARIANT_NAME_ERROR)
         continue
       }
       options.push({ value, label: entry.label })

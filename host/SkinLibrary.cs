@@ -176,7 +176,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     private string SaveFile(string folder, string name, bool create, string original, string text, string template = "", string images = "")
     {
         var parts = folder.Split('/');
-        if ((parts.Length != 1 && (create || parts.Length != 3 || parts[1] != VariantDir))
+        if ((parts.Length != 1 && (parts.Length != 3 || parts[1] != VariantDir || (create && name != IniName)))
             || parts.Any(part => string.IsNullOrWhiteSpace(part) || part != part.Trim() || part.EndsWith('.')
                 || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || part.Length > 200))
             return "请填写有效的皮肤文件夹名称。";
@@ -188,13 +188,23 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
             try
             {
                 var root = new DirectoryInfo(EnsureFolder());
+                // 新建时只允许补齐已有主皮肤下的 variants，逐层拒绝链接。
+                var dir = root;
+                for (var i = 0; i < parts.Length - (create ? 1 : 0); i++)
+                {
+                    var child = dir.EnumerateDirectories().FirstOrDefault(d => d.Name.Equals(parts[i], StringComparison.OrdinalIgnoreCase));
+                    if (child == null && create && i == 1) child = dir.CreateSubdirectory(VariantDir);
+                    if (child == null || child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        return "原皮肤目录已失效，请刷新皮肤。";
+                    dir = child;
+                }
                 if (create)
                 {
                     if (!template.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return "模板名称无效。";
-                    var target = Path.Combine(root.FullName, folder);
+                    var target = Path.Combine(dir.FullName, parts[^1]);
                     if (Path.Exists(target)) return "已有同名皮肤，请换一个名称。";
                     var additions = ReadEdits(images, null);
-                    var staging = root.CreateSubdirectory(Guid.NewGuid().ToString("N")).FullName;
+                    var staging = dir.CreateSubdirectory(Guid.NewGuid().ToString("N")).FullName;
                     try
                     {
                         if (name == CssName)
@@ -214,13 +224,6 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                         }
                     }
                     return "";
-                }
-                var dir = root;
-                foreach (var part in parts)
-                {
-                    dir = dir.EnumerateDirectories().FirstOrDefault(d => d.Name.Equals(part, StringComparison.OrdinalIgnoreCase));
-                    if (dir == null || dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        return "原皮肤目录已失效，请刷新皮肤。";
                 }
                 var path = Path.Combine(dir.FullName, name);
                 var temp = Path.Combine(dir.FullName, Path.GetRandomFileName());

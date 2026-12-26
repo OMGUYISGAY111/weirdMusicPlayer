@@ -33,6 +33,12 @@ export function useLayoutDocument(original: string, originals?: SkinAssets, fami
   const dirty = computed(() => !!doc.value && (doc.value.text !== initial || imageCount.value > 0))
   const hasChanges = computed(() => !!doc.value && (doc.value.text !== original || imageCount.value > 0))
 
+  // 新增子皮肤只更新动作目标，当前草稿、图片和撤销栈仍属于原文档。
+  function updateFamily(next: SkinFamily) {
+    family = next
+    if (doc.value) doc.value = { ...doc.value, family }
+  }
+
   function remember(before: LayoutDocument) {
     past.push({ text: before.text, images: edits.value })
     if (past.length > 80) past.shift()
@@ -87,6 +93,6 @@ export function useLayoutDocument(original: string, originals?: SkinAssets, fami
     edits: computed(() => edits.value), assets, imageCount, dirty, hasChanges, message,
     isStarter: initial !== original,
     canUndo: computed(() => past.length > 0), canRedo: computed(() => future.length > 0),
-    apply, beginEdit, previewEdit, finishEdit, history,
+    apply, updateFamily, beginEdit, previewEdit, finishEdit, history,
   }
 }

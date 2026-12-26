@@ -8,7 +8,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
 import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, hasTypography, type SkinPart } from '@/skins/layout'
-import { isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
+import { startLayout, isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin, SkinFamily } from '@/skins/types'
@@ -53,12 +53,17 @@ const base: ExternalSkin = skin.kind === 'external' ? skin : {
 }
 const {
   doc, layout, edits, assets, imageCount, dirty, hasChanges, message, isStarter, canUndo, canRedo,
-  apply, beginEdit, previewEdit, finishEdit, history: restoreHistory,
+  apply, updateFamily, beginEdit, previewEdit, finishEdit, history: restoreHistory,
 } = useLayoutDocument(external?.source?.ini ?? '', base.assets, external?.family)
 const isVariant = !!external?.family && external.family.root !== external.id
 const selected = ref(isVariant ? doc.value?.layout.items[0]?.key ?? 'window' : 'play')
 const rejected = ref(false)
-const family = external?.family
+const family = computed(() => doc.value?.family ?? external?.family)
+const adding = ref(false)
+const newName = ref('')
+const nameInput = ref<HTMLInputElement>()
+const addButton = ref<HTMLButtonElement>()
+const createError = ref('')
 type Destination = 'close' | SkinFamily['options'][number]
 const pending = ref<Destination>()
 const saving = ref(false)
@@ -196,8 +201,8 @@ function boxStyle(p: { x: number; y: number; width: number; height: number }, ca
   return { left: x / canvas.width * 100 + '%', top: y / canvas.height * 100 + '%',
     width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
 }
-const canSave = computed(() => hasChanges.value && !reading.value && !!folder.value.trim() &&
-  host.canSaveSkinLayout && !catalog.scanning && !saving.value && !drag.value && !drawing.value)
+const busy = computed(() => saving.value || reading.value || catalog.scanning || !!drag.value || !!drawing.value)
+const canSave = computed(() => hasChanges.value && !!folder.value.trim() && host.canSaveSkinLayout && !busy.value)
 onMounted(() => dialog.value?.focus())
 function change(text: string, key = selected.value, pictures = edits.value) {
   if (saving.value) return
@@ -391,7 +396,7 @@ function finish(cancel = false, event?: PointerEvent) {
   if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
 }
 function keydown(event: KeyboardEvent) {
-  if (pending.value || saving.value) return
+  if (pending.value || saving.value || adding.value) return
   if (context.value && event.key === 'Escape') {
     event.stopPropagation()
     context.value = undefined
@@ -429,22 +434,48 @@ async function copyIni() {
 function leave(destination: Destination) {
   pending.value = undefined
   if (destination === 'close') return emit('close')
-  if (!family) return
-  const target = catalog.getSkin(variantId(family.root, destination.value))
+  if (!family.value) return
+  const target = catalog.getSkin(variantId(family.value.root, destination.value))
   if (target?.kind !== 'external') {
     message.value = '目标皮肤已移除，请返回设置刷新皮肤。'
     return
   }
   emit('edit', target)
 }
-function changeSkin(event: Event) {
-  if (!family) return
-  const picker = event.target as HTMLSelectElement
-  const target = family.options.find(o => o.value === picker.value)
-  picker.value = family.current
-  if (!target || target.value === family.current) return
+function requestEdit(key: string) {
+  const target = family.value?.options.find(o => o.value === key)
+  if (!target || target.value === family.value?.current) return
   if (dirty.value) pending.value = target
   else leave(target)
+}
+function changeSkin(event: Event) {
+  if (!family.value) return
+  const picker = event.target as HTMLSelectElement
+  const key = picker.value
+  picker.value = family.value.current
+  requestEdit(key)
+}
+function showAdd(open: boolean) {
+  adding.value = open
+  newName.value = createError.value = ''
+  void nextTick(() => (open ? nameInput : addButton).value?.focus())
+}
+async function addVariant() {
+  if (!external || busy.value || !newName.value.trim()) return
+  saving.value = true
+  try {
+    const result = await catalog.createVariant(external, newName.value, startLayout(''))
+    if (!('updated' in result)) { createError.value = result.error; return }
+    if (!dirty.value) return emit('edit', result.updated)
+    const current = catalog.getSkin(external.id)
+    if (current?.kind !== 'external' || !current.family || !result.updated.family) {
+      createError.value = '已创建子皮肤，当前目录已变化，请返回设置刷新皮肤。'
+      return
+    }
+    updateFamily(current.family)
+    adding.value = false
+    requestEdit(result.updated.family.current)
+  } finally { saving.value = false }
 }
 async function save() {
   if (!canSave.value) return
@@ -459,6 +490,7 @@ async function save() {
 }
 function requestClose() {
   if (saving.value || reading.value) return
+  if (adding.value) return showAdd(false)
   if (pending.value) { pending.value = undefined; return }
   if (context.value) { context.value = undefined; return }
   if (hotspotKind.value) { finish(true); hotspotKind.value = ''; return }
@@ -475,18 +507,20 @@ defineExpose({ requestClose })
     <div v-if="context" class="context" @pointerdown.self="context = undefined" @contextmenu.prevent="context = undefined">
       <button class="pack-menu" :style="context" @click="pack">组合为组件 · {{ chosen.length }} 层</button>
     </div>
-    <header :inert="!!pending">
+    <header :inert="!!pending || adding">
       <div class="heading"><strong>布局编辑器</strong><span>{{ skin.label }}{{ dirty ? ' · 未保存' : '' }}</span></div>
       <select v-if="family && family.options.length > 1" class="edit-variant" aria-label="切换编辑的皮肤"
-        :value="family.current" :disabled="saving || reading || catalog.scanning || !!drag || !!drawing" @change="changeSkin">
+        :value="family.current" :disabled="busy" @change="changeSkin">
         <option v-for="option in family.options" :key="option.value" :value="option.value">{{ option.label }}</option>
       </select>
+      <button v-if="external?.source && host.canSaveSkinLayout" ref="addButton" class="add-variant"
+        :disabled="busy" @click="showAdd(true)">＋ 添加子皮肤</button>
       <SkinCheatSheet :preview="frame" :items="items" :assets="assets" :selected="item?.key ?? ''" />
       <button class="undo" title="撤销 Ctrl+Z" :disabled="!canUndo || saving" @click="history()">撤销</button>
       <button class="redo" title="重做 Ctrl+Y" :disabled="!canRedo || saving" @click="history(true)">重做</button>
       <button class="back" @click="requestClose">返回设置</button>
     </header>
-    <div v-if="layout && doc" class="body" :inert="saving || !!pending || reading">
+    <div v-if="layout && doc" class="body" :inert="saving || !!pending || adding || reading">
       <SkinLayerTree :items="items" :item="item" :available="available" :hidden="hidden"
          :layout="layout" :sizes="sizes" :library="library" :selection="chosen"
         @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
@@ -615,7 +649,7 @@ defineExpose({ requestClose })
         <SkinQueueEditor v-if="item && supportsRows(item.kind)" :item="item" @patch="patchLayer" />
         <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
         <SkinLocalEditor :item="item" :layout="layout" @patch="patchLayer" />
-        <SkinInteractionEditor v-if="item" :family="external?.family" :item="item" :items="items" @patch="patchLayer" />
+        <SkinInteractionEditor v-if="item" :family="family" :item="item" :items="items" @patch="patchLayer" />
         <SkinStateEditor v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"
           :item="item" :layout="layout" :player="player" :assets="assets" :edits="edits" :preview="frame"
           @patch="patchLayer" @simulate="simulate" @choose="chooseImage" @reading="reading = $event" @error="message = $event" />
@@ -732,7 +766,14 @@ defineExpose({ requestClose })
     </div>
     <p v-else class="invalid">请先修正 skin.ini 中的错误，刷新皮肤后重新打开。</p>
     <footer>
-      <template v-if="pending">
+      <form v-if="adding" class="new-variant" @submit.prevent="addVariant">
+        <label>子皮肤名称<input ref="nameInput" v-model="newName" maxlength="80" :disabled="saving"
+          placeholder="例如 mini 或 迷你版" @input="createError = ''" /></label>
+        <span role="status" :class="{ notice: createError }">{{ createError || '名称同时用作 ID。从起始布局创建，支持中文、字母、数字、短横线和下划线。' }}</span>
+        <button type="button" :disabled="saving" @click="showAdd(false)">取消</button>
+        <button type="submit" class="save-layout" :disabled="busy || !newName.trim()">{{ saving ? '正在创建…' : '创建子皮肤' }}</button>
+      </form>
+      <template v-else-if="pending">
         <strong role="status">{{ pending === 'close' ? '放弃未保存的布局更改？' : '切换到「' + pending.label + '」前保存当前更改？' }}</strong>
         <button class="resume" :disabled="saving" @click="pending = undefined">继续编辑</button>
         <button class="discard" :disabled="saving" @click="leave(pending)">{{ pending === 'close' ? '放弃更改' : '放弃并切换' }}</button>
@@ -742,7 +783,7 @@ defineExpose({ requestClose })
         <label v-if="!external && host.canSaveSkinLayout">副本名称<input v-model="folder" maxlength="80" :disabled="saving" /></label>
         <span role="status" :class="{ notice: message }">{{ message || (!host.canSaveSkinLayout ? '可复制 INI，直接保存需要新版客户端。'
           : imageCount ? '将保存布局并写入 ' + imageCount + ' 张 PNG，同名图片会被替换。'
-          : isStarter ? (external ? '应用后将此皮肤转为自由布局，保留素材与 CSS。' : '从起始布局创建独立皮肤。') : '只更新 skin.ini，保留素材与 CSS。') }}</span>
+          : isStarter ? (external ? '应用后将此皮肤转为自由布局，保留素材与 CSS。' : '先另存为独立皮肤，重新打开布局编辑器即可添加子皮肤。') : '只更新 skin.ini，保留素材与 CSS。') }}</span>
         <button v-if="doc" @click="copyIni">复制 INI</button>
         <button v-if="doc" class="save-layout" :disabled="!canSave" @click="save">{{ external ? '保存并应用' : '另存并应用' }}</button>
       </template>
@@ -759,6 +800,8 @@ defineExpose({ requestClose })
 }
 header, footer, .group, .bar, .readout, footer label, .bar label { display: flex; align-items: center; gap: 8px; }
 header, footer { flex-wrap: wrap; padding: 12px 18px; }
+.add-variant { color: var(--mp-accent); }
+.new-variant { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .edit-variant { max-width: min(220px, 28vw); text-overflow: ellipsis; }
 header { border-bottom: 1px solid var(--mp-border); }
 .heading, footer span, footer strong { flex: 1; min-width: 110px; }
