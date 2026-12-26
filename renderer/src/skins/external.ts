@@ -1,6 +1,7 @@
 import type { host } from '../bridge/host'
 import { DEFAULT_SKIN, isBuiltinSkinId } from './registry'
-import type { ExternalSkinDefinition, ExternalSkinId, Skin } from './types'
+import { MAIN_SKIN } from './types'
+import type { ExternalSkinDefinition, ExternalSkinId, Skin, SkinFamily } from './types'
 import { DECORATIONS, imageFields, layerImage, isHexColor, parseLayout } from './layout'
 import { compileSkinCss } from './skinCss'
 import { BUTTON_ASSETS } from './artwork'
@@ -70,30 +71,37 @@ export function readSections(text: string, warn: (message: string) => void): Ini
 }
 
 export const externalSkinId = (key: string): ExternalSkinId => `external:${encodeURIComponent(key)}`
+export const variantId = (root: ExternalSkinId, key: string): ExternalSkinId =>
+  key === MAIN_SKIN ? root : `${root}/${encodeURIComponent(key)}`
 
 export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: ExternalSkinId) => Skin | undefined) {
   const definitions: ExternalSkinDefinition[] = []
   const issues = [...warnings]
   const seen = new Set<string>()
-  for (const folder of folders) {
-    const warn = (message: string) => issues.push(`${folder.name}：${message}`)
+  function prepare(folder: Scan['folders'][number], parent?: string) {
+    const path = parent ? parent + '/variants/' + folder.name : folder.name
+    const warn = (message: string) => issues.push(`${path}：${message}`)
     const sections = readSections(folder.ini, warn)
     const skin = sections.get('skin')
     const key = skin?.get('id') || folder.name
-    const id = externalSkinId(key)
+    const label = skin?.get('name') || folder.name
+    return { folder, path, warn, sections, skin, key, label }
+  }
+
+  function parse(entry: ReturnType<typeof prepare>, id: ExternalSkinId, family?: SkinFamily) {
+    const { folder, path, warn, sections, skin, label } = entry
     const base = skin?.get('base') || DEFAULT_SKIN
     if (!isBuiltinSkinId(base) || seen.has(id)) {
       const duplicate = seen.has(id)
       warn(`${skin?.at(duplicate ? 'id' : 'base') ?? ''} ${duplicate ? '皮肤 ID 重复' : '未知模板 ' + base}`.trim())
-      continue
+      return
     }
     const assets: SkinAssets = {}
     for (const name of ASSET_KEYS) {
       const url = folder.assets[name]
       if (/^skin:\/\/images\/[0-9a-f]{64}$/.test(url)) assets[name] = url
     }
-    if (!Object.keys(assets).length && !folder.ini && !folder.css) continue
-    seen.add(id)
+    if (!Object.keys(assets).length && !folder.ini && !folder.css) return
     const colors: SkinColors = {}
     const palette = sections.get('colors')
     for (const key of COLOR_KEYS) {
@@ -106,10 +114,11 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
         warn(`${palette!.at(key.toLowerCase())} ${key} 应为${opacity ? ' 0–100 的整数' : ' #RRGGBB 颜色'}，已忽略`)
       }
     }
-    const definition: ExternalSkinDefinition = { id, label: skin?.get('name') || folder.name, base, assets,
-      source: { folder: folder.name, css: folder.css ?? '', ini: folder.ini } }
+    const definition: ExternalSkinDefinition = { id, label, base, assets,
+      source: { folder: path, css: folder.css ?? '', ini: folder.ini } }
+    if (family) definition.family = family
     try {
-      const layout = parseLayout(sections, warn)
+      const layout = parseLayout(sections, warn, family)
       if (layout) {
         definition.layout = layout
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
@@ -134,6 +143,10 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
     } catch (error) {
       const last = previous?.(id)
       if (last?.kind === 'external' && last.layout) definition.layout = last.layout
+      if (family && family.current !== MAIN_SKIN && !definition.layout) {
+        warn(String(error) + '，已跳过子皮肤')
+        return
+      }
       warn(`${error instanceof Error ? error.message : String(error)}，${definition.layout ? '保留上次有效布局' : '已使用基础模板'}`)
     }
     if (folder.css) {
@@ -144,7 +157,34 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
       }
     }
     if (Object.keys(colors).length) definition.colors = colors
-    definitions.push(definition)
+    seen.add(id)
+    return definition
+  }
+
+  for (const folder of folders) {
+    const main = prepare(folder)
+    const root = externalSkinId(main.key)
+    const options: SkinFamily['options'] = [{ value: MAIN_SKIN, label: '主皮肤' }]
+    const children = []
+    for (const child of folder.variants ?? []) {
+      const entry = prepare(child, folder.name)
+      const value = entry.key.toLowerCase()
+      if (!/^[\p{L}\p{N}_-]+$/u.test(value) || options.some(o => o.value === value)) {
+        entry.warn('子皮肤 ID 只能使用字母、数字、下划线和短横线，不能重复或使用 main')
+        continue
+      }
+      options.push({ value, label: entry.label })
+      children.push({ entry, value })
+    }
+    const family = children.length ? { root, current: MAIN_SKIN, options } : undefined
+    const parent = parse(main, root, family)
+    if (!parent) continue
+    definitions.push(parent)
+    for (const { entry, value } of children) {
+      const child = parse(entry, variantId(root, value), { root, current: value, options })
+      if (child) definitions.push(child)
+      else options.splice(options.findIndex(o => o.value === value), 1)
+    }
   }
   return { definitions, issues }
 }

@@ -1,3 +1,4 @@
+import type { SkinFamily } from './types'
 import { stateKey } from './states'
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
@@ -65,11 +66,11 @@ export function startLayout(text: string) {
   return text + (text ? eol + eol : '') + starter.replaceAll('\n', eol)
 }
 
-export function layoutDocument(text: string) {
+export function layoutDocument(text: string, family?: SkinFamily) {
   const sections = sectionsFor(text)
-  const layout = parseLayout(sections)
+  const layout = parseLayout(sections, undefined, family)
   if (!layout) throw new Error('缺少 [Window] 画布。')
-  return { text, sections, layout }
+  return { text, sections, layout, family }
 }
 export type LayoutDocument = ReturnType<typeof layoutDocument>
 type Changes = Record<string, string | number>

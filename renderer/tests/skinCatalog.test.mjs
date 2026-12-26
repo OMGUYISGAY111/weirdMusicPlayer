@@ -1529,6 +1529,79 @@ test('拼错属性、缺图和语法错误指到原文件行，重复键按最�
   assert.match(readLayout(base + '[Cover]\nSpinRPM=121').issues[0], /第 9 行 .*120/)
 })
 
+function trio() {
+  const read = (name, path) => ({
+    name, assets: {}, ini: readFileSync(new URL('../../examples/skins/三态电台/' + path + 'skin.ini', import.meta.url), 'utf8'),
+  })
+  return { ...read('三态电台', ''), variants: [read('mini', 'variants/mini/'), read('display', 'variants/display/')] }
+}
+
+test('三态电台只登记一张卡，主皮肤与子皮肤互切不写偏好，子皮肤可省略播放和返回', async () => {
+  const folder = trio()
+  const { definitions, issues } = parseSkinFolders({ folders: [folder], warnings: [] })
+  assert.deepEqual(issues, [])
+  const [main, mini, display] = definitions
+  const { catalog, settings, writes } = setup(main.id)
+  await catalog.refresh(async () => definitions)
+  assert.deepEqual(catalog.skins.filter(s => s.kind === 'external').map(s => s.id), [main.id])
+  assert.equal(mini.source.folder, '三态电台/variants/mini')
+  assert.equal(isSkinId(mini.id), false)
+  const click = async key => {
+    const sequence = settings.activeSkin.layout.items.find(p => p.key === key).bindings.OnClick
+    await runActions(sequence, { switchSkin: settings.switchSkin })
+  }
+  await click('label.mini')
+  assert.equal(settings.activeSkin.desktopWidth, 348)
+  await click('label.home')
+  assert.equal(settings.activeSkin.id, main.id)
+  await click('label.mini')
+  await click('label.board')
+  assert.equal(settings.activeSkin.id, display.id)
+  assert.ok(display.layout.items.every(p => p.kind !== 'play' && !p.bindings))
+  settings.switchSkin('../other')
+  assert.equal(settings.activeSkin.id, display.id)
+  assert.deepEqual(writes, [])
+  settings.selectSkin(mini.id)
+  assert.deepEqual(writes, [[key, main.id]])
+  assert.equal(settings.activeSkin.id, mini.id)
+  await catalog.refresh(async () => [main])
+  assert.equal(settings.activeSkin.id, main.id)
+  await catalog.refresh(async () => definitions)
+  assert.equal(settings.activeSkin.id, main.id)
+  const restart = setup(writes[0][1])
+  await restart.catalog.refresh(async () => definitions)
+  assert.equal(restart.settings.activeSkin.id, main.id)
+})
+
+test('子皮肤布局编辑沿用所在包的可选目标和播放键规则，切换后终止原动作链', async () => {
+  const { definitions: [, mini] } = parseSkinFolders({ folders: [trio()], warnings: [] })
+  const ini = mini.source.ini
+  assert.throws(() => layoutDocument(ini), /Play/)
+  const editor = useLayoutDocument(ini, {}, mini.family)
+  const doc = editor.doc.value
+  assert.throws(() => layoutDocument(ini.replace('SwitchSkin:main', 'SwitchSkin:other'), mini.family), /other/)
+  const next = editSection(doc, 'label.home', { OnClick: 'SwitchSkin:DISPLAY,ToggleMute' })
+  editor.apply(next)
+  const sequence = editor.doc.value.layout.items.find(p => p.key === 'label.home').bindings.OnClick
+  const calls = []
+  await runActions(sequence, { switchSkin: key => calls.push(key) })
+  assert.deepEqual(calls, ['display'])
+  editor.history()
+  assert.equal(editor.doc.value.text, ini)
+})
+
+test('子皮肤按主皮肤隔离标识，重复、保留名、越级目标和损坏布局都有诊断', () => {
+  const main = trio()
+  const child = (id, ini = '[Skin]') => ({ name: id, ini, assets: {} })
+  main.variants.push(child('MINI'), child('main'), child('broken', '[Window]\nWidth=0'), child('a/b'))
+  const other = { name: 'other', assets: {}, ini: '[Skin]', variants: [child('mini')] }
+  const { definitions, issues } = parseSkinFolders({ folders: [main, other], warnings: [] })
+  assert.equal(issues.length, 4)
+  assert.deepEqual(definitions.map(s => s.id), ['external:trio', 'external:trio/mini', 'external:trio/display',
+    'external:other', 'external:other/mini'])
+  assert.deepEqual(definitions[0].family.options.map(o => o.value), ['main', 'mini', 'display'])
+})
+
 function setup(saved) {
   const writes = []
   globalThis.window = { localStorage: {

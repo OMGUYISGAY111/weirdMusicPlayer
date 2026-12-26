@@ -363,6 +363,87 @@ internal static class DesktopChecks
             await CheckComponents();
             return;
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_VARIANTS") == "1")
+        {
+            await Click(".settings-close");
+            await SeedQueue();
+            await Wait("!!document.querySelector('.queue-dock .mp-play:not(:disabled)')");
+            await SetUpAudio();
+            await SetUpInputs();
+            const string name = "三态电台";
+            var root = Path.Combine(form.Options.Skins.EnsureFolder(), name);
+            var source = Path.Combine("examples", "skins", name, "variants");
+            foreach (var child in Directory.GetDirectories(source))
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(root, "variants", Path.GetFileName(child)));
+                File.Copy(Path.Combine(child, "skin.ini"), Path.Combine(dir.FullName, "skin.ini"));
+            }
+            await LoadDemo(name, false);
+            var library = form.Options.Skins;
+            var mini = name + "/variants/mini";
+            var miniPath = Path.Combine(root, "variants", "mini", "skin.ini");
+            var parent = Path.Combine(root, "skin.ini");
+            var mainText = File.ReadAllText(parent);
+            Check(library.SaveLayout(name + "/variants/..", false, mainText, "bad") != "" &&
+                library.SaveCss(mini + "/variants/deeper", "", "", "bad") != "" &&
+                library.SaveCss(mini, "", "", ".layout-canvas { opacity: 1; }") == "" &&
+                File.Exists(Path.Combine(root, "variants", "mini", "skin.css")) && !File.Exists(Path.Combine(root, "skin.css")),
+                "子皮肤 CSS 独立写入，拒绝越级和多层路径");
+            await Click(".queue-dock .mp-play");
+            await Wait("document.querySelector('.queue-dock .mp-progress input')?.valueAsNumber > 0");
+            await Js("""
+                window.trioProgress = () => document.querySelector('.queue-dock .mp-progress input')?.valueAsNumber
+                inputValue('.queue-dock .mp-progress input', 30)
+                """);
+            await Wait("trioProgress() >= 29");
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+            const string toMini = "[data-part=\"label.mini\"]";
+            const string home = "[data-part=\"label.home\"]";
+            await Visible(toMini);
+            await Js("window.trioWidth = document.querySelector('.layout-canvas').getBoundingClientRect().width");
+            await MouseClick(toMini);
+            await Visible(home);
+            await Wait("!document.querySelector('.queue-dock [data-part=play]') && document.querySelector('.layout-canvas').getBoundingClientRect().width < trioWidth");
+            for (var i = 0; i < 40 && await InRegion(-.10, .5); i++) await Task.Delay(50);
+            Check(!await InRegion(-.10, .5) && await InRegion(.10, .5), "迷你横条收窄后两侧空白穿透，按钮区仍可操作");
+            await MouseClick(home);
+            await Visible(toMini);
+            await Wait("!!document.querySelector('.queue-dock [data-part=play]') && document.querySelector('.layout-canvas').getBoundingClientRect().width === trioWidth");
+            await MouseClick(toMini);
+            await Visible(home);
+            await MouseClick("[data-part=\"label.board\"]");
+            await Wait("!!document.querySelector('.queue-dock [data-part=\"label.live\"]')");
+            await Visible(".queue-dock .more-btn");
+            await Js("window.trioTime = trioProgress()");
+            await Wait("trioTime >= 29 && trioProgress() > trioTime && !!document.querySelector('.queue-dock .layout-player.is-playing')");
+            Check(true, "本地音频跳转后连续切换三个界面，进度保持并继续前进");
+            Check(await Js("localStorage.getItem('music-player.skin.v1') === 'external:trio'"),
+                "桌面主皮肤、迷你、看板可切换，画布尺寸恢复，只保存主皮肤");
+            await Click(".desktop-bar [aria-label=退出桌面模式]");
+            await Wait("!document.querySelector('.is-desktop')", () => !form.Desktop.Active);
+            await Menu("settings");
+            const string picker = "select[aria-label=子皮肤]";
+            await Wait($"document.querySelector('{picker}')?.value === 'display'");
+            await Js($"inputValue('{picker}', 'main', 'change')");
+            await Wait("!!document.querySelector('.queue-dock [data-part=play]')");
+            await Js($"inputValue('{picker}', 'mini', 'change')");
+            await Click(".edit-layout");
+            await Click(".layers [data-layer=\"label.home\"]");
+            const string action = ".interaction [name=OnDoubleClick]";
+            const string target = ".interaction [name=OnDoubleClick0Value]";
+            await Js($"inputValue('{action}', 'SwitchSkin', 'change')");
+            await Wait($"!!document.querySelector('{target}')");
+            await Js($"inputValue('{target}', 'display', 'change')");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await Click(".edit-layout");
+            await Click(".layers [data-layer=\"label.home\"]");
+            await Wait($"document.querySelector('{target}')?.value === 'display'");
+            Check(File.ReadAllText(parent) == mainText && File.ReadAllText(miniPath).Contains("OnDoubleClick=SwitchSkin:display"),
+                "无返回键的子皮肤可从设置切回，编辑子皮肤手势、保存重开不覆盖主文件");
+            return;
+        }
         async Task CheckInputs()
         {
             await LoadDemo("调音台");
@@ -446,16 +527,20 @@ internal static class DesktopChecks
         await Wait("!document.querySelector('.mp-player[data-skin-assets]')");
         Check(await Js($"window.savedSkin.startsWith('external:') && {saved} === window.savedSkin"), "移除皮肤不改写存档");
         File.Move(background + ".bak", background);
-        await Js("""
-            localStorage.setItem('music-player.queue.v1', JSON.stringify({
-              version: 1, currentId: 'test', history: ['test'], mode: 'repeat-all',
-              items: [
-                { id: 'test', title: '暮色山脊', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/' } },
-                { id: 'second', title: '林间晨光', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/second' } }
-              ]
-            }))
-            """);
-        browser.Reload();
+        async Task SeedQueue()
+        {
+            await Js("""
+                localStorage.setItem('music-player.queue.v1', JSON.stringify({
+                  version: 1, currentId: 'test', history: ['test'], mode: 'repeat-all',
+                  items: [
+                    { id: 'test', title: '暮色山脊', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/' } },
+                    { id: 'second', title: '林间晨光', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/second' } }
+                  ]
+                }))
+                """);
+            browser.Reload();
+        }
+        await SeedQueue();
         await Wait("!!document.querySelector('.mp-player[data-skin-assets]')");
         Check(true, "重启页面后按原偏好自动恢复外部皮肤");
         await Menu("settings");
@@ -888,32 +973,36 @@ internal static class DesktopChecks
 
         // 复用队列中的测试曲目，真实 stream:// 解码，每 15 秒换频段，45 秒后静音。
         browser.SetZoomLevel(0);
-        const uint pcmSize = VirtualWaveStream.SampleRate * VirtualWaveStream.FrameSize * 120;
-        var header = (byte[])typeof(VirtualWaveStream).GetMethod("CreateHeader", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [pcmSize])!;
-        var path = Path.Combine(form.Options.UserDataDir, "bands.wav");
-        using (var writer = new BinaryWriter(File.Create(path)))
+        async Task SetUpAudio()
         {
-            writer.Write(header);
-            const int rate = VirtualWaveStream.SampleRate;
-            foreach (var hz in new[] { 100, 1000, 8000 })
-                for (var i = 0; i < rate * 15; i++)
-                {
-                    var sample = (short)(i % rate < rate / 2 ? 6400 * Math.Sin(2 * Math.PI * hz * i / rate) : 0);
-                    writer.Write(sample);
-                    writer.Write(sample);
-                }
-            writer.BaseStream.SetLength(header.Length + pcmSize);
-        }
-        await Js($$"""
-            window.hostApi.resolveMedia = async (_, url) => JSON.stringify({ok:true, streamUrl:
-              url.endsWith('/second') ? '{{StreamRegistry.RegisterLocalFile(path)}}' : '{{StreamRegistry.RegisterLocalFile(path)}}'})
-            window.part = key => document.querySelector('[data-part="' + key + '"]')
-            window.angle = key => {
-              const matrix = new DOMMatrix(getComputedStyle(part('shape.' + key)).transform)
-              return Math.atan2(matrix.b, matrix.a) * 180 / Math.PI
+            const uint pcmSize = VirtualWaveStream.SampleRate * VirtualWaveStream.FrameSize * 120;
+            var header = (byte[])typeof(VirtualWaveStream).GetMethod("CreateHeader", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [pcmSize])!;
+            var path = Path.Combine(form.Options.UserDataDir, "bands.wav");
+            using (var writer = new BinaryWriter(File.Create(path)))
+            {
+                writer.Write(header);
+                const int rate = VirtualWaveStream.SampleRate;
+                foreach (var hz in new[] { 100, 1000, 8000 })
+                    for (var i = 0; i < rate * 15; i++)
+                    {
+                        var sample = (short)(i % rate < rate / 2 ? 6400 * Math.Sin(2 * Math.PI * hz * i / rate) : 0);
+                        writer.Write(sample);
+                        writer.Write(sample);
+                    }
+                writer.BaseStream.SetLength(header.Length + pcmSize);
             }
-            """);
+            await Js($$"""
+                window.hostApi.resolveMedia = async (_, url) => JSON.stringify({ok:true, streamUrl:
+                  url.endsWith('/second') ? '{{StreamRegistry.RegisterLocalFile(path)}}' : '{{StreamRegistry.RegisterLocalFile(path)}}'})
+                window.part = key => document.querySelector('[data-part="' + key + '"]')
+                window.angle = key => {
+                  const matrix = new DOMMatrix(getComputedStyle(part('shape.' + key)).transform)
+                  return Math.atan2(matrix.b, matrix.a) * 180 / Math.PI
+                }
+                """);
+        }
+        await SetUpAudio();
         await SetUpInputs();
         async Task LoadDemo(string name, bool hasDecoration = true, string? source = null)
         {

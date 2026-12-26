@@ -7,7 +7,7 @@ using CefSharp;
 
 namespace MusicPlayer.Host;
 
-/// <summary>按用户目录扫描一层。CEF 只按已发布的内容地址取图，不把请求映射成文件路径。</summary>
+/// <summary>扫描主皮肤和一层 variants。CEF 只按已发布的内容地址取图，不把请求映射成文件路径。</summary>
 internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
 {
     internal const string Scheme = "skin";
@@ -31,7 +31,11 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         return _root;
     }
 
-    internal record Folder(string Name, string Ini, Dictionary<string, string> Assets, string Css);
+    internal record Folder(string Name, string Ini, Dictionary<string, string> Assets, string Css)
+    {
+        public List<Folder> Variants { get; } = [];
+    }
+    private const string VariantDir = "variants";
     internal record Snapshot(List<Folder> Folders, List<string> Warnings);
 
     internal Snapshot Scan(string assetKeys)
@@ -45,9 +49,10 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
             var result = new Snapshot([], []);
             var budget = AssetBudget;
             var root = new DirectoryInfo(EnsureFolder());
-            foreach (var dir in root.EnumerateDirectories().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+            void ReadFolder(DirectoryInfo dir, List<Folder> folders)
             {
-                if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                var relative = Path.GetRelativePath(root.FullName, dir.FullName);
+                if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return;
                 var assets = new Dictionary<string, string>();
                 var ini = "";
                 var css = "";
@@ -62,7 +67,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                         var limit = config ? IniLimit : Math.Min(budget, stylesheet ? CssLimit : PngLimit);
                         if (file.Length > limit)
                         {
-                            result.Warnings.Add($"{dir.Name}/{file.Name} 超出大小限制");
+                            result.Warnings.Add($"{relative}/{file.Name} 超出大小限制");
                             continue;
                         }
                         using var stream = file.OpenRead();
@@ -81,7 +86,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                         }
                         if (!ValidPngHeader(bytes))
                         {
-                            result.Warnings.Add($"{dir.Name}/{file.Name} 图片无效或尺寸过大");
+                            result.Warnings.Add($"{relative}/{file.Name} 图片无效或尺寸过大");
                             continue;
                         }
                         var url = ImageUrl(bytes);
@@ -89,11 +94,28 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                         assets[Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant()] = url;
                     }
                     if (assets.Count > 0 || ini.Length > 0 || css.Length > 0)
-                        result.Folders.Add(new Folder(dir.Name, ini, assets, css));
+                        folders.Add(new Folder(dir.Name, ini, assets, css));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    result.Warnings.Add($"{dir.Name} 读取失败，请保存后刷新");
+                    result.Warnings.Add($"{relative} 读取失败，请保存后刷新");
+                }
+            }
+            // 先给原有主皮肤分配素材预算，再读取子皮肤。两层共用同一份图片快照。
+            foreach (var dir in root.EnumerateDirectories().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+                ReadFolder(dir, result.Folders);
+            foreach (var folder in result.Folders)
+            {
+                try
+                {
+                    var variants = new DirectoryInfo(Path.Combine(root.FullName, folder.Name, VariantDir));
+                    if (!variants.Exists || variants.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                    foreach (var dir in variants.EnumerateDirectories().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+                        ReadFolder(dir, folder.Variants);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    result.Warnings.Add($"{folder.Name} 子皮肤读取失败，请保存后刷新");
                 }
             }
             _images = next;
@@ -153,8 +175,10 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     // 新皮肤在临时目录写完后发布，已有皮肤只更新改过的文件。
     private string SaveFile(string folder, string name, bool create, string original, string text, string template = "", string images = "")
     {
-        if (string.IsNullOrWhiteSpace(folder) || folder != folder.Trim() || folder.EndsWith('.')
-            || folder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || folder.Length > 200)
+        var parts = folder.Split('/');
+        if ((parts.Length != 1 && (create || parts.Length != 3 || parts[1] != VariantDir))
+            || parts.Any(part => string.IsNullOrWhiteSpace(part) || part != part.Trim() || part.EndsWith('.')
+                || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || part.Length > 200))
             return "请填写有效的皮肤文件夹名称。";
         var limit = name == IniName ? IniLimit : CssLimit;
         if (string.IsNullOrWhiteSpace(text)) return $"请先填写 {name}。";
@@ -191,9 +215,13 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                     }
                     return "";
                 }
-                var dir = root.EnumerateDirectories().FirstOrDefault(d => d.Name == folder);
-                if (dir == null || dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    return "原皮肤目录已失效，请刷新皮肤。";
+                var dir = root;
+                foreach (var part in parts)
+                {
+                    dir = dir.EnumerateDirectories().FirstOrDefault(d => d.Name.Equals(part, StringComparison.OrdinalIgnoreCase));
+                    if (dir == null || dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        return "原皮肤目录已失效，请刷新皮肤。";
+                }
                 var path = Path.Combine(dir.FullName, name);
                 var temp = Path.Combine(dir.FullName, Path.GetRandomFileName());
                 try

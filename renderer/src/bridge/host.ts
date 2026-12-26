@@ -421,6 +421,8 @@ async function exportText(save: (api: CefHostApi) => Promise<string>, error: str
   }
 }
 
+type SkinFolder = { name: string; ini: string; css?: string; assets: Record<string, string> }
+
 export const host = {
   get skinsAvailable(): boolean {
     return hostBridge.ready && typeof window.hostApi?.listSkins === 'function'
@@ -451,7 +453,7 @@ export const host = {
     } catch { return [] }
   },
   async listSkins(assetKeys: readonly string[]): Promise<{
-    folders: { name: string; ini: string; css?: string; assets: Record<string, string> }[]
+    folders: (SkinFolder & { variants?: SkinFolder[] })[]
     warnings: string[]
   }> {
     const raw = await invoke(api => api.listSkins(assetKeys.join(',')), '')

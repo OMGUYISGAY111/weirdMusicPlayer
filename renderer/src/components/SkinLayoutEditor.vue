@@ -54,8 +54,9 @@ const base: ExternalSkin = skin.kind === 'external' ? skin : {
 const {
   doc, layout, edits, assets, imageCount, dirty, hasChanges, message, isStarter, canUndo, canRedo,
   apply, beginEdit, previewEdit, finishEdit, history: restoreHistory,
-} = useLayoutDocument(external?.source?.ini ?? '', base.assets)
-const selected = ref('play')
+} = useLayoutDocument(external?.source?.ini ?? '', base.assets, external?.family)
+const isVariant = !!external?.family && external.family.root !== external.id
+const selected = ref(isVariant ? doc.value?.layout.items[0]?.key ?? 'window' : 'play')
 const rejected = ref(false)
 const discard = ref(false)
 const saving = ref(false)
@@ -273,7 +274,7 @@ function add(key: string) {
   change(editSection(current, name, fields), name)
 }
 function hide() {
-  if (item.value && item.value.kind !== 'play')
+  if (item.value && (isVariant || item.value.kind !== 'play'))
     change(editSection(doc.value!, item.value.key, { Visible: 0 }), 'window')
 }
 
@@ -510,7 +511,7 @@ defineExpose({ requestClose })
       </main>
       <aside class="inspect" @keydown.enter="($event.target as HTMLElement).blur()">
         <div class="group"><strong>{{ item ? names[item.kind] : '画布' }}</strong>
-          <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
+          <button v-if="item && (isVariant || item.kind !== 'play')" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <section v-if="item && hasTypography(item)" :key="item.key" class="fields typography">
@@ -585,7 +586,7 @@ defineExpose({ requestClose })
         <SkinQueueEditor v-if="item && supportsRows(item.kind)" :item="item" @patch="patchLayer" />
         <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
         <SkinLocalEditor :item="item" :layout="layout" @patch="patchLayer" />
-        <SkinInteractionEditor v-if="item" :item="item" :items="items" @patch="patchLayer" />
+        <SkinInteractionEditor v-if="item" :family="external?.family" :item="item" :items="items" @patch="patchLayer" />
         <SkinStateEditor v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"
           :item="item" :layout="layout" :player="player" :assets="assets" :edits="edits" :preview="frame"
           @patch="patchLayer" @simulate="simulate" @choose="chooseImage" @reading="reading = $event" @error="message = $event" />

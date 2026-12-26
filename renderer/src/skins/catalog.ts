@@ -16,7 +16,7 @@ function isExternalSkinId(value: unknown): value is ExternalSkinId {
 
 /** 存档只检查标识格式。目录尚未加载时，合法的外部偏好仍然有效。 */
 export function isSkinId(value: unknown): value is SkinId {
-  return isBuiltinSkinId(value) || isExternalSkinId(value)
+  return isBuiltinSkinId(value) || (isExternalSkinId(value) && !value.includes('/'))
 }
 
 export const useSkinCatalog = defineStore('skinCatalog', () => {
@@ -27,7 +27,8 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
   const preview = ref(false)
   const switchingPreview = ref(false)
   const messages = ref<string[]>([])
-  const skins = computed<readonly Skin[]>(() => [...index.value.values()])
+  const skins = computed<readonly Skin[]>(() => [...index.value.values()].filter(s =>
+    s.kind === 'builtin' || !s.family || s.id === s.family.root))
   const getSkin = (id: SkinId) => index.value.get(id)
   const hasSkin = (id: SkinId) => index.value.has(id)
   const resolveSkin = (id: SkinId = DEFAULT_SKIN) => getSkin(id) ?? getSkin(DEFAULT_SKIN)!
@@ -38,7 +39,7 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
     const definitions = await load()
     if (request !== revision) return
     const next = new Map<SkinId, Skin>(builtins)
-    for (const { id, label, desktopWidth: width, base, assets, colors, layout, css, source } of definitions) {
+    for (const { id, label, desktopWidth: width, base, assets, colors, layout, css, source, family } of definitions) {
       const template = builtins.get(base)
       const desktopWidth = layout?.width ?? width ?? template?.desktopWidth ?? 0
       if (!isExternalSkinId(id) || !template || typeof label !== 'string' || !label.trim()
@@ -46,14 +47,14 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
         throw new Error(`无效的皮肤定义：${id}`)
       }
       if (next.has(id)) throw new Error(`重复的皮肤标识：${id}`)
-      const skin: Skin = { kind: 'external', id, label, desktopWidth, base: template, assets, colors, layout, css, source }
+      const skin: Skin = { kind: 'external', id, label, desktopWidth, base: template, assets, colors, layout, css, source, family }
       // 其他文件夹保存时，不重新解码当前皮肤或关闭正在使用的面板。
       const old = getSkin(id)
       if (old?.kind === 'external' && JSON.stringify(old.assets) === JSON.stringify(assets)) {
         skin.assets = old.assets
         if (JSON.stringify(old.layout) === JSON.stringify(layout)) skin.layout = old.layout
         if (old.source?.folder === source?.folder && old.source?.css === source?.css && old.source?.ini === source?.ini
-          && old.css === css && old.base === template && old.label === label && old.desktopWidth === desktopWidth
+          && JSON.stringify(old.family) === JSON.stringify(family) && old.css === css && old.base === template && old.label === label && old.desktopWidth === desktopWidth
           && JSON.stringify(old.colors) === JSON.stringify(colors) && skin.layout === old.layout) {
           next.set(id, old)
           continue

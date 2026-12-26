@@ -19,11 +19,19 @@ export interface BuiltinSkin extends SkinMetadata {
   component: Component<{ player: SkinPlayer }>
 }
 
+export const MAIN_SKIN = 'main'
+export interface SkinFamily {
+  root: ExternalSkinId
+  current: string
+  options: { value: string; label: string }[]
+}
+
 /** 外部来源只能提供已校验的布局数据或模板键。 */
 export interface ExternalSkinDefinition extends Omit<SkinMetadata, 'desktopWidth'> {
   id: ExternalSkinId
   base: BuiltinSkinId
   desktopWidth?: number
+  family?: SkinFamily
   assets?: SkinAssets
   css?: string
   source?: { folder: string; css: string; ini: string }
@@ -31,7 +39,7 @@ export interface ExternalSkinDefinition extends Omit<SkinMetadata, 'desktopWidth
   layout?: SkinLayout
 }
 
-export interface ExternalSkin extends SkinMetadata, Pick<ExternalSkinDefinition, 'id' | 'assets' | 'colors' | 'layout' | 'css' | 'source'> {
+export interface ExternalSkin extends SkinMetadata, Pick<ExternalSkinDefinition, 'id' | 'assets' | 'colors' | 'layout' | 'css' | 'source' | 'family'> {
   kind: 'external'
   base: BuiltinSkin
 }

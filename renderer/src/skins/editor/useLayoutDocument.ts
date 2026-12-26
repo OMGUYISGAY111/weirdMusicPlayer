@@ -1,3 +1,4 @@
+import type { SkinFamily } from '../types'
 import { computed, ref, shallowReactive, shallowRef } from 'vue'
 import type { SkinAssets } from '../external'
 import { layoutDocument, startLayout, type LayoutDocument } from '../layoutEdit'
@@ -5,7 +6,7 @@ import { layoutDocument, startLayout, type LayoutDocument } from '../layoutEdit'
 type Snapshot = { text: string; images: SkinAssets }
 
 // 每个编辑窗口一份草稿。历史只保存原文和图片差异，解析结果始终由 layoutDocument 派生。
-export function useLayoutDocument(original: string, originals?: SkinAssets) {
+export function useLayoutDocument(original: string, originals?: SkinAssets, family?: SkinFamily) {
   const doc = shallowRef<LayoutDocument>()
   const edits = shallowRef<SkinAssets>({})
   const message = ref('')
@@ -16,7 +17,7 @@ export function useLayoutDocument(original: string, originals?: SkinAssets) {
   function parse(build: () => string) {
     try {
       const text = build()
-      const next = doc.value?.text === text ? doc.value : layoutDocument(text)
+      const next = doc.value?.text === text ? doc.value : layoutDocument(text, family)
       message.value = ''
       return next
     } catch (error) {

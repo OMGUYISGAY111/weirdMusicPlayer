@@ -320,6 +320,14 @@ onBeforeUnmount(() => {
         <div class="settings-body">
           <section class="settings-section">
             <SkinCarousel />
+            <label v-if="settings.activeSkin.kind === 'external' && settings.activeSkin.family && settings.activeSkin.family.options.length > 1"
+              class="field-row">子皮肤
+              <select aria-label="子皮肤" :value="settings.activeSkin.family.current"
+                @change="settings.switchSkin(($event.target as HTMLSelectElement).value)">
+                <option v-for="target in settings.activeSkin.family.options" :key="target.value" :value="target.value">{{ target.label }}</option>
+              </select>
+              <span class="settings-hint">编辑当前选择，重启后使用主皮肤。</span>
+            </label>
             <p v-if="settings.skinSaveFailed" class="settings-banner warn" role="status">无法保存皮肤，本次运行仍可使用。</p>
             <div class="skin-scale">
               <label for="skin-scale">皮肤缩放</label>
@@ -357,7 +365,7 @@ onBeforeUnmount(() => {
                 ? '关闭设置后仍会自动刷新，重启播放器后关闭。配置提示显示在这里。'
                 : '每款皮肤建一个子文件夹，放入 PNG、skin.ini 或 skin.css 后刷新。在 [Window] 里设置画布宽高可自定义布局。' }}</p>
               <p v-if="folderError" class="settings-banner warn" role="alert">无法打开皮肤目录。</p>
-              <p v-if="settings.selectedSkinId !== settings.activeSkin.id && !catalog.scanning" class="settings-banner warn">
+              <p v-if="settings.selectedSkinId !== settings.mainSkin.id && !catalog.scanning" class="settings-banner warn">
                 已选皮肤暂不可用，正在使用默认皮肤。恢复文件后刷新即可。
               </p>
               <div v-if="catalog.messages.length" class="settings-banner warn skin-issues" role="status">

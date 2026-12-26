@@ -1,3 +1,4 @@
+import { MAIN_SKIN, type SkinFamily } from './types'
 import { directoryScope, pagesFor, selectLocalRow, type LocalState } from './localState'
 import { supportsRows } from './queueRows'
 import { BADGES } from '@/playlist/presentation'
@@ -68,6 +69,7 @@ export interface RowSelection {
   pick(id: string): void
 }
 interface Controls {
+  switchSkin(key: string): void
   local: LocalState
   row?: RowSelection
   player: SkinPlayer
@@ -139,6 +141,10 @@ const actions = {
   Play: { label: '播放', run: ({ player }) => { if (player.canPlay && !player.canPause) void player.play() } },
   Pause: { label: '暂停', run: ({ player }) => { if (player.canPause) player.pause() } },
   PlayPause: { label: '播放 / 暂停', run: ({ player }) => { if (player.canPlay) void player.onPlayButton() } },
+  SwitchSkin: {
+    label: '切换子皮肤', parameter: { kind: 'choice' as const, label: '目标皮肤', initial: '', options: [] },
+    run: ({ switchSkin }, value) => switchSkin(value),
+  },
   SetPage: {
     label: '切换组件页面', parameter: { kind: 'choice' as const, label: '页面', initial: '', options: [] },
     run: ({ local }, value) => { local.page = value },
@@ -264,6 +270,7 @@ export async function runActions(sequence: Sequence, ctx: Controls) {
         value = String(amount) + (ratio ? '%' : '')
       }
       description.run(ctx, value)
+      if (name === 'SwitchSkin') return
     }
   }
 }
@@ -299,18 +306,23 @@ interface ActionOption {
   parameter?: Parameter
 }
 
-export function actionOptions(items: SkinPart[], exampleGroup?: string, item?: SkinPart): ActionOption[] {
+export function actionOptions(items: SkinPart[], exampleGroup?: string, item?: SkinPart, family?: SkinFamily): ActionOption[] {
+  const targets = family?.options ?? (exampleGroup ? [{ value: 'mini', label: '迷你' }, { value: MAIN_SKIN, label: '主皮肤' }] : [])
+  const initial = targets.find(o => o.value !== family?.current)
   const available = [...actionSources(items).values()]
   const pages = pagesFor(items, item?.scope)
   if (!pages.length && exampleGroup) pages.push('info')
   const options: ActionOption[] = names.filter(name =>
+    (name !== 'SwitchSkin' || !!initial) &&
     (name !== 'SetPage' || pages.length > 0) &&
     (name !== 'BrowsePlaylist' || !item || item.rows?.collection?.source === directoryScope)
   ).map(name => {
     const { label } = descriptions[name]
     const parameter: Parameter | undefined = name === 'SetPage'
       ? { ...actions.SetPage.parameter, initial: pages[0], options: pages.map(value => ({ value, label: value })) }
-      : descriptions[name].parameter
+      : name === 'SwitchSkin' && initial
+        ? { ...actions.SwitchSkin.parameter, initial: initial.value, options: targets }
+        : descriptions[name].parameter
     const required = parameter && (parameter.kind !== 'number' || !parameter.optional)
     const sources = parameter?.kind === 'number'
       ? available.filter(s => parameter.unit === 'either' || parameter.unit === s.unit) : undefined
@@ -374,7 +386,7 @@ export function opensGroup(part: SkinPart, group: string) {
 }
 
 // 扫描时逐条降级，编辑器则在写入前提示具体行号。
-export function readInteractions(items: SkinPart[], sections: IniSections, warn?: (message: string) => void) {
+export function readInteractions(items: SkinPart[], sections: IniSections, warn?: (message: string) => void, family?: SkinFamily) {
   const byScope = new Map<string, Map<string, ActionOption>>()
   for (const item of items) {
     const section = sections.get(item.key)!
@@ -401,7 +413,7 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       const keyForOptions = item.scope + (item.rows?.collection?.source === directoryScope ? '.directory' : '')
       let allowed = byScope.get(keyForOptions)
       if (!allowed) {
-        allowed = new Map(actionOptions(items, undefined, item).map(option => [option.name.toLowerCase(), option]))
+        allowed = new Map(actionOptions(items, undefined, item, family).map(option => [option.name.toLowerCase(), option]))
         byScope.set(keyForOptions, allowed)
       }
       const tokens = value.split(',').map(token => token.trim().toLowerCase())

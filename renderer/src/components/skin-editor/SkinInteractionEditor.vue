@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { SkinFamily } from '@/skins/types'
 import type { SkinPart } from '@/skins/layout'
 import {
   CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBindEvent, canHide, fixedClick,
@@ -7,7 +8,7 @@ import {
 } from '@/skins/interactions'
 import { HOLD_MS } from '@/skins/gestures'
 
-const { item, items } = defineProps<{ item: SkinPart; items: SkinPart[] }>()
+const { item, items, family } = defineProps<{ item: SkinPart; items: SkinPart[]; family?: SkinFamily }>()
 const emit = defineEmits<{ patch: [changes: Record<string, string>] }>()
 
 function setCondition(key: string, previous: string | undefined, event: Event) {
@@ -18,7 +19,7 @@ function setCondition(key: string, previous: string | undefined, event: Event) {
 }
 
 const rowEvent = computed(() => !!(item.inline && item.rows))
-const actions = computed(() => actionOptions(items, undefined, item).filter(a => rowEvent.value || a.parameter?.kind !== 'row'))
+const actions = computed(() => actionOptions(items, undefined, item, family).filter(a => rowEvent.value || a.parameter?.kind !== 'row'))
 function describe(key: string, wait: boolean) {
   const option = actions.value.find(a => a.name === key || (a.parameter && key.startsWith(a.name + ':')))!
   const param = option.parameter

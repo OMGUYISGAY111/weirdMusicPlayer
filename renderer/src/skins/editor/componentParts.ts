@@ -32,7 +32,7 @@ export function groupSelection(doc: LayoutDocument, keys: string[]) {
   for (const p of roots.reverse()) {
     text = editSection({ ...doc, text }, p.key, { Parent: parentName(key), X: p.x - x, Y: p.y - y, Width: p.width, Height: p.height })
   }
-  const grouped = layoutDocument(text)
+  const grouped = layoutDocument(text, doc.family)
   return { doc: grouped, key, members: grouped.layout.items.filter(p => ancestors(grouped.layout.items, p).some(a => a.key === key)) }
 }
 
@@ -125,7 +125,7 @@ export function defineComponent(group: ReturnType<typeof groupSelection>, name: 
     const entries = changes.get(p.key)
     if (entries) text = editSection({ ...group.doc, text }, p.key, { Expose: JSON.stringify(entries) })
   }
-  return layoutDocument(text)
+  return layoutDocument(text, group.doc.family)
 }
 
 export function instanceFields(doc: LayoutDocument, root: SkinPart) {

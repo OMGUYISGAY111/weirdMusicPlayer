@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { host, type SettingsSnapshot } from '@/bridge/host'
 import { isSkinId, useSkinCatalog } from '@/skins/catalog'
 import { DEFAULT_SKIN } from '@/skins/registry'
+import { variantId } from '@/skins/external'
 import type { SkinId } from '@/skins/types'
 
 const SKIN_KEY = 'music-player.skin.v1'
@@ -72,7 +73,22 @@ export const useSettingsStore = defineStore('settings', () => {
   }
   const selectedSkinId = ref(savedSkin())
   // 目录迟到或皮肤暂时移除时只回退视图，不改写用户偏好。
-  const activeSkin = computed(() => catalog.resolveSkin(selectedSkinId.value))
+  const mainSkin = computed(() => catalog.resolveSkin(selectedSkinId.value))
+  const variant = ref<SkinId>()
+  const activeSkin = computed(() => {
+    const child = variant.value && catalog.getSkin(variant.value)
+    return child?.kind === 'external' && child.family?.root === mainSkin.value.id ? child : mainSkin.value
+  })
+  watch(activeSkin, skin => {
+    if (skin.id !== variant.value) variant.value = undefined
+  }, { flush: 'sync' })
+
+  function switchSkin(key: string) {
+    const main = mainSkin.value
+    if (main.kind !== 'external' || !main.family?.options.some(o => o.value === key)) return
+    const id = variantId(main.id, key)
+    variant.value = id === main.id ? undefined : id
+  }
   const skinSaveFailed = ref(false)
   const scales = ref(new Map<SkinId, number>())
   const scaleSaveFailed = ref(false)
@@ -114,10 +130,13 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function selectSkin(id: SkinId): void {
-    if (!catalog.hasSkin(id)) return
-    selectedSkinId.value = id
+    const skin = catalog.getSkin(id)
+    if (!skin) return
+    const root = skin.kind === 'external' ? skin.family?.root ?? id : id
+    selectedSkinId.value = root
+    variant.value = id !== root ? id : undefined
     try {
-      window.localStorage.setItem(SKIN_KEY, id)
+      window.localStorage.setItem(SKIN_KEY, root)
       skinSaveFailed.value = false
     } catch {
       skinSaveFailed.value = true
@@ -145,7 +164,7 @@ export const useSettingsStore = defineStore('settings', () => {
     open.value = false
   }
 
-  return { skinCss, toggleSkinCss, selectedSkinId, activeSkin, selectSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
+  return { skinCss, toggleSkinCss, selectedSkinId, mainSkin, activeSkin, selectSkin, switchSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
     skinScale, skinFactor, setSkinScale, scaleSaveFailed,
     desktop, pinned, setDesktop,
     open, snapshot, loading, error, show, hide, refresh }

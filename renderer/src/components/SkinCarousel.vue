@@ -7,7 +7,7 @@ import SkinThumbnail from './SkinThumbnail.vue'
 const catalog = useSkinCatalog()
 const settings = useSettingsStore()
 const total = computed(() => catalog.skins.length)
-const current = computed(() => catalog.skins.findIndex(skin => skin.id === settings.activeSkin.id))
+const current = computed(() => catalog.skins.findIndex(skin => skin.id === settings.mainSkin.id))
 // 位置以卡片为单位，跨过首尾时仍连续。只有查目录时才取模。
 const wrap = (index: number) => ((index % total.value) + total.value) % total.value
 const track = ref<HTMLElement>()
@@ -165,7 +165,7 @@ function finish(e: PointerEvent) {
       <label class="jump" title="按名称选择皮肤">
         <span aria-live="polite">{{ current + 1 }} / {{ total }}</span>
         <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" /></svg>
-        <select aria-label="按名称选择皮肤" :value="settings.activeSkin.id"
+        <select aria-label="按名称选择皮肤" :value="settings.mainSkin.id"
           @change="select(($event.target as HTMLSelectElement).selectedIndex, true)">
           <option v-for="skin in catalog.skins" :key="skin.id" :value="skin.id">{{ skin.label }}</option>
         </select>
@@ -182,7 +182,7 @@ function finish(e: PointerEvent) {
         <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="skin.id"
           class="skin-card" :data-offset="offset" :style="style" :inert="!style.opacity">
           <div class="art" :style="art"><SkinThumbnail :skin="skin" :css="settings.skinCss" /></div>
-          <button type="button" class="choose" :aria-pressed="skin.id === settings.activeSkin.id" :tabindex="offset ? -1 : 0"
+          <button type="button" class="choose" :aria-pressed="skin.id === settings.mainSkin.id" :tabindex="offset ? -1 : 0"
             :title="skin.label" @click="select(index)">
             <span :style="label">{{ skin.label }}</span>
           </button>

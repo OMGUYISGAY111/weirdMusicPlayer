@@ -7,7 +7,7 @@ import type { MediaSearchSource } from '@/bridge/host'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
-import { componentPreference } from '@/stores/settings'
+import { componentPreference, useSettingsStore } from '@/stores/settings'
 import type { SkinId } from './types'
 import { createLocalState, localConfigs, localVisible, type LocalState } from './localState'
 import { supportsRows } from './queueRows'
@@ -122,6 +122,11 @@ function dispatch(action: Sequence, source: HTMLElement, input?: GestureInput, r
   if (!item) return
   const state = local(item.scope)
   return runActions(action, {
+    switchSkin(key) {
+      if (editing || preview) return
+      const settings = useSettingsStore()
+      if (settings.activeSkin.id === skinId) settings.switchSkin(key)
+    },
     local: state, ratio, input, row, groupProgress, sources: sources.value,
     player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1, state),
     search: () => { void features.entries().search?.submitSearch?.(sites.value[item.scope]) },
