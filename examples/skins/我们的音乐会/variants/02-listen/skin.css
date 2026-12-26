@@ -1,0 +1,16 @@
+[data-part="cover.large"] {
+  box-shadow: 0 0 0 6px white, 0 0 0 8px #64BEC4, 4px 6px 9px #347C95;
+}
+[data-part="label.heading"] {
+  text-shadow: 2px 3px 2px #709BBA, -1px -1px white;
+}
+[data-part="label.back"] {
+  background-image: linear-gradient(transparent 94%, #2638AA 94%);
+}
+[data-part="label.prev2"],
+[data-part="label.next2"],
+[data-part="play"],
+[data-part="more"] {
+  background-image: linear-gradient(#FFFFFF, #D6E0EF);
+  box-shadow: inset 2px 2px #FFFFFF, inset -2px -2px #8297B2, 0 0 0 1px #9BABBE;
+}

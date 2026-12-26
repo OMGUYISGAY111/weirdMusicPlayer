@@ -1,0 +1,13 @@
+[data-part="cover.large"] {
+  box-shadow: 0 0 0 5px #FFFDF2, 0 0 0 7px #087970, 0 0 0 10px #ABD6BE;
+}
+[data-part="label.back"] {
+  background-image: linear-gradient(transparent 94%, #2638AA 94%);
+}
+[data-part="label.prev4"],
+[data-part="label.next4"],
+[data-part="play"],
+[data-part="more"] {
+  background-image: linear-gradient(#FFFFFF, #D6E0EF);
+  box-shadow: inset 2px 2px #FFFFFF, inset -2px -2px #8297B2, 0 0 0 1px #9BABBE;
+}

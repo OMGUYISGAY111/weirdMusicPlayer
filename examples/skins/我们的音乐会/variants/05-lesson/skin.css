@@ -1,0 +1,21 @@
+[data-part="cover"],
+[data-part="title"] {
+  box-shadow: 0 0 0 2px #FFFFFF, 1px 2px 4px #466181;
+}
+[data-part="title"] {
+  background-image: linear-gradient(#FFFFFF, #FFF5CD);
+}
+[data-part="label.demo5"] {
+  text-shadow: 1px 1px 1px #FFFFFF;
+  background-image: linear-gradient(transparent 95%, #2B399F 95%);
+}
+[data-part="label.listen"] {
+  background-image: linear-gradient(transparent 94%, #2638AA 94%);
+}
+[data-part="label.prev5"],
+[data-part="label.next5"],
+[data-part="play"],
+[data-part="more"] {
+  background-image: linear-gradient(#FFFFFF, #D6E0EF);
+  box-shadow: inset 2px 2px #FFFFFF, inset -2px -2px #8297B2, 0 0 0 1px #9BABBE;
+}

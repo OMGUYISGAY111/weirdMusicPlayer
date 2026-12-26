@@ -1,0 +1,16 @@
+[data-part="cover.large"] {
+  box-shadow: 0 0 0 4px #E0A33E, 0 0 0 9px #15131A, 0 0 0 11px #525056, 0 0 0 18px #25232A, 0 0 0 20px #484553, 0 0 0 29px #1B1923, 3px 4px 7px 30px #988466;
+}
+[data-part="label.replay"] {
+  background-image: linear-gradient(transparent 96%, #112AAA 96%);
+}
+[data-part="label.back"] {
+  background-image: linear-gradient(transparent 94%, #2638AA 94%);
+}
+[data-part="label.prev3"],
+[data-part="label.next3"],
+[data-part="play"],
+[data-part="more"] {
+  background-image: linear-gradient(#FFFFFF, #D6E0EF);
+  box-shadow: inset 2px 2px #FFFFFF, inset -2px -2px #8297B2, 0 0 0 1px #9BABBE;
+}

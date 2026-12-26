@@ -1,70 +1,3 @@
-/* 课件角落的放映按钮和课堂操作。 */
-[data-part="label.topic2"] {
-  text-shadow: 2px 2px 2px #607390, -1px -1px #FFFFFF;
-}
-[data-part="label.prev1"],
-[data-part="label.next1"],
-[data-part="label.prev2"],
-[data-part="label.next2"],
-[data-part="label.prev3"],
-[data-part="label.next3"],
-[data-part="label.prev4"],
-[data-part="label.next4"],
-[data-part="label.prev5"],
-[data-part="label.next5"],
-[data-part="label.prev6"],
-[data-part="label.next6"],
-[data-part="label.prev7"],
-[data-part="label.next7"],
-[data-part="play"],
-[data-part="more"] {
-  background-image: linear-gradient(#FFFFFF, #D6E0EF);
-  box-shadow: inset 2px 2px #FFFFFF, inset -2px -2px #8297B2, 0 0 0 1px #9BABBE;
-}
-[data-part="label.demo2"],
-[data-part="label.demo3"],
-[data-part="label.skip3"],
-[data-part="label.find4"],
-[data-part="label.demo4"],
-[data-part="label.demo5"],
-[data-part="label.demo6"],
-[data-part="label.restart"] {
-  text-shadow: 1px 1px 1px #FFFFFF;
-}
-[data-part="label.demo2"],
-[data-part="label.demo3"],
-[data-part="label.skip3"],
-[data-part="label.find4"],
-[data-part="label.demo4"],
-[data-part="label.demo5"],
-[data-part="label.demo6"],
-[data-part="label.restart"] {
-  background-image: linear-gradient(transparent 95%, #2B399F 95%);
-}
-[data-part="label.prev1"]:hover,
-[data-part="label.next1"]:hover,
-[data-part="label.prev2"]:hover,
-[data-part="label.next2"]:hover,
-[data-part="label.prev3"]:hover,
-[data-part="label.next3"]:hover,
-[data-part="label.prev4"]:hover,
-[data-part="label.next4"]:hover,
-[data-part="label.prev5"]:hover,
-[data-part="label.next5"]:hover,
-[data-part="label.prev6"]:hover,
-[data-part="label.next6"]:hover,
-[data-part="label.prev7"]:hover,
-[data-part="label.next7"]:hover,
-[data-part="label.demo2"]:hover,
-[data-part="label.demo3"]:hover,
-[data-part="label.skip3"]:hover,
-[data-part="label.find4"]:hover,
-[data-part="label.demo4"]:hover,
-[data-part="label.demo5"]:hover,
-[data-part="label.demo6"]:hover,
-[data-part="label.restart"]:hover {
-  filter: brightness(1.25);
-}
 [data-part="cover"],
 [data-part="title"] {
   box-shadow: 0 0 0 2px #FFFFFF, 1px 2px 4px #466181;
@@ -72,10 +5,13 @@
 [data-part="title"] {
   background-image: linear-gradient(#FFFFFF, #FFF5CD);
 }
-[data-part="cover.large"] {
-  box-shadow: 0 0 0 2px #222222, 0 0 0 8px #FF0000, 0 0 0 10px #51003D, 0 0 0 15px #FF00E7, 0 0 0 16px #51003D;
-}
-[data-part="label.listen"],
-[data-part="label.back"] {
+[data-part="label.listen"] {
   background-image: linear-gradient(transparent 94%, #2638AA 94%);
+}
+[data-part="label.prev1"],
+[data-part="label.next1"],
+[data-part="play"],
+[data-part="more"] {
+  background-image: linear-gradient(#FFFFFF, #D6E0EF);
+  box-shadow: inset 2px 2px #FFFFFF, inset -2px -2px #8297B2, 0 0 0 1px #9BABBE;
 }

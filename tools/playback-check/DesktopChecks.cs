@@ -368,18 +368,19 @@ internal static class DesktopChecks
         {
             await Click(".settings-close");
             // 用临时用户目录中的缓存验证真实封面组件，不依赖网络。
-            string CachedCover(string file)
+            string CachedCover(string file, string lesson)
             {
                 var url = "https://example.invalid/" + file;
                 var hash = typeof(CoverCache).GetMethod("Hash", BindingFlags.NonPublic | BindingFlags.Static)!
                     .Invoke(null, [CoverCache.NormalizeSource(url)]);
-                File.Copy(Path.Combine("examples", "skins", "我们的音乐会", file),
+                File.Copy(Path.Combine("examples", "skins", "我们的音乐会", "variants", lesson, file),
                     Path.Combine(form.Options.UserDataDir, CoverCache.DirectoryName, hash + ".png"));
                 return url;
             }
-            await SeedQueue([CachedCover("art-6.png"), CachedCover("art-2.png")]);
+            await SeedQueue([CachedCover("art-6.png", "06-lesson"), CachedCover("art-2.png", "02-lesson")]);
             await Wait("!!document.querySelector('.queue-dock .mp-play:not(:disabled)')");
             await SetUpAudio();
+            await SetUpInputs();
             await LoadDemo("我们的音乐会");
             await Menu("compact");
             await Wait("!!document.querySelector('.queue-dock.compact')");
@@ -395,7 +396,7 @@ internal static class DesktopChecks
                 await Wait($$"""
                     (() => {
                       const img = document.querySelector('.queue-dock .mp-cover img')
-                      return (part('title') ?? part('label.song'))?.textContent.trim() === '{{title}}' &&
+                      return part('title')?.textContent.trim() === '{{title}}' &&
                         img?.currentSrc.includes('{{cover}}') && img.complete && img.naturalWidth > 0 &&
                         !!document.querySelector('.layout-player.is-playing') && lessonTime() > 0
                     })()
@@ -430,27 +431,51 @@ internal static class DesktopChecks
             await Wait("!!part('image.slide1')");
             await WaitTrack(false);
             await MouseClick("[data-part=\"cover\"]");
-            await Wait("part('artist')?.textContent.trim() === '北纬四十度' && !!part('cover.large')");
-            await WaitTrack(false);
-            await MouseClick("[data-part=\"shape.flip1\"]");
-            await Wait("!!part('label.next2') && !!part('cover.large')");
+            for (var page = 1; page <= 7; page++)
+            {
+                await Wait($"!!part('label.next{page}') && !!part('cover.large') && part('artist')?.textContent.trim() === '北纬四十度'");
+                if (page > 1) await Wait($"part('image.sheet{page}')?.querySelector('img')?.naturalWidth > 0");
+                await WaitTrack(page % 2 == 0);
+                await Capture("classroom-listen-" + page);
+                if (page == 1) await MouseClick("[data-part=\"shape.sheet1\"]");
+                else if (page == 3) await MouseClick("[data-part=\"image.sheet3\"]", wheel: -120);
+                else await MouseClick($"[data-part=\"label.next{page}\"]");
+            }
+            await Wait("!!part('shape.sheet1')");
             await WaitTrack(true);
-            await Capture("classroom-listen");
-            await MouseClick("[data-part=\"label.prev2\"]");
+            await MouseClick("[data-part=\"label.prev1\"]");
+            await Wait("!!part('image.sheet7')");
             await WaitTrack(false);
             await MouseClick("[data-part=\"label.back\"]");
-            await Wait("!!part('image.slide1') && !part('cover.large')");
+            await Wait("!!part('image.slide7') && !part('cover.large')");
             await WaitTrack(false);
-            Check(true, "音乐课七页循环、课堂面板、十秒回听及欣赏大图，翻页切歌并更新封面和歌名");
+            Check(true, "七页课件与七页欣赏分别循环，反向翻页后返回对应课件，歌名和封面跟随队列");
+            await MouseClick("[data-part=\"label.restart\"]");
+            await WaitTrack(true);
+            await Menu("settings");
+            await Wait("!!document.querySelector('.edit-layout')");
+            Check(!await Js("document.querySelector('.skin-issues')?.textContent.includes('我们的音乐会')"),
+                "音乐课皮肤包没有配置或 CSS 诊断");
+            await Click(".edit-layout");
+            const string select = ".layout-editor .edit-variant";
+            await Wait($"document.querySelector('{select}')?.options.length === 14");
+            await Js($"inputValue('{select}', 'listen5', 'change')");
+            await Wait($"document.querySelector('{select}')?.value === 'listen5' && !!document.querySelector('.layers [data-layer=\"cover.large\"]')");
+            await Capture("classroom-editor");
+            await Js($"inputValue('{select}', 'lesson5', 'change')");
+            await Wait($"document.querySelector('{select}')?.value === 'lesson5' && !!document.querySelector('.layers [data-layer=\"image.slide5\"]')");
+            await Click(".layout-editor .back");
+            await Click(".settings-close");
+            Check(true, "布局编辑器可选择主皮肤和十三个子皮肤，课件和欣赏页可独立编辑");
             await Menu("desktop");
             await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
             await Visible("[data-part=\"label.next1\"]");
-            await MouseClick("[data-part=\"shape.flip1\"]", wheel: 120);
+            await MouseClick("[data-part=\"image.slide1\"]", wheel: 120);
             await Visible("[data-part=\"label.next7\"]");
-            await WaitTrack(true);
+            await WaitTrack(false);
             await MouseClick("[data-part=\"label.restart\"]");
             await Wait("!!part('image.slide1')");
-            await WaitTrack(false);
+            await WaitTrack(true);
             return;
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_VARIANTS") == "1")
@@ -462,12 +487,6 @@ internal static class DesktopChecks
             await SetUpInputs();
             const string name = "三态电台";
             var root = Path.Combine(form.Options.Skins.EnsureFolder(), name);
-            var source = Path.Combine("examples", "skins", name, "variants");
-            foreach (var child in Directory.GetDirectories(source))
-            {
-                var dir = Directory.CreateDirectory(Path.Combine(root, "variants", Path.GetFileName(child)));
-                File.Copy(Path.Combine(child, "skin.ini"), Path.Combine(dir.FullName, "skin.ini"));
-            }
             await LoadDemo(name, false);
             var library = form.Options.Skins;
             var mini = name + "/variants/mini";
@@ -1189,9 +1208,18 @@ internal static class DesktopChecks
         await SetUpInputs();
         async Task LoadDemo(string name, bool hasDecoration = true, string? source = null)
         {
-            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), name)).FullName;
-            foreach (var file in Directory.GetFiles(source ?? Path.Combine("examples", "skins", name)))
-                File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
+            var dir = Path.Combine(form.Options.Skins.EnsureFolder(), name);
+            static void CopyFiles(string from, string to)
+            {
+                Directory.CreateDirectory(to);
+                foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+            }
+            source ??= Path.Combine("examples", "skins", name);
+            CopyFiles(source, dir);
+            var variants = Path.Combine(source, "variants");
+            if (Directory.Exists(variants))
+                foreach (var child in Directory.GetDirectories(variants))
+                    CopyFiles(child, Path.Combine(dir, "variants", Path.GetFileName(child)));
             if (await Js("!!document.querySelector('.settings-btn')")) await Click(".settings-btn");
             else await Menu("settings");
             await Click(".refresh-skins");
