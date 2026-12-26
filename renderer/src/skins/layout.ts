@@ -1,3 +1,4 @@
+import { readTypography, type Typography } from './typography'
 import { exposures, readComponent, type ComponentInfo } from './components'
 import { readForm, type FormField, type Submission } from './forms'
 import { DETAIL_WHEN, readLocalConfig, readPage, localConfigs, pagesFor, type LocalConfig } from './localState'
@@ -113,6 +114,9 @@ export function supportsPositionMap(kind: Part) {
 }
 export function repeatablePart(kind: Part) { return !!PART_DEFINITIONS[kind].repeatable }
 export function textPart(kind: Part) { return !!PART_DEFINITIONS[kind].text }
+export function hasTypography(item: SkinPart) {
+  return textPart(item.kind) || item.inline || !!item.field || !!item.submit || item.kind === 'toggle'
+}
 export function canAnimate(kind: Part) { return !!PART_DEFINITIONS[kind].animate }
 export function canHotspot(kind: Part) { return !!PART_DEFINITIONS[kind].hotspot || isButtonArt(kind) }
 export function isLayoutFeature(kind: Part): kind is keyof typeof features {
@@ -138,7 +142,7 @@ interface Box {
   radius?: number
   background?: string
 }
-export interface SkinPart extends Box {
+export interface SkinPart extends Box, Typography {
   component?: ComponentInfo
   hiddenByOpacity?: boolean
   scope: string
@@ -433,6 +437,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (!canHide(kind) && (page || detailWhen)) f.invalid(page ? 'page' : 'detailwhen', '此图层必须始终可见')
     return {
       ...form,
+      ...readTypography(f, warn),
       parent, clip, states, input, hiddenByOpacity,
       scope: container?.local ? container.key : container?.scope ?? 'window',
       local, page, detailWhen, component: local ? readComponent(f.values) : undefined,

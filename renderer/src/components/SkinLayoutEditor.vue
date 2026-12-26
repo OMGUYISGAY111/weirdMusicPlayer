@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, provide, ref, shallowRef } from 'vue'
 import { host } from '@/bridge/host'
+import { FONT_FIELDS, fontValue } from '@/skins/typography'
+import SkinFontPicker from './skin-editor/SkinFontPicker.vue'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
-import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, hasTypography, type SkinPart } from '@/skins/layout'
 import { isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
@@ -109,8 +111,12 @@ const instance = computed(() => {
     return { fields, ...capabilities(members) }
   } catch { return undefined }
 })
-function override(fields: Property[], event?: Event) {
-  const input = event?.target as HTMLInputElement | undefined
+let installedFonts: ReturnType<typeof host.listFontFamilies> | undefined
+function loadFonts() {
+  return installedFonts ??= host.listFontFamilies()
+}
+function override(fields: Property[], event?: Event | string) {
+  const input = typeof event === 'string' ? undefined : event?.target as HTMLInputElement | undefined
   const current = doc.value!
   const pictures = { ...edits.value }
   for (const f of fields) {
@@ -118,7 +124,7 @@ function override(fields: Property[], event?: Event) {
     const old = layerImage(f.item, f.field as ImageField)
     if (old && !reservedImage(current, base.css, old, f.item.key, f.field)) delete pictures[old]
   }
-  change(overrideFields(current, fields, input?.value), selected.value, pictures)
+  change(overrideFields(current, fields, typeof event === 'string' ? event : input?.value), selected.value, pictures)
   if (input && rejected.value) input.value = fields[0].value
 }
 const parents = computed(() => items.value.filter(p => p.kind === 'container' &&
@@ -507,6 +513,27 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
+        <section v-if="item && hasTypography(item)" :key="item.key" class="fields typography">
+          <strong class="full">文字样式</strong>
+          <template v-for="f in FONT_FIELDS" :key="f.key">
+            <div v-if="f.type === 'font'" class="full">
+              <SkinFontPicker :label="f.label" :value="fontValue(item, f)" :load="loadFonts"
+                @choose="patchLayer({ [f.key]: $event })" />
+            </div>
+            <label v-else :title="f.hint">{{ f.label }}
+              <select v-if="f.options" :name="f.name" :value="fontValue(item, f)" @change="update(f.name, $event)">
+                <option value="">默认</option>
+                <option v-for="(label, key) in f.options" :key="key" :value="key">{{ label }}</option>
+              </select>
+              <input v-else type="number" :name="f.name" step="any" placeholder="默认" :min="f.min" :max="f.max"
+                :value="fontValue(item, f)" @change="update(f.name, $event)" />
+            </label>
+          </template>
+          <label>字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
+          <label>对齐<select name="align" :value="item.align" @change="update('align', $event)">
+            <option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option>
+          </select></label>
+        </section>
         <section v-if="item?.component && instance" class="instance">
           <strong>{{ item.component.name }}</strong> · {{ item.component.category }}
           <p v-if="instance.dependencies.length">{{ instance.dependencies.join(' · ') }}</p>
@@ -517,7 +544,10 @@ defineExpose({ requestClose })
             <SkinImagePicker v-if="f.type === 'image'" :single="[f.field as ImageField, f.label]" :item="f.item"
               :assets="assets" :edits="edits" :layout="layout" @reading="reading = $event" @error="message = $event"
               @choose="(slot, data, existing) => data ? chooseImage(slot, data, existing, f.item) : override([f])" />
+            <SkinFontPicker v-else-if="f.type === 'font'" :label="f.label" :value="f.value" :load="loadFonts"
+              @choose="override([f], $event)" />
             <select v-else-if="f.options" :aria-label="f.label" :value="f.value" @change="override([f], $event)">
+              <option v-if="FONT_FIELDS.some(field => field.key === f.field)" value="">默认</option>
               <option v-for="(label, key) in f.options" :key="key" :value="key">{{ label }}</option>
             </select>
             <input v-else :aria-label="f.label" :type="f.type" :value="f.value || (f.type === 'color' ? '#222222' : '')"
@@ -661,7 +691,6 @@ defineExpose({ requestClose })
             <label>不透明度<input type="number" name="opacity" step=".05" :value="item.opacity" @change="update('opacity', $event)" /></label>
             <label v-if="item.kind !== 'surface' && item.kind !== 'container'">旋转角度<input type="number" name="rotation" :value="item.rotation" @change="update('rotation', $event)" /></label>
             <label v-if="canAnimate(item.kind)">转速 RPM<input type="number" name="spinrpm" :value="item.spinRPM" @change="update('spinRPM', $event)" /></label>
-            <label v-if="textPart(item.kind) || item.inline || item.field || item.submit">字号<input type="number" name="fontsize" :value="item.fontSize" @change="update('fontSize', $event)" /></label>
             <label v-if="!definition?.requiresImage && (!slider || (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))">
               {{ slider ? '喇叭颜色' : '颜色' }}<input type="color" name="color" :value="item.color ?? (slider ? iconColor : '#222222')" @change="update('color', $event)" /></label>
             <label v-if="item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
@@ -762,6 +791,7 @@ code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
 .text-binding { margin-bottom: 14px; }
 .text-binding p { margin: 0; }
+.typography { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--mp-border); }
 .fields label { display: grid; gap: 4px; font-size: 12px; }
 .fields input, .fields select { width: 100%; }
 .fields input[type=color] { padding: 2px; }

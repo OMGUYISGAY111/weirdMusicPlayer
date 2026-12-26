@@ -119,6 +119,7 @@
 | 74 | 组件局部状态与联动 | `skins/localState.ts` 的 `LOCAL_FIELDS`、`localConfigs`、`createLocalState`、`localVisible` 和 `selectLocalRow` 定义状态、可见性和行选择，`layout.ts` 按父容器确定归属，`LayoutPlayer.vue` 管理实例，`stores/settings.ts` 的 `componentPreference` 按皮肤与容器保存勾选项 | 编辑器、列表和速查表共用，播放仍走原入口 | ✅ 已收编 |
 | 75 | 皮肤表单和任务反馈 | `skins/forms.ts` 的 `FORM_FIELDS` 和 `readForm` 定义绑定与提交配置，`features/tasks.ts` 的 `TASKS`、`TASK_STATES` 和 `taskText` 提供名称与反馈。`stores/search.ts` 派生搜索结果与状态，`stores/playlist.ts` 的 `transfer` 跟踪歌单文件操作，`features/queueFeatures.ts` 汇总下载等任务 | 表单、编辑器、文本绑定和速查表共用 | ✅ 已收编 |
 | 76 | 自定义组件封装与实例参数 | `skins/components.ts` 的 `readComponent`、`exposures`、`providedBy` 读取元数据和识别能力，`skins/editor/componentParts.ts` 的 `groupSelection`、`properties`、`overrideFields` 组合图层、生成可选属性和回写实例 | 复用第 66 项的存档和插入，`features/layout.ts` 的 `supply` 参与更多菜单去重 | ✅ 已收编 |
+| 78 | 皮肤文字样式与本机字体 | `skins/typography.ts` 的 `FONT_FIELDS`、`readTypography` 和 `fontStack` 定义属性、校验与回退，`host/HostApi.cs` 的 `ListFontFamilies` 读取 Windows 字体清单 | 图层和组件共用 `SkinFontPicker.vue`，速查表复用属性定义 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -260,6 +261,9 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const FORM_FIELDS =','function readForm\(','const TASKS =','const TASK_STATES =','function taskText\(','function transfer\(','function useSearchActions\(','function onPlay\(item: MediaSearchItem','function onAdd\(item: MediaSearchItem'
 # 76 自定义组件封装及参数
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function readComponent\(','function exposures\(','function providedBy\(','function groupSelection\(','function properties\(','function overrideFields\(','function packageImages\(','function supply\('
+# 78 文字样式和系统字体
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const FONT_FIELDS','function readTypography\(','function fontStack\(','function hasTypography\(','function validFont\('
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'InstalledFontCollection','string ListFontFamilies\('
 ```
 
 ### 重构的完成定义

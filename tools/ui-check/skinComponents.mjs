@@ -29,6 +29,24 @@ export async function checkSkinComponents(page, check) {
       return window.hostApi.saveSkinLayout(name, create, previous, text)
     }
   })
+  check('旧宿主手动指定字体、回退、清空和撤销', await run(async () => {
+    const { click, get, tick } = window.meter
+    await click('[data-layer="label.sample"]')
+    const style = () => getComputedStyle(get('.design [data-part="label.sample"] .caption')).fontFamily
+    const inherited = style()
+    await click('.typography .pick-font')
+    const search = get('.fonts[open] [aria-label=搜索字体]')
+    search.value = 'Missing Test Font'
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick()
+    await click('.fonts[open] .apply')
+    if (!style().includes('Missing Test Font') || !style().includes(inherited)) return false
+    await click('.typography .pick-font')
+    await click('.fonts[open] .bar:nth-of-type(2) button')
+    if (style() !== inherited) return false
+    await click('.layout-editor .undo')
+    return style().includes('Missing Test Font')
+  }))
   check('多选、右键封装、声明音量能力、暴露输入和外观', await run(async () => {
     const { get, click, tick } = window.meter
     window.meter.change = async (selector, value, type = 'change') => {

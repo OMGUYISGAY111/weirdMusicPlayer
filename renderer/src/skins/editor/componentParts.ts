@@ -1,7 +1,8 @@
+import { FONT_FIELDS, fontValue } from '../typography'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys } from '../bindings'
 import { INPUT_MODES } from '../continuous'
 import { EVENTS, numericOutputs, type Gesture } from '../interactions'
-import { PART_DEFINITIONS, PART_NAMES, imageFields, layerImage, textPart, type ImageField, type SkinPart } from '../layout'
+import { PART_DEFINITIONS, PART_NAMES, hasTypography, imageFields, layerImage, textPart, type ImageField, type SkinPart } from '../layout'
 import { editSection, layoutDocument, newLayerKey, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
 import { exposures, providedBy, type Entry } from '../components'
@@ -60,7 +61,7 @@ export interface Property {
   item: SkinPart
   field: string
   label: string
-  type: 'number' | 'text' | 'color' | 'select' | 'image'
+  type: 'number' | 'text' | 'color' | 'select' | 'image' | 'font'
   options?: Record<string, string>
   value: string
   initial: string
@@ -88,7 +89,10 @@ export function properties(doc: LayoutDocument, item: SkinPart) {
   add('Radius', '圆角', 'number', item.radius)
   if (item.kind !== 'container') add('Rotation', '旋转角度', 'number', item.rotation)
   if (item.kind === 'label' || item.field || item.submit) add('Text', '文字', 'text')
-  if (textPart(item.kind) || item.field || item.submit || item.rows) add('FontSize', '字号', 'number', item.fontSize)
+  if (hasTypography(item)) {
+    add('FontSize', '字号', 'number', item.fontSize)
+    for (const field of FONT_FIELDS) add(field.key, field.label, field.type, fontValue(item, field), field.options)
+  }
   for (const target of BIND_TARGETS) {
     const binding = item.motion?.bindings[target.name]
     if (!binding) continue

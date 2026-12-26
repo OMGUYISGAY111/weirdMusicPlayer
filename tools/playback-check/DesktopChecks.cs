@@ -278,6 +278,31 @@ internal static class DesktopChecks
             await Click(".refresh-skins");
             await PickSkin("封装");
             await Click(".edit-layout");
+            await Click("[data-layer=\"label.sample\"]");
+            await Click(".typography .pick-font");
+            await Wait("!!document.querySelector('.fonts[open] [data-family]')");
+            await Js("""inputValue('.fonts[open] input[type=search]', 'arial')""");
+            await Click(".fonts[open] [data-family=Arial]");
+            await Js("""inputValue('.typography [name=fontWeight]', 600, 'change')""");
+            await Js("""inputValue('.typography [name=italic]', 1, 'change')""");
+            await Js("""inputValue('.typography [name=letterSpacing]', 1.5, 'change')""");
+            await Js("""inputValue('.typography [name=lineHeight]', 1.6, 'change')""");
+            const string textStyle = """
+                (() => {
+                  const text = document.querySelector('.design [data-part="label.sample"] .caption')
+                  if (!text) return false
+                  const style = getComputedStyle(text)
+                  return style.fontFamily.includes('Arial') && style.fontWeight === '600' && style.fontStyle === 'italic' &&
+                    parseFloat(style.letterSpacing) > 0 && Math.abs(parseFloat(style.lineHeight) / parseFloat(style.fontSize) - 1.6) < .01
+                })()
+                """;
+            await Wait(textStyle);
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await Click(".edit-layout");
+            await Wait(textStyle);
+            Check(File.ReadAllText(Path.Combine(source, "skin.ini")).Contains("FontFamily=Arial"),
+                "读取 Windows 字体、搜索并应用，保存重开后字重、斜体、字间距和行高仍生效");
             await Click("[data-layer=\"shape.base\"]");
             await Js("""document.querySelector('[data-layer="shape.pad"]').dispatchEvent(new MouseEvent('click',{shiftKey:true,bubbles:true}))""");
             await Click(".layers .combine");

@@ -100,7 +100,7 @@ const rows = computed(() => tracks.value.slice(range.value.first, range.value.en
 .custom-rows .queue-row {
   display: flex; align-items: center; gap: .6em; padding: .25em .55em; width: 100%; box-sizing: border-box;
   min-height: var(--mp-row-height); background: transparent; border: 0; color: inherit; font: inherit; text-align: left;
-  cursor: pointer; line-height: 1.2; font-variant-numeric: tabular-nums;
+  cursor: pointer; letter-spacing: inherit; line-height: var(--mp-text-leading, 1.2); font-variant-numeric: tabular-nums;
 }
 .queue-row:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 .queue-row.current { background: var(--mp-current-bg); color: var(--mp-current-color); box-shadow: inset 3px 0 var(--mp-current-color); }
@@ -115,7 +115,7 @@ const rows = computed(() => tracks.value.slice(range.value.first, range.value.en
 [data-field] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-field]:empty { display: none; }
 [data-field=title], [data-field=artist] { flex: 1; }
-[data-field=title] { font-weight: 600; }
+[data-field=title] { font-weight: var(--mp-text-weight, 600); }
 [data-field=index] { min-width: 1.4em; text-align: center; }
 .empty { font: inherit; opacity: .75; text-align: center; margin: .6em; }
 .collection {

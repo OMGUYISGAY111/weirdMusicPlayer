@@ -114,7 +114,7 @@ function submitTask() {
 <style scoped>
 .form-control, .form-control > * {
   pointer-events: auto; box-sizing: border-box; width: 100%; height: 100%; min-width: 0;
-  font: inherit; color: inherit; border-radius: inherit; overflow: hidden; white-space: nowrap;
+  font: inherit; letter-spacing: inherit; color: inherit; border-radius: inherit; overflow: hidden; white-space: nowrap;
 }
 .form-control > * {
   padding: 0 .55em; border: 1px solid color-mix(in srgb, currentColor 22%, transparent);

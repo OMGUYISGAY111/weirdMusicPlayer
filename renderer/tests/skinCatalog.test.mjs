@@ -225,6 +225,37 @@ X=450
   assert.ok(invalid.definitions[0].layout)
 })
 
+test('文字样式沿用旧 Bold，按字段检查范围，缺失字体保留，实例恢复原值', async () => {
+  const { groupSelection, properties, defineComponent, instanceFields, overrideFields } =
+    await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  const { fontStack, FONT_FIELDS } = await vite.ssrLoadModule('/src/skins/typography.ts')
+  const base = templateBase + '[Label.sample]\nText=晴天\nBold=1\n'
+  const old = layoutDocument(base).layout.items.at(-1)
+  assert.equal(old.bold, true)
+  assert.equal(old.fontWeight, undefined)
+  assert.equal(fontStack(old.fontFamily), undefined)
+  const doc = layoutDocument(base + 'FontFamily=未安装字体 A\nFontWeight=500\nItalic=true\nLetterSpacing=-1.25\nLineHeight=1.8')
+  const item = doc.layout.items.at(-1)
+  assert.deepEqual([item.fontWeight, item.bold, item.italic, item.letterSpacing, item.lineHeight], [500, true, true, -1.25, 1.8])
+  assert.equal(fontStack(item.fontFamily), '"未安装字体 A", var(--mp-default-font)')
+  for (const key of ['FontFamily=Foo, Bar', 'FontFamily=x"; color:red', 'FontWeight=450', 'Italic=yes', 'LetterSpacing=80', 'LineHeight=0']) {
+    assert.throws(() => layoutDocument(base + key))
+    const result = readLayout(base + key)
+    assert.equal(result.issues.length, 1)
+    assert.equal(result.definitions[0].layout.items.at(-1).bold, true)
+  }
+  const grouped = groupSelection(doc, ['label.sample'])
+  const props = properties(grouped.doc, grouped.members[0]).filter(f => FONT_FIELDS.some(t => t.key === f.field))
+  assert.equal(props.length, FONT_FIELDS.length)
+  for (const p of props) p.checked = true
+  const packed = defineComponent(grouped, '标题', '文本', [], props)
+  const root = packed.layout.items.find(p => p.key === grouped.key)
+  const font = instanceFields(packed, root).fields.find(f => f.field === 'FontFamily')
+  const changed = layoutDocument(overrideFields(packed, [font], 'Arial'))
+  assert.equal(changed.layout.items.find(p => p.key === 'label.sample').fontFamily, 'Arial')
+  assert.equal(overrideFields(changed, instanceFields(changed, root).fields), packed.text)
+})
+
 test('页面、详情与效果按最近的独立容器隔离，复制组件只重写父级引用', async () => {
   const { createLocalState, localVisible, localConfigs } = await vite.ssrLoadModule('/src/skins/localState.ts')
   const { VISUALIZERS } = await vite.ssrLoadModule('/src/skins/layout.ts')

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type CSSProperties } from 'vue'
+import { fontStack } from './typography'
 import { providedBy } from './components'
 import FormControl from './FormControl.vue'
 import type { MediaSearchSource } from '@/bridge/host'
@@ -271,7 +272,14 @@ function placement(item: SkinPart, state: StateValues): CSSProperties {
     borderRadius: item.radius === undefined ? undefined : units(item.radius),
     '--mp-piece-bg': (item.kind === 'play' ? undefined : state.Background ?? item.background) ?? 'transparent', color: state.Color ?? item.color,
     fontSize: `max(${Math.min(11, item.fontSize)}px, ${units(item.fontSize)})`,
-    fontWeight: item.bold ? 700 : 400, textAlign: item.align,
+    fontFamily: fontStack(item.fontFamily),
+    fontWeight: item.fontWeight ?? (item.bold ? 700 : 400), textAlign: item.align,
+    fontStyle: item.italic === undefined ? undefined : item.italic ? 'italic' : 'normal',
+    fontSynthesis: item.italic || item.fontWeight ? 'weight style' : undefined,
+    letterSpacing: item.letterSpacing === undefined ? undefined : units(item.letterSpacing),
+    lineHeight: item.lineHeight,
+    '--mp-text-leading': item.lineHeight,
+    '--mp-text-weight': item.fontWeight,
     zIndex: item.zIndex,
     transformOrigin: motion ? `${units(motion.originX)} ${units(motion.originY)}` : undefined,
     '--mp-transition-duration': motion?.transition ? `${motion.transition}ms` : undefined,
@@ -472,14 +480,14 @@ watch([canvas, visible], ([root], _, cleanup) => {
 .layout-canvas[data-desktop-mask] { box-shadow: none; }
 .effect-selector { width: 100%; height: 100%; display: grid; grid-template-columns: 15% 1fr 15%; align-items: center; text-align: center; }
 .effect-selector button { background: transparent; color: inherit; border: none; padding: 0; cursor: pointer; }
-.group-switch { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.group-switch { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .group-switch .decoration { inset: 0; }
 .group-switch.handle { cursor: grab; touch-action: none; user-select: none; }
 .group-switch.handle:active { cursor: grabbing; }
 @media (prefers-reduced-motion: no-preference) {
   .folding > .layout-canvas:not([data-pulling]) { transition: width 120ms linear, height 120ms linear; }
 }
-.caption { position: absolute; width: 100%; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caption { position: absolute; width: 100%; line-height: var(--mp-text-leading, 1.15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-cover, .decoration { border-radius: inherit; position: absolute; overflow: hidden; }
 .mp-cover { display: grid; place-items: center; background: var(--mp-track); color: var(--mp-accent); font-size: calc(var(--mp-control-size) * .44); }
 .mp-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

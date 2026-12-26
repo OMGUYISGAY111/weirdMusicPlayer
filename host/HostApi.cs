@@ -982,6 +982,26 @@ internal sealed class HostApi
         OnUiThread(() => _form.Browser.SetZoomLevel(level));
     }
 
+    // 只在编辑器打开字体选择器时枚举，英文别名便于跨 Windows 语言搜索。
+    public string ListFontFamilies()
+    {
+        using var fonts = new System.Drawing.Text.InstalledFontCollection();
+        var families = new SortedDictionary<string, string>(StringComparer.CurrentCultureIgnoreCase);
+        foreach (var family in fonts.Families)
+        {
+            using (family)
+            {
+                try
+                {
+                    var name = family.Name;
+                    if (!name.StartsWith('@')) families[name] = family.GetName(0x0409);
+                }
+                catch (ArgumentException) { /* 跳过没有可用名称的字体 */ }
+            }
+        }
+        return JsonSerializer.Serialize(families, JsonOptions);
+    }
+
     public string ListSkins(string assetKeys) => JsonSerializer.Serialize(_form.Options.Skins.Scan(assetKeys), JsonOptions);
 
     public string SaveSkinCss(string folder, string template, string original, string css) =>

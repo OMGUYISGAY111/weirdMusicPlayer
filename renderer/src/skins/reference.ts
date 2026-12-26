@@ -1,3 +1,4 @@
+import { FONT_FIELDS } from './typography'
 import { DETAIL_WHEN, LOCAL_FIELDS } from './localState'
 import { FORM_FIELDS } from './forms'
 import { TASKS, TASK_STATES } from '@/features/tasks'
@@ -203,6 +204,8 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('X=20\nY=20\nWidth=80\nHeight=80', '位置与尺寸'),
         entry('Background=#203040\nRadius=16\nOpacity=0.9\nZIndex=2', '背景、圆角、不透明度与层级'),
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
+        ...FONT_FIELDS.map(f => entry(f.key + '=' + f.example, f.label + ' · ' +
+          (f.min === undefined ? '' : f.min + '–' + f.max + '。') + f.hint)),
         ...textSources.map(key => entry('TextBind=' + key, '文本图层 · ' + TEXT_SOURCES[key].name + '，无数据时显示 Text')),
         entry('Source=art-1.png', '图片图层 · 需提供同名文件'),
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),

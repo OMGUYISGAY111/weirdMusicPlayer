@@ -204,8 +204,8 @@ function currentLabel(id: string): string {
 <style scoped>
 .result-note { flex: none; padding: .25em .55em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .embedded-queue { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: auto; }
-.embedded-queue select { width: 100%; font: inherit; color: #111; background: white; padding: 0; border: 1px solid #777; }
-.embedded-queue .return { color: inherit; font: inherit; background: var(--mp-hover); text-align: left; padding: .35em .6em;
+.embedded-queue select { width: 100%; font: inherit; letter-spacing: inherit; color: #111; background: white; padding: 0; border: 1px solid #777; }
+.embedded-queue .return { color: inherit; font: inherit; letter-spacing: inherit; background: var(--mp-hover); text-align: left; padding: .35em .6em;
   border: 0; flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .embedded-queue.custom { border-radius: inherit; overflow: hidden; }
 .custom select { padding: .25em .55em; color: inherit; background: transparent; border: 0; }
@@ -213,7 +213,7 @@ function currentLabel(id: string): string {
 .embedded-tracks { min-height: 0; overflow: auto; scrollbar-width: thin; }
 .embedded-tracks .queue-row {
   display: flex; justify-content: space-between; gap: 3px; border-radius: 0; cursor: pointer;
-  color: inherit; background: transparent; border: none; font: inherit; padding: 0 2px; text-align: left;
+  color: inherit; background: transparent; border: none; font: inherit; letter-spacing: inherit; padding: 0 2px; text-align: left;
   width: 100%; height: auto; min-height: 0;
 }
 .embedded-tracks .queue-row:is(.current, :hover) { background: #081409; color: #9df792; }

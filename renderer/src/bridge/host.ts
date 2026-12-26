@@ -49,6 +49,7 @@ export interface CefHostApi {
   openDevTools(): Promise<void>
   setZoomLevel(level: number): Promise<void>
   openUserDataFolder(): Promise<void>
+  listFontFamilies(): Promise<string>
   listSkins(assetKeys: string): Promise<string>
   saveSkinCss(folder: string, template: string, original: string, css: string): Promise<string>
   saveSkinLayout(folder: string, create: boolean, original: string, ini: string): Promise<string>
@@ -440,6 +441,14 @@ export const host = {
   },
   setSkinPreview(enabled: boolean): Promise<boolean> {
     return invoke(api => api.setSkinPreview(enabled), false)
+  },
+  async listFontFamilies(): Promise<[string, string][]> {
+    if (typeof window === 'undefined' || !window.hostApi?.listFontFamilies) return []
+    const raw = await invoke(api => api.listFontFamilies(), '')
+    if (!raw) return []
+    try {
+      return Object.entries(JSON.parse(raw)).filter((row): row is [string, string] => typeof row[1] === 'string')
+    } catch { return [] }
   },
   async listSkins(assetKeys: readonly string[]): Promise<{
     folders: { name: string; ini: string; css?: string; assets: Record<string, string> }[]
