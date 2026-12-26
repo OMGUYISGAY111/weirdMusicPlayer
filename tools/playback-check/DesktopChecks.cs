@@ -427,21 +427,41 @@ internal static class DesktopChecks
             await Wait($"document.querySelector('{picker}')?.value === 'display'");
             await Js($"inputValue('{picker}', 'main', 'change')");
             await Wait("!!document.querySelector('.queue-dock [data-part=play]')");
-            await Js($"inputValue('{picker}', 'mini', 'change')");
             await Click(".edit-layout");
+            const string variant = ".layout-editor .edit-variant";
+            async Task EditVariant(string key)
+            {
+                await Js($"inputValue('{variant}', '{key}', 'change')");
+                await Wait($"document.querySelector('{variant}')?.value === '{key}'");
+            }
+            await EditVariant("mini");
+            await Wait("!!document.querySelector('.queue-dock [data-part=play]') && document.querySelector('.layout-editor .undo').disabled");
             await Click(".layers [data-layer=\"label.home\"]");
             const string action = ".interaction [name=OnDoubleClick]";
             const string target = ".interaction [name=OnDoubleClick0Value]";
             await Js($"inputValue('{action}', 'SwitchSkin', 'change')");
             await Wait($"!!document.querySelector('{target}')");
             await Js($"inputValue('{target}', 'display', 'change')");
+            await Js($"inputValue('{variant}', 'display', 'change')");
+            await Click(".layout-editor .resume");
+            await Wait($"document.querySelector('{variant}').value === 'mini' && document.querySelector('{target}').value === 'display'");
+            await Js($"inputValue('{variant}', 'display', 'change')");
+            await Click(".layout-editor .discard");
+            await Wait($"document.querySelector('{variant}').value === 'display' && document.querySelector('.layout-editor .undo').disabled");
+            await EditVariant("mini");
+            await Click(".layers [data-layer=\"label.home\"]");
+            await Wait($"document.querySelector('{action}').value === ''");
+            await Js($"inputValue('{action}', 'SwitchSkin', 'change')");
+            await Wait($"!!document.querySelector('{target}')");
+            await Js($"inputValue('{target}', 'display', 'change')");
+            await Js($"inputValue('{variant}', 'main', 'change')");
             await Click(".save-layout");
-            await Wait("!document.querySelector('.layout-editor')");
-            await Click(".edit-layout");
+            await Wait($"document.querySelector('{variant}')?.value === 'main' && !!document.querySelector('.layers [data-layer=play]')");
+            await EditVariant("mini");
             await Click(".layers [data-layer=\"label.home\"]");
             await Wait($"document.querySelector('{target}')?.value === 'display'");
             Check(File.ReadAllText(parent) == mainText && File.ReadAllText(miniPath).Contains("OnDoubleClick=SwitchSkin:display"),
-                "无返回键的子皮肤可从设置切回，编辑子皮肤手势、保存重开不覆盖主文件");
+                "编辑器内切换主皮肤和子皮肤，取消保留草稿，放弃不写盘，保存并切换只写原文档");
             return;
         }
         async Task CheckInputs()

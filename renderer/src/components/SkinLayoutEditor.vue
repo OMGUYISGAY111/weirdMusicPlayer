@@ -6,12 +6,12 @@ import SkinFontPicker from './skin-editor/SkinFontPicker.vue'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
-import { externalSkinId, type SkinAssets } from '@/skins/external'
+import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
 import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, hasTypography, type SkinPart } from '@/skins/layout'
 import { isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
-import type { Skin, ExternalSkin } from '@/skins/types'
+import type { Skin, ExternalSkin, SkinFamily } from '@/skins/types'
 import { reservedImage, type SavedTemplate } from '@/skins/editor/componentTemplates'
 import { capabilities, instanceFields, overrideFields, type Property } from '@/skins/editor/componentParts'
 import SkinTemplatePicker from './skin-editor/SkinTemplatePicker.vue'
@@ -39,7 +39,7 @@ import SkinLifecycleEditor from './skin-editor/SkinLifecycleEditor.vue'
 import SkinInteractionEditor from './skin-editor/SkinInteractionEditor.vue'
 
 const { skin } = defineProps<{ skin: Skin }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; edit: [skin: ExternalSkin] }>()
 const settings = useSettingsStore()
 const catalog = useSkinCatalog()
 const { player, state, simulate } = useSkinPreview()
@@ -58,7 +58,9 @@ const {
 const isVariant = !!external?.family && external.family.root !== external.id
 const selected = ref(isVariant ? doc.value?.layout.items[0]?.key ?? 'window' : 'play')
 const rejected = ref(false)
-const discard = ref(false)
+const family = external?.family
+type Destination = 'close' | SkinFamily['options'][number]
+const pending = ref<Destination>()
 const saving = ref(false)
 const visibleCss = ref(settings.skinCss)
 const snap = ref(false)
@@ -389,7 +391,7 @@ function finish(cancel = false, event?: PointerEvent) {
   if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
 }
 function keydown(event: KeyboardEvent) {
-  if (discard.value || saving.value) return
+  if (pending.value || saving.value) return
   if (context.value && event.key === 'Escape') {
     event.stopPropagation()
     context.value = undefined
@@ -423,22 +425,45 @@ function keydown(event: KeyboardEvent) {
 async function copyIni() {
   message.value = await copyText(doc.value!.text) ? '已复制 skin.ini' : '复制失败，请重试。'
 }
+// 仅切换正在编辑的文档。真正应用到播放器仍由「保存并应用」负责。
+function leave(destination: Destination) {
+  pending.value = undefined
+  if (destination === 'close') return emit('close')
+  if (!family) return
+  const target = catalog.getSkin(variantId(family.root, destination.value))
+  if (target?.kind !== 'external') {
+    message.value = '目标皮肤已移除，请返回设置刷新皮肤。'
+    return
+  }
+  emit('edit', target)
+}
+function changeSkin(event: Event) {
+  if (!family) return
+  const picker = event.target as HTMLSelectElement
+  const target = family.options.find(o => o.value === picker.value)
+  picker.value = family.current
+  if (!target || target.value === family.current) return
+  if (dirty.value) pending.value = target
+  else leave(target)
+}
 async function save() {
   if (!canSave.value) return
   saving.value = true
   try {
     const result = await catalog.saveDraft(skin, folder.value, 'ini', doc.value!.text, edits.value)
-    if (!result.id) { message.value = result.error; return }
+    if (!result.id) { pending.value = undefined; message.value = result.error; return }
+    if (pending.value) return leave(pending.value)
     settings.selectSkin(result.id)
     emit('close')
   } finally { saving.value = false }
 }
 function requestClose() {
   if (saving.value || reading.value) return
+  if (pending.value) { pending.value = undefined; return }
   if (context.value) { context.value = undefined; return }
   if (hotspotKind.value) { finish(true); hotspotKind.value = ''; return }
   if (drag.value) return finish(true)
-  if (dirty.value) discard.value = !discard.value
+  if (dirty.value) pending.value = 'close'
   else emit('close')
 }
 defineExpose({ requestClose })
@@ -450,14 +475,18 @@ defineExpose({ requestClose })
     <div v-if="context" class="context" @pointerdown.self="context = undefined" @contextmenu.prevent="context = undefined">
       <button class="pack-menu" :style="context" @click="pack">组合为组件 · {{ chosen.length }} 层</button>
     </div>
-    <header>
+    <header :inert="!!pending">
       <div class="heading"><strong>布局编辑器</strong><span>{{ skin.label }}{{ dirty ? ' · 未保存' : '' }}</span></div>
+      <select v-if="family && family.options.length > 1" class="edit-variant" aria-label="切换编辑的皮肤"
+        :value="family.current" :disabled="saving || reading || catalog.scanning || !!drag || !!drawing" @change="changeSkin">
+        <option v-for="option in family.options" :key="option.value" :value="option.value">{{ option.label }}</option>
+      </select>
       <SkinCheatSheet :preview="frame" :items="items" :assets="assets" :selected="item?.key ?? ''" />
       <button class="undo" title="撤销 Ctrl+Z" :disabled="!canUndo || saving" @click="history()">撤销</button>
       <button class="redo" title="重做 Ctrl+Y" :disabled="!canRedo || saving" @click="history(true)">重做</button>
       <button class="back" @click="requestClose">返回设置</button>
     </header>
-    <div v-if="layout && doc" class="body" :inert="saving || discard || reading">
+    <div v-if="layout && doc" class="body" :inert="saving || !!pending || reading">
       <SkinLayerTree :items="items" :item="item" :available="available" :hidden="hidden"
          :layout="layout" :sizes="sizes" :library="library" :selection="chosen"
         @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
@@ -703,10 +732,11 @@ defineExpose({ requestClose })
     </div>
     <p v-else class="invalid">请先修正 skin.ini 中的错误，刷新皮肤后重新打开。</p>
     <footer>
-      <template v-if="discard">
-        <strong>放弃未保存的布局更改？</strong>
-        <button @click="discard = false">继续编辑</button>
-        <button class="discard" @click="emit('close')">放弃更改</button>
+      <template v-if="pending">
+        <strong role="status">{{ pending === 'close' ? '放弃未保存的布局更改？' : '切换到「' + pending.label + '」前保存当前更改？' }}</strong>
+        <button class="resume" :disabled="saving" @click="pending = undefined">继续编辑</button>
+        <button class="discard" :disabled="saving" @click="leave(pending)">{{ pending === 'close' ? '放弃更改' : '放弃并切换' }}</button>
+        <button v-if="pending !== 'close'" class="save-layout" :disabled="!canSave" @click="save">保存并切换</button>
       </template>
       <template v-else>
         <label v-if="!external && host.canSaveSkinLayout">副本名称<input v-model="folder" maxlength="80" :disabled="saving" /></label>
@@ -729,6 +759,7 @@ defineExpose({ requestClose })
 }
 header, footer, .group, .bar, .readout, footer label, .bar label { display: flex; align-items: center; gap: 8px; }
 header, footer { flex-wrap: wrap; padding: 12px 18px; }
+.edit-variant { max-width: min(220px, 28vw); text-overflow: ellipsis; }
 header { border-bottom: 1px solid var(--mp-border); }
 .heading, footer span, footer strong { flex: 1; min-width: 110px; }
 .heading strong { font-size: 18px; }

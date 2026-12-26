@@ -299,7 +299,8 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div class="settings-layer" :class="{ 'desktop-preview': settings.desktop && !editing }" @pointerdown.self="close">
-      <component :is="editingLayout ? SkinLayoutEditor : SkinCssEditor" v-if="editing" ref="editor" :skin="editing" @close="endEdit" />
+      <component :is="editingLayout ? SkinLayoutEditor : SkinCssEditor" v-if="editing" :key="editing.id" ref="editor"
+        :skin="editing" @edit="editing = $event" @close="endEdit" />
       <section
         v-else
         ref="card"
