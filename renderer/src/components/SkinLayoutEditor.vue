@@ -9,6 +9,7 @@ import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
 import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, hasTypography, type SkinPart } from '@/skins/layout'
 import { startLayout, isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
+import { DRAG_THRESHOLD } from '@/skins/gestures'
 import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin, SkinFamily } from '@/skins/types'
@@ -286,7 +287,7 @@ function hide() {
 }
 
 type Anchor = { x: number; y: number; clientX: number; clientY: number }
-const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; handle: Handle; anchor: Anchor }>()
+const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; clickKey?: string; handle: Handle; anchor: Anchor }>()
 // 拖画布时锁定开始时的比例，松手后再恢复适应窗口。
 const viewScale = computed(() => drag.value && !drag.value.part ? 1 / drag.value.factor : zoom.value)
 function keepAnchor(anchor: Anchor) {
@@ -334,9 +335,15 @@ function begin(event: PointerEvent) {
   }
   const target = event.target as HTMLElement
   const handle = target.dataset.handle as Handle | undefined
+  let clickKey: string | undefined
   if (!handle) {
-    select(target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window', event)
-    if (event.ctrlKey || event.metaKey || event.shiftKey) return
+    const key = target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window'
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return select(key, event)
+    // 子层可能铺满整个容器。先保留选中的容器，确认是单击后再进入子层。
+    const hit = items.value.find(p => p.key === key)
+    if (item.value?.kind === 'container' && !extra.value.length && hit && ancestors(items.value, hit).includes(item.value))
+      clickKey = key
+    else select(key)
   }
   frame.value.focus({ preventScroll: true })
   if (!item.value && !handle) return
@@ -346,7 +353,7 @@ function begin(event: PointerEvent) {
   frame.value.setPointerCapture(event.pointerId)
   beginEdit()
   drag.value = { id: event.pointerId, x: event.clientX, y: event.clientY, handle: handle ?? 'move',
-    factor: doc.value.layout.width / rect.width, part: item.value,
+    factor: doc.value.layout.width / rect.width, part: item.value, clickKey,
     anchor: { x, y, clientX: rect.left + x * rect.width, clientY: rect.top + y * rect.height } }
   if (!item.value) keepAnchor(drag.value.anchor)
 }
@@ -359,6 +366,10 @@ function move(event: PointerEvent) {
   }
   const d = drag.value
   if (!d || d.id !== event.pointerId) return
+  if (d.clickKey) {
+    if (Math.hypot(event.clientX - d.x, event.clientY - d.y) <= DRAG_THRESHOLD) return
+    d.clickKey = undefined
+  }
   const dx = (event.clientX - d.x) * d.factor, dy = (event.clientY - d.y) * d.factor
   const step = snap.value && !event.altKey ? 8 : 1
   previewEdit(start => d.part
@@ -390,8 +401,10 @@ function finish(cancel = false, event?: PointerEvent) {
   }
   const d = drag.value
   if (!d) return
+  if (event && !cancel && d.clickKey) move(event)
   drag.value = undefined
   finishEdit(cancel)
+  if (!cancel && d.clickKey) select(d.clickKey)
   if (!d.part && cancel) keepAnchor(d.anchor)
   if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
 }
@@ -574,9 +587,11 @@ defineExpose({ requestClose })
       </main>
       <aside class="inspect" @keydown.enter="($event.target as HTMLElement).blur()">
         <div class="group"><strong>{{ item ? names[item.kind] : '画布' }}</strong>
+          <button v-if="item?.parent" class="select-parent" :title="item.parent" @click="select(item.parent)">选父层</button>
           <button v-if="item && (isVariant || item.kind !== 'play')" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
+        <p v-if="item?.kind === 'container' && !extra.length" class="drag-tip">拖动内部可整体移动，单击可选中子层。</p>
         <section v-if="item && hasTypography(item)" :key="item.key" class="fields typography">
           <strong class="full">文字样式</strong>
           <template v-for="f in FONT_FIELDS" :key="f.key">
@@ -850,12 +865,16 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
   position: absolute; background: white; border: 1.5px solid #3173ef; border-radius: 2px;
   width: 10px; height: 10px; pointer-events: auto; transform: translate(-50%, -50%); left: 50%; top: 50%;
 }
-i[data-handle*=n] { top: 0; }
-i[data-handle*=s] { top: 100%; }
-i[data-handle*=e] { left: 100%; }
-i[data-handle*=w] { left: 0; }
+/* 小选框的手柄向外让开，中心至少留出 10px 供移动。 */
+i[data-handle*=n] { top: min(0px, 50% - 10px); }
+i[data-handle*=s] { top: max(100%, 50% + 10px); }
+i[data-handle*=e] { left: max(100%, 50% + 10px); }
+i[data-handle*=w] { left: min(0px, 50% - 10px); }
 .inspect { border-left: 1px solid var(--mp-border); }
-.hide { height: 26px; padding: 1px 8px; }
+.inspect > .group { flex-wrap: wrap; }
+.select-parent, .hide { height: 26px; padding: 1px 8px; }
+.select-parent { margin-left: auto; }
+.drag-tip { margin: -6px 0 14px; font-size: 12px; }
 code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .part-colors { display: grid; gap: 10px; margin: 12px 0; }
 .part-colors div, .part-colors label { display: flex; align-items: center; gap: 8px; font-size: 12px; }

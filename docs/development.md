@@ -44,7 +44,7 @@ dotnet run --project tools/playback-check -c Release -- desktop
 
 单独验收子皮肤时，执行桌面测试前设置 `$env:MP_CHECK_VARIANTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_VARIANTS`。测试用「三态电台」和本地 WAV 检查切换后的播放进度、画布和原生穿透，再从无返回键的看板进入设置，切回主皮肤，编辑迷你横条的双击目标并保存重开。还会在临时皮肤中创建首个和同级子皮肤，检查名称、路径、重名保护及原稿的撤销和保存。
 
-只检查自定义组件时，在上面的桌面测试命令前设置 `$env:MP_CHECK_COMPONENTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_COMPONENTS`。测试在临时皮肤中封装旋钮，再向已有同名图片的另一款皮肤插入两次，检查 PNG 像素、原文件、删除本机模板后的参数恢复和保存重开。与浏览器 `--skin-components` 共用[旋钮配置](../tools/ui-check/component-knob.ini)。
+只检查布局组件时，在上面的桌面测试命令前设置 `$env:MP_CHECK_COMPONENTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_COMPONENTS`。测试用机械音量表检查整体拖动、单选子层、移动轴心、选回父层和撤销。还会在临时皮肤中封装旋钮，再向已有同名图片的另一款皮肤插入两次，检查 PNG 像素、原文件、删除本机模板后的参数恢复和保存重开。与浏览器 `--skin-components` 共用[旋钮配置](../tools/ui-check/component-knob.ini)。
 
 回归检查使用独立临时配置和隐藏的 CefSharp 窗口。声浪测试用 `stream://` 播放 100 Hz、1 kHz、8 kHz 的间歇测试音和无声段，验证分频、起音、静音、跳转、切歌、减少动态效果及 CSS 开关。CEF 测试进程关闭声音输出。
 

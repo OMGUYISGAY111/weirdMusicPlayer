@@ -317,6 +317,36 @@ internal static class DesktopChecks
             await Wait("!document.querySelector('.layout-editor')");
             await PickSkin("旋钮目标");
             await Click(".edit-layout");
+            await Click(".templates summary");
+            await Js("""inputValue('.templates select', '机械音量表', 'change')""");
+            await Click(".templates .insert");
+            await Click(".templates summary");
+            const string meter = ".design [data-part=\"container.meter\"]";
+            const string hub = ".design [data-part=\"shape.hub\"]";
+            await Click("[data-layer=\"container.meter\"]");
+            await Js($$"""
+                window.meterLeft = () => document.querySelector('{{meter}}').getBoundingClientRect().left
+                window.hubOffset = () => document.querySelector('{{hub}}').getBoundingClientRect().left - meterLeft()
+                window.startMeter = meterLeft()
+                window.startHub = hubOffset()
+                """);
+            await MouseClick(meter, 30, 12);
+            Check(await Js("meterLeft() > startMeter + 20 && Math.abs(hubOffset() - startHub) < 1"),
+                "选中机械音量表后从铺满容器的表盘拖动，整个仪表移动且轴心相对位置不变");
+            await Click(".layout-editor .undo");
+            Check(await Js("Math.abs(meterLeft() - startMeter) < 1"), "一次撤销恢复整个仪表");
+            await MouseClick(hub, 1);
+            Check(await Js("""!!document.querySelector('[data-layer="shape.hub"][aria-pressed=true]')"""),
+                "单击时轻微抖动仍可选中轴心");
+            await MouseClick(hub, 12);
+            Check(await Js("Math.abs(meterLeft() - startMeter) < 1 && hubOffset() > startHub + 8"),
+                "选中轴心后可单独拖动，不移动容器");
+            await Click(".layout-editor .undo");
+            await Click(".inspect .select-parent");
+            Check(await Js("""!!document.querySelector('[data-layer="container.meter"][aria-pressed=true]')"""),
+                "从轴心选回父容器");
+            await Click(".layout-editor .undo");
+            await Wait("""!document.querySelector('.design [data-part="container.meter"]')""");
             for (int i = 0; i < 2; ++i)
             {
                 await Js("""inputValue('select.add', 'custom:测试旋钮', 'change')""");

@@ -24,12 +24,23 @@ export async function checkSkinContainers(page, check) {
   const drag = (type, dx) => page.send('Input.dispatchMouseEvent', {
     type, x: cx + dx * scale, y: cy, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
   })
+  const escapeDrag = async () => {
+    for (const type of ['keyDown', 'keyUp'])
+      await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', windowsVirtualKeyCode: 27 })
+  }
+  await drag('mousePressed', 0)
+  // 外层容器与独立表面两边各留 12 个设计像素。
+  await drag('mouseMoved', 10)
+  check('从两层嵌套的播放键起拖，移动选中的外层容器', await page.evaluate('movement.position(22, true, true)'))
+  await escapeDrag()
+  await drag('mouseReleased', 10)
+  check('取消后保留外层选择和原始位置', await page.evaluate('movement.position(12, true, true)'))
+  await page.clickAt(cx, cy)
   await drag('mousePressed', 0)
   await drag('mouseMoved', 6)
   await drag('mouseMoved', 12)
   check('拖动中实时预览，暂不入历史且不能保存', await page.evaluate('movement.position(50, true, true)'))
-  for (const type of ['keyDown', 'keyUp'])
-    await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', windowsVirtualKeyCode: 27 })
+  await escapeDrag()
   await drag('mouseReleased', 12)
   check('Esc 恢复拖动前的文档，松手不会再提交', await page.evaluate('movement.position(38, true, true)'))
   await drag('mousePressed', 0)
