@@ -40,7 +40,7 @@ pnpm build:web
 dotnet run --project tools/playback-check -c Release -- desktop
 ```
 
-单独验收「我们的音乐会」时，执行桌面测试前设置 `$env:MP_CHECK_CLASSROOM='1'`，结束后运行 `Remove-Item Env:MP_CHECK_CLASSROOM`。测试在紧凑模式用本地 WAV 检查七页循环、隐藏进度条、快进与回听十秒、翻页时继续播放，以及搜索、队列和歌单面板的打开。再切到桌面模式验证滚轮翻页和末页返回。逐页截图保存在 `artifacts/ui-check/classroom-*.png`。
+单独验收「我们的音乐会」时，执行桌面测试前设置 `$env:MP_CHECK_CLASSROOM='1'`，结束后运行 `Remove-Item Env:MP_CHECK_CLASSROOM`。测试在紧凑模式用本地 WAV 和两张本地测试封面检查七页循环、隐藏进度条、快进与回听十秒、课件和大图欣赏两种视图下的翻页切歌与封面标题更新，以及搜索、队列和歌单面板的打开。再切到桌面模式验证滚轮翻页和末页返回。逐页截图保存在 `artifacts/ui-check/classroom-*.png`。
 
 单独验收子皮肤时，执行桌面测试前设置 `$env:MP_CHECK_VARIANTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_VARIANTS`。测试用「三态电台」和本地 WAV 检查切换后的播放进度、画布和原生穿透，再从无返回键的看板进入设置，切回主皮肤，编辑迷你横条的双击目标并保存重开。还会在临时皮肤中创建首个和同级子皮肤，检查名称、路径、重名保护及原稿的撤销和保存。
 

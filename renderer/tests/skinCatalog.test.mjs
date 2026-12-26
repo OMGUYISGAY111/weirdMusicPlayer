@@ -1572,7 +1572,7 @@ test('首个子皮肤加入后原稿立即可绑定新目标，撤销和重做�
   assert.deepEqual(editor.doc.value.layout.items.find(p => p.key === 'label.mini').bindings.OnClick, ['SwitchSkin:mini'])
 })
 
-test('音乐欣赏课七张幻灯片共享播放控件，翻页、封面和课堂示范动作可用', async () => {
+test('音乐欣赏课七张幻灯片共享封面和歌名，翻页按方向切歌，课堂操作独立', async () => {
   const ini = readFileSync(new URL('../../examples/skins/我们的音乐会/skin.ini', import.meta.url), 'utf8')
   assert.ok(Buffer.byteLength(ini) <= 16384)
   const { layout } = layoutDocument(ini)
@@ -1581,24 +1581,59 @@ test('音乐欣赏课七张幻灯片共享播放控件，翻页、封面和课�
   const panel = []
   const seek = []
   const visible = () => layout.items.filter(p => localVisible(p, local))
-  async function click(key) {
-    const action = visible().find(p => p.key === key)?.bindings?.OnClick
+  const changes = []
+  const player = {
+    transport: true, canPrevious: true, canNext: true,
+    previous: () => changes.push(-1), next: () => changes.push(1),
+    currentTime: 24, seekTo: t => seek.push(t),
+  }
+  async function trigger(key, event = 'OnClick') {
+    const action = visible().find(p => p.key === key)?.bindings?.[event]
     assert.ok(action, key)
-    await runActions(action, { local, openPanel: id => panel.push(id), player: { currentTime: 24, seekTo: t => seek.push(t) } })
+    await runActions(action, { local, openPanel: id => panel.push(id), player })
   }
   for (let n = 1; n <= 7; n++) {
     assert.equal(local.page, 'p' + n)
-    assert.equal(visible().filter(p => p.kind === 'play').length, 1)
+    for (const kind of ['play', 'cover', 'title']) {
+      assert.equal(visible().filter(p => p.kind === kind).length, 1)
+    }
+    assert.ok(!visible().find(p => p.kind === 'cover').source)
     assert.equal(visible().find(p => p.key === 'image.slide' + n).source, 'art-' + n)
     assert.ok(!visible().some(p => p.kind === 'progress'))
-    if (n >= 2 && n <= 6) await click('label.demo' + n)
-    await click('label.next' + n)
+    if (n >= 2 && n <= 6) await trigger('label.demo' + n)
+    await trigger('shape.flip' + n, 'OnWheelDown')
+    await trigger('shape.flip' + (n % 7 + 1), 'OnWheelUp')
+    assert.equal(local.page, 'p' + n)
+    await trigger('shape.flip' + n)
+    await trigger('label.prev' + (n % 7 + 1))
+    assert.equal(local.page, 'p' + n)
+    await trigger('label.next' + n)
+    assert.deepEqual(changes.splice(0), [1, -1, 1, -1, 1])
   }
   assert.deepEqual(panel, ['search', 'queue', 'library', 'search'])
   assert.deepEqual(seek, [14])
   assert.equal(local.page, 'p1')
-  await click('image.slide1')
-  await click('label.prev2')
+  await trigger('label.prev1')
+  await trigger('label.restart')
+  assert.deepEqual(changes.splice(0), [-1, 1])
+  await trigger('cover')
+  assert.equal(local.details, true)
+  assert.deepEqual(visible().filter(p => p.kind === 'cover').map(p => p.key), ['cover.large'])
+  assert.equal(visible().find(p => p.key === 'label.song').textBind, 'title')
+  assert.ok(visible().some(p => p.kind === 'artist'))
+  assert.ok(!visible().some(p => p.key === 'image.slide1'))
+  await trigger('shape.flip1', 'OnWheelDown')
+  assert.equal(local.page, 'p2')
+  await trigger('label.back')
+  assert.equal(local.details, false)
+  assert.ok(visible().some(p => p.key === 'image.slide2'))
+  await trigger('label.prev2')
+  assert.deepEqual(changes.splice(0), [1, -1])
+  player.canPrevious = player.canNext = false
+  await trigger('label.next1')
+  assert.equal(local.page, 'p2')
+  await trigger('label.prev2')
+  assert.deepEqual(changes, [])
   assert.equal(local.page, 'p1')
 })
 

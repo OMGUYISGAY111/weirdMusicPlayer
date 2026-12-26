@@ -367,7 +367,17 @@ internal static class DesktopChecks
         if (Environment.GetEnvironmentVariable("MP_CHECK_CLASSROOM") == "1")
         {
             await Click(".settings-close");
-            await SeedQueue();
+            // 用临时用户目录中的缓存验证真实封面组件，不依赖网络。
+            string CachedCover(string file)
+            {
+                var url = "https://example.invalid/" + file;
+                var hash = typeof(CoverCache).GetMethod("Hash", BindingFlags.NonPublic | BindingFlags.Static)!
+                    .Invoke(null, [CoverCache.NormalizeSource(url)]);
+                File.Copy(Path.Combine("examples", "skins", "我们的音乐会", file),
+                    Path.Combine(form.Options.UserDataDir, CoverCache.DirectoryName, hash + ".png"));
+                return url;
+            }
+            await SeedQueue([CachedCover("art-6.png"), CachedCover("art-2.png")]);
             await Wait("!!document.querySelector('.queue-dock .mp-play:not(:disabled)')");
             await SetUpAudio();
             await LoadDemo("我们的音乐会");
@@ -378,10 +388,24 @@ internal static class DesktopChecks
             await Js("""
                 window.lessonTime = () => Number(getComputedStyle(part('play')).getPropertyValue('--mp-current-time'))
                 """);
+            async Task WaitTrack(bool first)
+            {
+                var title = first ? "暮色山脊" : "林间晨光";
+                var cover = first ? "art-6.png" : "art-2.png";
+                await Wait($$"""
+                    (() => {
+                      const img = document.querySelector('.queue-dock .mp-cover img')
+                      return (part('title') ?? part('label.song'))?.textContent.trim() === '{{title}}' &&
+                        img?.currentSrc.includes('{{cover}}') && img.complete && img.naturalWidth > 0 &&
+                        !!document.querySelector('.layout-player.is-playing') && lessonTime() > 0
+                    })()
+                    """);
+            }
             for (var page = 1; page <= 7; page++)
             {
                 var nextSlide = $"[data-part=\"label.next{page}\"]";
                 await Wait($"part('image.slide{page}')?.querySelector('img')?.naturalWidth > 0");
+                await WaitTrack(page % 2 == 1);
                 Check(!await Js("!!document.querySelector('.queue-dock .mp-progress')"), $"第 {page} 页无进度条");
                 await Task.Delay(300);
                 await Capture("classroom-" + page);
@@ -403,15 +427,30 @@ internal static class DesktopChecks
                 }
                 await MouseClick(nextSlide);
             }
-            await Wait("!!part('image.slide1') && lessonTime() > 0 && !!document.querySelector('.layout-player.is-playing')");
-            Check(true, "音乐课搜索、队列和歌单面板可打开，七页放映回到封面，课堂回听退十秒，翻页保持播放");
+            await Wait("!!part('image.slide1')");
+            await WaitTrack(false);
+            await MouseClick("[data-part=\"cover\"]");
+            await Wait("part('artist')?.textContent.trim() === '北纬四十度' && !!part('cover.large')");
+            await WaitTrack(false);
+            await MouseClick("[data-part=\"shape.flip1\"]");
+            await Wait("!!part('label.next2') && !!part('cover.large')");
+            await WaitTrack(true);
+            await Capture("classroom-listen");
+            await MouseClick("[data-part=\"label.prev2\"]");
+            await WaitTrack(false);
+            await MouseClick("[data-part=\"label.back\"]");
+            await Wait("!!part('image.slide1') && !part('cover.large')");
+            await WaitTrack(false);
+            Check(true, "音乐课七页循环、课堂面板、十秒回听及欣赏大图，翻页切歌并更新封面和歌名");
             await Menu("desktop");
             await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
             await Visible("[data-part=\"label.next1\"]");
-            await MouseClick("[data-part=\"image.slide1\"]", wheel: 120);
+            await MouseClick("[data-part=\"shape.flip1\"]", wheel: 120);
             await Visible("[data-part=\"label.next7\"]");
-            await MouseClick("[data-part=\"label.next7\"]");
+            await WaitTrack(true);
+            await MouseClick("[data-part=\"label.restart\"]");
             await Wait("!!part('image.slide1')");
+            await WaitTrack(false);
             return;
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_VARIANTS") == "1")
@@ -671,14 +710,15 @@ internal static class DesktopChecks
         await Wait("!document.querySelector('.mp-player[data-skin-assets]')");
         Check(await Js($"window.savedSkin.startsWith('external:') && {saved} === window.savedSkin"), "移除皮肤不改写存档");
         File.Move(background + ".bak", background);
-        async Task SeedQueue()
+        async Task SeedQueue(string[]? covers = null)
         {
-            await Js("""
+            await Js($$"""
+                const covers = {{System.Text.Json.JsonSerializer.Serialize(covers ?? [])}}
                 localStorage.setItem('music-player.queue.v1', JSON.stringify({
                   version: 1, currentId: 'test', history: ['test'], mode: 'repeat-all',
                   items: [
-                    { id: 'test', title: '暮色山脊', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/' } },
-                    { id: 'second', title: '林间晨光', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/second' } }
+                    { id: 'test', cover: covers[0], title: '暮色山脊', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/' } },
+                    { id: 'second', cover: covers[1], title: '林间晨光', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/second' } }
                   ]
                 }))
                 """);
