@@ -232,11 +232,13 @@ internal static class DesktopChecks
         var folder = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "小 测试")).FullName;
         var background = Path.Combine(folder, "background.png");
         var play = Path.Combine(folder, "play.png");
-        using (var pixel = new Bitmap(1, 1))
+        static void WritePng(string path, int width, int height, Color color)
         {
-            pixel.SetPixel(0, 0, Color.RoyalBlue);
-            pixel.Save(background, System.Drawing.Imaging.ImageFormat.Png);
+            using var image = new Bitmap(width, height);
+            using (var g = Graphics.FromImage(image)) g.Clear(color);
+            image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         }
+        WritePng(background, 1, 1, Color.RoyalBlue);
         await Menu("settings");
         await Click(".refresh-skins");
         const string skinPicker = ".skin-carousel select";
@@ -252,6 +254,89 @@ internal static class DesktopChecks
                 })()
                 """);
             await Wait($"document.querySelector('.skin-card .choose[aria-pressed=true]')?.title === {label}");
+        }
+        Task SetUpInputs() => Js("""
+            window.inputValue = (selector, value, type = 'input') => {
+              const el = document.querySelector(selector)
+              el.value = value
+              el.dispatchEvent(new Event(type, {bubbles:true}))
+            }
+            """);
+        async Task CheckComponents()
+        {
+            await SetUpInputs();
+            var library = form.Options.Skins.EnsureFolder();
+            var source = Directory.CreateDirectory(Path.Combine(library, "旋钮来源")).FullName;
+            var target = Directory.CreateDirectory(Path.Combine(library, "旋钮目标")).FullName;
+            File.Copy(Path.Combine("tools", "ui-check", "component-knob.ini"), Path.Combine(source, "skin.ini"));
+            WritePng(Path.Combine(source, "art-1.png"), 4, 45, Color.MediumSeaGreen);
+            var occupied = Path.Combine(target, "art-1.png");
+            WritePng(occupied, 1, 1, Color.RoyalBlue);
+            var before = File.ReadAllBytes(occupied);
+            var ini = Path.Combine(target, "skin.ini");
+            File.WriteAllText(ini, "[Window]\nWidth=620\nHeight=200\n[Play]\n[More]\nX=560\n");
+            await Click(".refresh-skins");
+            await PickSkin("封装");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"shape.base\"]");
+            await Js("""document.querySelector('[data-layer="shape.pad"]').dispatchEvent(new MouseEvent('click',{shiftKey:true,bubbles:true}))""");
+            await Click(".layers .combine");
+            await Js("""inputValue('.package [name=componentName]', '测试旋钮')""");
+            await Click("[data-expose=\"shape.hand:source\"]");
+            await Click("[data-expose=\"shape.pad:InputStart\"]");
+            await Click(".package .pack");
+            await Wait("!document.querySelector('.package[open]') || !!document.querySelector('.package [role=alert]')");
+            if (await Js("!!document.querySelector('.package[open]')"))
+                throw new Exception((await browser.EvaluateScriptAsync("document.querySelector('.package [role=alert]').innerText")).Result?.ToString());
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await PickSkin("旋钮目标");
+            await Click(".edit-layout");
+            for (int i = 0; i < 2; ++i)
+            {
+                await Js("""inputValue('select.add', 'custom:测试旋钮', 'change')""");
+                await Wait($"document.querySelector('.instance .hint')?.innerText.includes('art-{i + 2}.png')");
+            }
+            // 本机组件库只用于插入，已生成实例的默认图片不能依赖模板仍然存在。
+            await Click(".templates summary");
+            await Click(".templates .forget");
+            await Click(".templates .remove");
+            await Wait("!document.querySelector('select.add option[value=\"custom:测试旋钮\"]')");
+            await Click(".instance .toggle-gallery");
+            await Click(".instance .gallery [title=\"art-1.png\"]");
+            await Js("""inputValue('.instance [aria-label=起始角度]', '-80', 'change')""");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(before.SequenceEqual(File.ReadAllBytes(occupied)), "跨皮肤添加两个实例保留目标皮肤已有的 art-1.png");
+            foreach (var slot in new[] { "art-2.png", "art-3.png" })
+            {
+                using var image = new Bitmap(Path.Combine(target, slot));
+                Check(image.Size == new Size(4, 45) && image.GetPixel(1, 1).ToArgb() == Color.MediumSeaGreen.ToArgb(),
+                    $"skin 协议来源图保存为独立 {slot}，尺寸和像素正确");
+            }
+            await Click(".edit-layout");
+            async Task Inspect(string key, string slot, int angle)
+            {
+                await Click($"[data-layer=\"{key}\"]");
+                await Wait($"document.querySelector('.instance .hint')?.innerText.includes('{slot}.png') && " +
+                    $"document.querySelector('.instance [aria-label=起始角度]').value === '{angle}' && " +
+                    "document.querySelector('.instance .thumbnail img')?.naturalWidth > 0");
+            }
+            await Inspect("container.component", "art-2", -135);
+            await Inspect("container.component-1", "art-1", -80);
+            await Click(".reset-component");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await Click(".edit-layout");
+            await Inspect("container.component-1", "art-3", -135);
+            Check(await Js("document.querySelector('.instance .thumbnail img')?.src.startsWith('skin://images/')") &&
+                !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
+            await Click(".layout-editor .back");
+        }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_COMPONENTS") == "1")
+        {
+            await CheckComponents();
+            return;
         }
         async Task CheckInputs()
         {
@@ -803,12 +888,8 @@ internal static class DesktopChecks
               const matrix = new DOMMatrix(getComputedStyle(part('shape.' + key)).transform)
               return Math.atan2(matrix.b, matrix.a) * 180 / Math.PI
             }
-            window.inputValue = (selector, value) => {
-              const el = document.querySelector(selector)
-              el.value = value
-              el.dispatchEvent(new Event('input', {bubbles:true}))
-            }
             """);
+        await SetUpInputs();
         async Task LoadDemo(string name, bool hasDecoration = true, string? source = null)
         {
             var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), name)).FullName;
@@ -1416,5 +1497,6 @@ internal static class DesktopChecks
             form.Options.Skins.SaveLayout("布局测试", true, "", "x") != "" &&
             form.Options.Skins.SaveLayout("布局测试", false, "", new string('中', 5500)) != "",
             "内置模板另存布局，拒绝目录穿越、同名副本与超长 INI");
+        await CheckComponents();
     }
 }

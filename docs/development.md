@@ -40,6 +40,8 @@ pnpm build:web
 dotnet run --project tools/playback-check -c Release -- desktop
 ```
 
+只检查自定义组件时，在上面的桌面测试命令前设置 `$env:MP_CHECK_COMPONENTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_COMPONENTS`。测试在临时皮肤中封装旋钮，再向已有同名图片的另一款皮肤插入两次，检查 PNG 像素、原文件、删除本机模板后的参数恢复和保存重开。与浏览器 `--skin-components` 共用[旋钮配置](../tools/ui-check/component-knob.ini)。
+
 回归检查使用独立临时配置和隐藏的 CefSharp 窗口。声浪测试用 `stream://` 播放 100 Hz、1 kHz、8 kHz 的间歇测试音和无声段，验证分频、起音、静音、跳转、切歌、减少动态效果及 CSS 开关。CEF 测试进程关闭声音输出。
 
 布局编辑回归通过 CEF 鼠标事件滚轮缩放、拖动画布外框和控件，验证撤销、重做、保存重开、文件冲突和另存副本。图片检查向文件输入框传入生成的 PNG，并验证缩略图、保存结果和素材复用。浏览器的 `--skin-css` 检查还会模拟宿主读写，验证添加、隐藏、恢复图层和坐标越界提示。

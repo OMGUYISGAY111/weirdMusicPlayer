@@ -1,44 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { setupEditor } from './skinBindings.mjs'
 
 export async function checkSkinComponents(page, check) {
-  const ini = `[Skin]
-Id=pack
-Name=封装
-[Window]
-Width=620
-Height=200
-[Play]
-X=500
-Y=72
-[More]
-X=560
-Y=74
-[Shape.base]
-X=20
-Y=20
-Width=120
-Height=120
-Background=#263854
-Radius=60
-[Shape.hand]
-X=78
-Y=35
-Width=4
-Height=45
-Source=art-1.png
-Background=#61FCBF
-OriginY=45
-Bind=Volume
-RotationFrom=-135
-RotationTo=135
-[Shape.pad]
-X=20
-Y=20
-Width=120
-Height=120
-Input=Circular
-Output=SetVolume
-`
+  const ini = readFileSync(new URL('./component-knob.ini', import.meta.url), 'utf8')
   const run = (fn, ...args) => page.evaluate('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')')
   const images = await run(() => {
     const canvas = document.createElement('canvas')
