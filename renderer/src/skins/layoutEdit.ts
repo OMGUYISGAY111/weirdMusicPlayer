@@ -114,15 +114,20 @@ export function appendSection(text: string, name: string, changes: Changes) {
 }
 
 // 只覆盖实际生效的那一行。未编辑的区块、注释、缩进、大小写、BOM 和换行保持原样。
-export function editSection(doc: { text: string; sections: IniSections }, name: string, changes: Changes) {
+export function editSection(doc: { text: string; sections: IniSections }, name: string, changes: Record<string, string | number | null>) {
   const section = doc.sections.get(name)
-  if (!section) return Object.keys(changes).length ? appendSection(doc.text, name, changes) : doc.text
+  if (!section) {
+    const values = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== null)) as Changes
+    return Object.keys(values).length ? appendSection(doc.text, name, values) : doc.text
+  }
   const lines = doc.text.split(/(?<=\n)/)
   const eol = newline(doc.text)
   const added = []
   for (const [key, value] of Object.entries(changes)) {
     const entry = section.entries.get(key.toLowerCase())
-    if (entry) {
+    if (value === null) {
+      if (entry) lines[entry.line - 1] = ''
+    } else if (entry) {
       const index = entry.line - 1
       const line = lines[index]
       const prefix = line.match(/^[^=]*=[ \t]*/)![0]

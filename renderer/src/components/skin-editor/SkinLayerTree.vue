@@ -1,27 +1,41 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
-import { PART_NAMES as names, type SkinLayout, type SkinPart } from '@/skins/layout'
+import type { SavedTemplate } from '@/skins/editor/componentTemplates'
+import { isLayoutFeature, PART_NAMES as names, type SkinLayout, type SkinPart } from '@/skins/layout'
 import { ancestors, groupLayers } from '@/skins/layoutGeometry'
 import { checkArtwork } from '@/skins/layoutEdit'
 import type { ArtworkSizes } from '@/skins/artwork'
 
-const { items, item, available, hidden, layout, sizes } = defineProps<{
+const { items, item, available, hidden, layout, sizes, library, selection } = defineProps<{
   items: SkinPart[]
   item?: SkinPart
   available: SkinPart['kind'][]
   hidden: string[]
   layout: SkinLayout
   sizes: ArtworkSizes
+  library: SavedTemplate[]
+  selection: string[]
 }>()
-const emit = defineEmits<{ select: [key: string]; add: [key: string] }>()
+const emit = defineEmits<{ select: [key: string, event?: MouseEvent, order?: string[]]; add: [key: string]; menu: [key: string, event: MouseEvent]; pack: []; insert: [name: string] }>()
 const selected = computed(() => item?.key ?? 'window')
 function add(event: Event) {
   const select = event.target as HTMLSelectElement
   const key = select.value
   select.value = ''
-  emit('add', key)
+  if (key.startsWith('custom:')) emit('insert', key.slice(7))
+  else emit('add', key)
 }
+
+const groups = computed(() => {
+  const result: Record<string, SkinPart['kind'][]> = { 基础组件: [], 播放组件: [], 列表组件: [] }
+  for (const kind of available) {
+    const category = ['list', 'queue', 'library'].includes(kind) ? '列表组件'
+      : isLayoutFeature(kind) || ['play', 'previous', 'next', 'progress', 'mute', 'stop'].includes(kind) ? '播放组件' : '基础组件'
+    result[category].push(kind)
+  }
+  return result
+})
 
 // 折叠只改变图层列表，画布、属性面板和草稿仍使用全部图层。
 const collapsedLayers = ref(new Set<string>())
@@ -63,12 +77,19 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
   <aside class="layers">
     <div class="group"><strong>图层</strong><span>{{ items.length }}</span></div>
     <select class="add" aria-label="添加图层" @change="add">
-      <option value="">＋ 添加图层</option>
+      <option value="">＋ 添加组件</option>
       <optgroup v-if="hidden.length" label="恢复隐藏图层">
         <option v-for="key in hidden" :key="key" :value="key">{{ key }}</option>
       </optgroup>
-      <option v-for="kind in available" :key="kind" :value="kind">{{ names[kind] }}</option>
+      <optgroup v-for="(kinds, label) in groups" :key="label" :label="String(label)">
+        <option v-for="kind in kinds" :key="kind" :value="kind">{{ names[kind] }}</option>
+      </optgroup>
+      <optgroup v-if="library.length" label="我的组件">
+        <option v-for="t in library" :key="t.name" :value="'custom:' + t.name">{{ t.category ? t.category + ' · ' : '' }}{{ t.name }}</option>
+      </optgroup>
     </select>
+    <button v-if="selection.length > 1" class="combine" @click="emit('pack')">组合为组件 · {{ selection.length }} 层</button>
+    <small v-else>Ctrl / Shift 多选，右键组合</small>
     <slot />
     <button data-layer="window" :aria-pressed="selected === 'window'" @click="emit('select', 'window')">画布<span>W × H</span></button>
     <div v-for="{ p, depth, expanded } in rows" :key="p.key" class="layer-row"
@@ -76,8 +97,10 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
       <button v-if="expanded !== undefined" class="disclosure" :aria-expanded="expanded"
         :aria-label="(expanded ? '折叠 ' : '展开 ') + p.key" :title="expanded ? '折叠' : '展开'"
         @click="toggleLayer(p.key)" />
-      <button :data-layer="p.key" :title="p.key" :aria-pressed="selected === p.key" @click="emit('select', p.key)">
-        <b>{{ names[p.kind] }}{{ p.key.slice(p.kind.length) }}</b><span>{{ p.hotspot ? '热区' : p.zIndex }}</span>
+      <button :data-layer="p.key" :title="p.key" :aria-pressed="selection.includes(p.key)"
+        @click="emit('select', p.key, $event, rows.map(r => r.p.key))"
+        @contextmenu.prevent="emit('menu', p.key, $event)">
+        <b>{{ p.component?.name ?? names[p.kind] + p.key.slice(p.kind.length) }}</b><span>{{ p.hotspot ? '热区' : p.zIndex }}</span>
       </button>
     </div>
     <details v-if="quality.length" class="quality">
@@ -95,6 +118,8 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
 
 <style scoped src="./controls.css"></style>
 <style scoped>
+.layers small { font-size: 11px; color: var(--mp-dim); }
+.layers .combine { background: var(--mp-accent-soft); color: var(--mp-accent); }
 .layers { border-right: 1px solid var(--mp-border); padding-inline: 10px; }
 .group { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .layers button { display: flex; justify-content: space-between; align-items: center; text-align: left; width: 100%; border: none; gap: 4px; }

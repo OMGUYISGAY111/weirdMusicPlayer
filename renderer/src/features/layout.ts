@@ -16,7 +16,14 @@ export function createLayout<K extends string>(entries: () => Partial<Record<K, 
     return { active, release: () => slots.delete(token) }
   }
 
-  const placed = computed(() => new Set(slots.values()))
+  // 自定义组件只参与「更多」去重，不争抢原生控件的显示位置。
+  const provided = shallowReactive(new Map<symbol, K>())
+  function supply(id: K) {
+    const token = Symbol()
+    provided.set(token, id)
+    return () => provided.delete(token)
+  }
+  const placed = computed(() => new Set([...slots.values(), ...provided.values()]))
   const overflow = computed(() => {
     const features = entries()
     return (Object.keys(features) as K[])
@@ -24,5 +31,5 @@ export function createLayout<K extends string>(entries: () => Partial<Record<K, 
       .sort((a, b) => (features[b]?.priority ?? 0) - (features[a]?.priority ?? 0))
   })
   const fallback = computed(() => overflow.value.length > 0 && !placed.value.has('more'))
-  return { claim, overflow, fallback }
+  return { claim, supply, overflow, fallback }
 }

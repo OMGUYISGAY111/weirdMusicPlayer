@@ -1,0 +1,162 @@
+import { setupEditor } from './skinBindings.mjs'
+
+export async function checkSkinComponents(page, check) {
+  const ini = `[Skin]
+Id=pack
+Name=封装
+[Window]
+Width=620
+Height=200
+[Play]
+X=500
+Y=72
+[More]
+X=560
+Y=74
+[Shape.base]
+X=20
+Y=20
+Width=120
+Height=120
+Background=#263854
+Radius=60
+[Shape.hand]
+X=78
+Y=35
+Width=4
+Height=45
+Source=art-1.png
+Background=#61FCBF
+OriginY=45
+Bind=Volume
+RotationFrom=-135
+RotationTo=135
+[Shape.pad]
+X=20
+Y=20
+Width=120
+Height=120
+Input=Circular
+Output=SetVolume
+`
+  const run = (fn, ...args) => page.evaluate('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')')
+  const images = await run(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 4
+    canvas.height = 45
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#61FCBF'
+    ctx.fillRect(0, 0, 4, 45)
+    const green = canvas.toDataURL()
+    ctx.fillStyle = '#DE5090'
+    ctx.fillRect(0, 0, 4, 45)
+    return { 'art-1': green, 'art-2': canvas.toDataURL() }
+  })
+  const url = 'skin://images/'
+  const assets = { 'art-1': url + 'a'.repeat(64), 'art-2': url + 'b'.repeat(64) }
+  await run(setupEditor, ini, '封装', 'external:pack', { images, assets })
+  await run(() => {
+    const { folder } = window.meter
+    window.hostApi.saveSkinLayoutWithImages = async (name, create, previous, text, edits) => {
+      const changes = JSON.parse(edits)
+      if (changes.length !== 1 || changes[0].Key !== 'art-3' || changes[0].Data !== folder.images['art-1'])
+        throw Error('新增图片与来源不符')
+      folder.assets['art-3'] = 'skin://images/' + 'c'.repeat(64)
+      return window.hostApi.saveSkinLayout(name, create, previous, text)
+    }
+  })
+  check('多选、右键封装、声明音量能力、暴露输入和外观', await run(async () => {
+    const { get, click, tick } = window.meter
+    window.meter.change = async (selector, value, type = 'change') => {
+      const el = get(selector)
+      el.value = value
+      el.dispatchEvent(new Event(type, { bubbles: true }))
+      await tick()
+    }
+    await click('[data-layer="shape.base"]')
+    for (const part of ['hand', 'pad']) {
+      get('[data-layer="shape.' + part + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+      await tick()
+    }
+    get('[data-layer="shape.pad"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 160 }))
+    await tick()
+    await click('.pack-menu')
+    if (document.querySelector('.package [role="alert"]')) throw Error(get('.package').innerText)
+    await window.meter.change('.package [name=componentName]', '机械音量旋钮', 'input')
+    await click('.package [value=volume]')
+    for (const key of ['base:Background', 'hand:source', 'hand:RotationFrom', 'pad:InputStart', 'pad:Output'])
+      await click('[data-expose="shape.' + key + '"]')
+    await window.meter.change('.package [aria-label="source 对外名称"]', '指针图片', 'input')
+    await window.meter.change('.package [aria-label="Background 对外名称"]', '底座颜色', 'input')
+    return get('.package').open
+  }))
+  if (process.argv.includes('--screenshots')) {
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png' })
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    await mkdir('artifacts/ui-check', { recursive: true })
+    await writeFile('artifacts/ui-check/skin-components.png', Buffer.from(data, 'base64'))
+  }
+  check('保存并展示已选参数', await run(async () => {
+    const { click, get } = window.meter
+    await click('.package .pack')
+    if (get('.package').open) throw Error(get('.package').innerText)
+    return get('.instance').innerText.includes('指针图片') && document.querySelectorAll('.instance .parameter').length === 5
+  }))
+  check('从我的组件插入独立实例，修改、保存、重开、恢复、撤销', await run(async () => {
+    const { change, get, click, settings, tick } = window.meter
+    const field = '.instance [aria-label="起始角度"]'
+    await change('select.add', 'custom:机械音量旋钮')
+    await click('[data-layer="container.component-1"]')
+    const image = () => get('.instance .hint').innerText
+    if (!image().includes('art-3.png')) throw Error('未分配独立图片')
+    await click('.instance .toggle-gallery')
+    await click('.instance .gallery [title="art-2.png"]')
+    if (!image().includes('art-2.png')) throw Error('未换图')
+    await change(field, '-100')
+    await click('[data-layer="container.component"]')
+    if (!image().includes('art-1.png') || get(field).value !== '-135') throw Error('第一份实例被改写')
+    await click('.save-layout')
+    await click('.edit-layout')
+    await click('[data-layer="container.component-1"]')
+    if (get(field).value !== '-100') throw Error('未保存')
+    await click('.reset-component')
+    if (!image().includes('art-3.png') || get(field).value !== '-135') throw Error('未恢复')
+    await click('.layout-editor .undo')
+    const ok = get(field).value === '-100' && get('.save-layout').disabled
+    await click('.layout-editor .back')
+    settings.hide()
+    await tick()
+    return ok
+  }))
+  check('更多菜单保留其他入口，收起重复的音量入口', await run(async () => {
+    const { click, get } = window.meter
+    await click('.queue-dock .more-btn')
+    const ok = !get('.more-panel').querySelector('.mp-volume')
+    await click('.queue-dock .more-btn')
+    return ok
+  }))
+  const pad = await page.box('.queue-dock [data-part="shape.pad-1"]')
+  await page.clickAt(pad.cx, pad.cy - 20)
+  check('实际点击第二个旋钮，两个指针都跟随播放器音量', await run(async () => {
+    const { get, tick } = window.meter
+    await tick()
+    const hand = suffix => get('.queue-dock [data-part="shape.hand' + suffix + '"]').style.transform
+    return hand('') === hand('-1') && hand('').startsWith('rotate(-20')
+  }))
+  check('两份实例都改为进度输出后，更多菜单重新提供音量', await run(async () => {
+    const { get, click, tick, settings, change } = window.meter
+    settings.open = true
+    await tick()
+    await click('.edit-layout')
+    for (const suffix of ['', '-1']) {
+      await click('[data-layer="container.component' + suffix + '"]')
+      await change('.instance select[aria-label="输出动作"]', 'SeekTo')
+      if (!get('.instance').innerText.includes('当前输出不匹配')) return false
+    }
+    await click('.save-layout')
+    settings.hide()
+    await tick()
+    await click('.queue-dock .more-btn')
+    return !!get('.more-panel .mp-volume')
+  }))
+}

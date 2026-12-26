@@ -150,6 +150,15 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       ],
     },
     {
+      title: '自定义组件', css: false,
+      note: '在同一父级按 Ctrl 多选或 Shift 连选，右键组合为组件。勾选对外属性和功能，保存后从「＋ 添加组件 → 我的组件」插入。引用的装饰图 PNG 随组件保存在本机，CSS 由目标皮肤提供。',
+      rows: [
+        entry('LocalState=1\nComponentName=机械音量旋钮\nCategory=控制器', '写在容器中。各实例的内部图层、局部坐标和状态独立。'),
+        entry('Provides=volume', '组件提供音量控制。可用的音量输入出现时，更多菜单收起重复入口。'),
+        entry('Expose=[["InputStart","起始角度","-135"]]', '写在含有环形输入的子层。每行数组依次为字段、显示名、默认原文。实际取值写入子层原字段。'),
+      ],
+    },
+    {
       title: '局部状态与联动', css: false,
       note: '状态由最近开启独立状态的父容器管理，未指定时属于当前画布。预览不读写偏好。页面和详情条件与原显示条件同时生效，不能隐藏播放键。',
       rows: [

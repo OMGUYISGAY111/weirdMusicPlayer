@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type CSSProperties } from 'vue'
+import { providedBy } from './components'
 import FormControl from './FormControl.vue'
 import type { MediaSearchSource } from '@/bridge/host'
 import CoverImage from '@/components/CoverImage.vue'
@@ -347,8 +348,22 @@ function switchArt(item: SkinPart) {
   return item.source && art.value[item.source]
 }
 const visible = computed(() => placed.value.filter(({ item }) =>
-  localVisible(item, local(item.scope)) && (editing || matchesCondition(item.visibleWhen, player)) && (item.closed || !isClosed(item))))
+  localVisible(item, local(item.scope)) && (editing || (!item.hiddenByOpacity && matchesCondition(item.visibleWhen, player))) && (item.closed || !isClosed(item))))
 const layers = computed(() => groupLayers(visible.value, row => row.item))
+watch(() => {
+  if (editing || preview || !layout.items.some(p => p.component?.provides.length)) return []
+  const active = new Set(visible.value.filter(p => !p.disabled).map(p => p.item.key))
+  return visible.value.flatMap(({ item }) => {
+    const feature = providedBy(item)
+    if (!feature || !active.has(item.key)) return []
+    const path = ancestors(layout.items, item)
+    const owner = path.find(p => p.component)
+    return owner?.component?.provides.includes(feature) && path.every(p => active.has(p.key)) ? [feature] : []
+  })
+}, (ids, _, cleanup) => {
+  const release = [...new Set(ids)].map(id => features.supply(id))
+  cleanup(() => release.forEach(fn => fn()))
+}, { immediate: true })
 function fitTargets() {
   if (canvas.value) fitButtonTargets(canvas.value)
 }

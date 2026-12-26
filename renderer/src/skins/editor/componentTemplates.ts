@@ -1,4 +1,8 @@
-import { imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
+import { exposures } from '../components'
+import { imageDefault } from './componentParts'
+import { artVariable } from '../skinCss'
+import { decodeArtwork } from '../artwork'
+import { DECORATIONS, imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
 import { appendSection, layerPlacement, newLayerKey, sectionsFor, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
 import type { IniSections, SkinAssets } from '../external'
@@ -29,7 +33,7 @@ export const COMPONENT_TEMPLATES = [
   { name: '节拍灯', ini: pulse, tip: '点模拟播放，观察频段和节拍推动灯光。' },
   { name: '分段音量灯', ini: lights, tip: '每段对应 20% 音量。' },
 ]
-export type SavedTemplate = { name: string; ini: string }
+export type SavedTemplate = { name: string; ini: string; category?: string; pictures?: SkinAssets }
 export const TEMPLATE_STORAGE = 'music-player.component-templates'
 
 export function readTemplates(raw: string | null): SavedTemplate[] {
@@ -53,6 +57,15 @@ export function parseTemplate(ini: string) {
   if (items.length !== sections.size || roots.length !== 1) throw new Error('组件需要一个可见的根图层')
   if (items.some(p => p.group || p.target || p.kind === 'surface')) throw new Error('组件暂不支持抽屉和独立表面')
   const images = new Set(items.flatMap(p => imageFields().map(field => layerImage(p, field))).filter(key => key !== undefined))
+  // 有覆盖图的实例再次保存时，仍要保留恢复默认所需的素材。
+  for (const section of sections.values()) {
+    const entries = exposures(section)
+    for (const field of imageFields()) {
+      const initial = imageDefault(entries, field)
+      const key = DECORATIONS.find(k => k === initial)
+      if (key) images.add(key)
+    }
+  }
   return { sections, items, root: roots[0], images }
 }
 
@@ -79,10 +92,49 @@ export function captureTemplate(doc: LayoutDocument, root: SkinPart) {
   return ini
 }
 
-export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefined, assets: SkinAssets, template: Template) {
+// 皮肤协议地址只在本次扫描中有效。本机组件保存 PNG 像素，不持有源皮肤路径。
+export async function packageImages(template: Template, assets: SkinAssets) {
+  const pictures: SkinAssets = {}
+  for (const key of template.images) {
+    const url = assets[key]
+    if (!url) throw Error('找不到 ' + key + '.png')
+    if (url.startsWith('data:image/png;base64,')) pictures[key] = url
+    else {
+      const image = await decodeArtwork(url, true)
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      canvas.getContext('2d')!.drawImage(image, 0, 0)
+      pictures[key] = canvas.toDataURL('image/png')
+    }
+  }
+  return pictures
+}
+
+export function reservedImage(doc: LayoutDocument, css: string | undefined, id: string, layer?: string, slot?: string) {
+  return css?.includes(artVariable(id)) || [...doc.sections].some(([key, section]) => {
+    const defaults = exposures(section)
+    return imageFields().some(field => imageDefault(defaults, field) === id ||
+      ((key !== layer || field !== slot) && section.entries.get(field.toLowerCase())?.value.toLowerCase().replace(/\.png$/, '') === id))
+  })
+}
+
+export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefined, assets: SkinAssets, template: Template,
+  pictures?: SkinAssets, css?: string) {
   const { root, items, sections, images } = template
+  const additions: SkinAssets = {}
+  const remap = new Map<string, string>()
   for (const image of images) {
-    if (!assets[image]) throw new Error('请先为当前皮肤准备 ' + image + '.png')
+    if (!pictures) {
+      if (!assets[image]) throw new Error('请先为当前皮肤准备 ' + image + '.png')
+      continue
+    }
+    const data = pictures[image]
+    if (typeof data !== 'string' || !data.startsWith('data:image/png;base64,')) throw Error('组件素材缺失或无效')
+    const key = DECORATIONS.find(k => !assets[k] && !additions[k] && !reservedImage(doc, css, k))
+    if (!key) throw Error('装饰图空位不足，未插入组件。请先整理皮肤素材。')
+    additions[key] = data
+    remap.set(image, key)
   }
   const placement = layerPlacement(doc.layout, current, root.kind, root.width, root.height, true)
   const used = new Set(doc.sections.keys())
@@ -95,11 +147,23 @@ export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefine
   let text = doc.text
   for (const part of items) {
     const fields = layerFields(sections, part)
+    if (remap.size) {
+      const defaults = exposures(sections.get(part.key)!)
+      const patch: Record<string, string | number> = fields
+      for (const field of imageFields()) {
+        const key = sections.get(part.key)!.entries.get(field.toLowerCase())?.key
+        const image = layerImage(part, field)
+        if (key && image) patch[key] = remap.get(image)! + '.png'
+        const initial = imageDefault(defaults, field)
+        if (initial && remap.has(initial)) defaults.find(e => e[0].toLowerCase() === field.toLowerCase())![2] = remap.get(initial)! + '.png'
+      }
+      if (defaults.length) patch[sections.get(part.key)!.entries.get('expose')!.key] = JSON.stringify(defaults)
+    }
     if (part === root) {
       Object.assign(fields, placement)
       if (root.kind === 'container' && !sections.get(root.key)!.entries.has('localstate')) Object.assign(fields, { LocalState: 1 })
     } else fields.Parent = parentName(keys.get(part.parent!))
     text = appendSection(text, keys.get(part.key)!, fields)
   }
-  return { text, key: keys.get(root.key)! }
+  return { text, key: keys.get(root.key)!, additions }
 }

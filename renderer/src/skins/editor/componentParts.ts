@@ -1,0 +1,160 @@
+import { BIND_SOURCES, BIND_TARGETS, bindingKeys } from '../bindings'
+import { INPUT_MODES } from '../continuous'
+import { EVENTS, numericOutputs, type Gesture } from '../interactions'
+import { PART_DEFINITIONS, PART_NAMES, imageFields, layerImage, textPart, type ImageField, type SkinPart } from '../layout'
+import { editSection, layoutDocument, newLayerKey, type LayoutDocument } from '../layoutEdit'
+import { ancestors, parentName } from '../layoutGeometry'
+import { exposures, providedBy, type Entry } from '../components'
+import { TASKS } from '../../features/tasks'
+import { COLLECTIONS } from '../queueRows'
+import { FORM_FIELDS } from '../forms'
+
+export function groupSelection(doc: LayoutDocument, keys: string[]) {
+  const { items } = doc.layout
+  const selected = new Set(keys)
+  const roots = items.filter(p => selected.has(p.key) && !ancestors(items, p).some(a => selected.has(a.key)))
+  if (!roots.length) throw Error('请先选择图层')
+  if (roots.some(p => p.parent !== roots[0].parent)) throw Error('请选择同一父容器内的图层')
+  const members = items.filter(p => roots.includes(p) || ancestors(items, p).some(a => roots.includes(a)))
+  if (members.some(p => p.kind === 'play' || p.kind === 'surface' || p.target || p.group))
+    throw Error('请将主播放键、独立表面和抽屉控制保留在组件外')
+  if (members.some(p => p.component)) throw Error('请从普通图层创建组件，已封装的组件可直接重复插入')
+  const x = Math.min(...roots.map(p => p.x)), y = Math.min(...roots.map(p => p.y))
+  const key = newLayerKey(new Set(doc.sections.keys()), 'container', 'container.component')
+  let text = editSection(doc, key, {
+    Parent: parentName(roots[0].parent), LocalState: 1, X: x, Y: y,
+    Width: Math.max(...roots.map(p => p.x + p.width)) - x,
+    Height: Math.max(...roots.map(p => p.y + p.height)) - y,
+    ZIndex: Math.max(...roots.map(p => p.zIndex)),
+  })
+  // 从文件末尾往前插入，避免后面的区块行号失效。
+  for (const p of roots.reverse()) {
+    text = editSection({ ...doc, text }, p.key, { Parent: parentName(key), X: p.x - x, Y: p.y - y, Width: p.width, Height: p.height })
+  }
+  const grouped = layoutDocument(text)
+  return { doc: grouped, key, members: grouped.layout.items.filter(p => ancestors(grouped.layout.items, p).some(a => a.key === key)) }
+}
+
+export function capabilities(items: SkinPart[]) {
+  const provides = new Map<string, string>()
+  const dependencies = new Set<string>()
+  for (const p of items) {
+    const id = providedBy(p)
+    if (id) provides.set(id, id === 'download' ? TASKS.download : PART_NAMES[id])
+    if (p.input) dependencies.add(INPUT_MODES[p.input.mode] + ' → ' + p.input.output.label)
+    if (p.rows?.collection) dependencies.add(COLLECTIONS[p.rows.collection.source])
+    if (p.submit) dependencies.add(TASKS[p.submit.task])
+    if (p.field) dependencies.add(FORM_FIELDS[p.field])
+    if (imageFields().some(field => layerImage(p, field))) dependencies.add('装饰图 PNG')
+    for (const target of BIND_TARGETS) {
+      const binding = p.motion?.bindings[target.name]
+      if (binding) dependencies.add(BIND_SOURCES[binding.source].label + ' → ' + target.label)
+    }
+    for (const [event, steps] of Object.entries(p.bindings ?? {}))
+      dependencies.add(EVENTS[event as Gesture] + ' → ' + steps.join(' → '))
+  }
+  return { provides, dependencies: [...dependencies] }
+}
+
+export interface Property {
+  item: SkinPart
+  field: string
+  label: string
+  type: 'number' | 'text' | 'color' | 'select' | 'image'
+  options?: Record<string, string>
+  value: string
+  initial: string
+  checked: boolean
+}
+
+// 只开放已知字段。默认值保留原始写法，未显式指定的值恢复为继承。
+export function properties(doc: LayoutDocument, item: SkinPart) {
+  const fields: Property[] = []
+  const section = doc.sections.get(item.key)!
+  function add(field: string, label: string, type: Property['type'], value?: string | number, options?: Record<string, string>) {
+    const initial = section.entries.get(field.toLowerCase())?.value ?? ''
+    fields.push({ item, field, label, type, value: String(value ?? initial), initial, checked: false, options })
+  }
+  const defaults = exposures(section)
+  for (const field of imageFields()) {
+    const image = layerImage(item, field)
+    if (image || imageDefault(defaults, field)) add(field, field === 'source' ? '图片' : field, 'image', image)
+  }
+  add('Background', '背景色', 'color', item.background)
+  if (item.color || textPart(item.kind) || item.field || item.submit || item.kind === 'visualizer' || item.rows)
+    add('Color', '颜色', 'color', item.color)
+  for (const f of PART_DEFINITIONS[item.kind].colors ?? []) add(f.key, f.label, 'color', item.colors?.[f.key])
+  add('Opacity', '不透明度', 'number', item.opacity)
+  add('Radius', '圆角', 'number', item.radius)
+  if (item.kind !== 'container') add('Rotation', '旋转角度', 'number', item.rotation)
+  if (item.kind === 'label' || item.field || item.submit) add('Text', '文字', 'text')
+  if (textPart(item.kind) || item.field || item.submit || item.rows) add('FontSize', '字号', 'number', item.fontSize)
+  for (const target of BIND_TARGETS) {
+    const binding = item.motion?.bindings[target.name]
+    if (!binding) continue
+    const keys = bindingKeys(target.name)
+    add(keys.from, target.label + '起点', 'number', binding.from)
+    add(keys.to, target.label + '终点', 'number', binding.to)
+  }
+  if (item.input) {
+    add('Input', '输入方式', 'select', item.input.mode, INPUT_MODES)
+    add('Output', '输出动作', 'select', item.input.output.name, Object.fromEntries(numericOutputs.map(o => [o.name, o.label])))
+    add('InputStart', '起始角度', 'number', item.input.start)
+    add('InputEnd', '结束角度', 'number', item.input.end)
+    add('InputStep', '步长 %', 'number', +(item.input.step * 100).toFixed(4))
+  }
+  return fields
+}
+
+export function defineComponent(group: ReturnType<typeof groupSelection>, name: string, category: string,
+  provides: string[], fields: Property[]) {
+  if (!name.trim() || /[\r\n]/.test(name + category)) throw Error('请填写单行组件名称和分类')
+  const changes = new Map<string, Entry[]>()
+  for (const p of fields.filter(p => p.checked)) {
+    if (!p.label.trim() || /[\r\n]/.test(p.label)) throw Error('请填写属性名称')
+    const entries = changes.get(p.item.key) ?? []
+    entries.push([p.field, p.label.trim(), p.initial])
+    changes.set(p.item.key, entries)
+  }
+  let text = editSection(group.doc, group.key, { ComponentName: name.trim(), Category: category.trim() || '未分类', Provides: provides.join(',') })
+  for (const p of [...group.members].reverse()) {
+    const entries = changes.get(p.key)
+    if (entries) text = editSection({ ...group.doc, text }, p.key, { Expose: JSON.stringify(entries) })
+  }
+  return layoutDocument(text)
+}
+
+export function instanceFields(doc: LayoutDocument, root: SkinPart) {
+  const members = doc.layout.items.filter(p => ancestors(doc.layout.items, p).find(a => a.component)?.key === root.key)
+  const fields: Property[] = []
+  for (const item of members) {
+    const entries = exposures(doc.sections.get(item.key)!)
+    if (!entries.length) continue
+    const available = properties(doc, item)
+    for (const [field, label, initial] of entries) {
+      const match = available.find(f => f.field === field)
+      if (match) fields.push({ ...match, label, initial })
+    }
+  }
+  return { members, fields }
+}
+
+export function overrideFields(doc: LayoutDocument, fields: Property[], value?: string) {
+  if (value && /[\r\n]/.test(value)) throw Error('属性值只能使用一行')
+  const edits = new Map<string, Record<string, string | null>>()
+  for (const p of fields) {
+    const patch = edits.get(p.item.key) ?? {}
+    patch[p.field] = value ?? (p.initial || null)
+    edits.set(p.item.key, patch)
+  }
+  let text = doc.text
+  for (const p of [...doc.layout.items].reverse()) {
+    const patch = edits.get(p.key)
+    if (patch) text = editSection({ ...doc, text }, p.key, patch)
+  }
+  return text
+}
+
+export function imageDefault(entries: Entry[], field: ImageField) {
+  return entries.find(e => e[0].toLowerCase() === field.toLowerCase())?.[2].toLowerCase().replace(/\.png$/, '')
+}

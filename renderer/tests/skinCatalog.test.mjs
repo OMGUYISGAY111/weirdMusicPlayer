@@ -134,6 +134,97 @@ test('模板缺图、单例冲突、容器过小或外部依赖给出诊断，�
   assert.deepEqual(readTemplates(null), [])
 })
 
+test('多选封装保留局部位置，跨皮肤插入时独立分配图片，重置和撤销不影响另一实例', async () => {
+  const { groupSelection, defineComponent, properties, instanceFields, overrideFields, capabilities } =
+    await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  const { packageImages, reservedImage } = await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')
+  const initial = layoutDocument(templateBase + `[Image.hand]
+X=80
+Y=24
+Width=16
+Height=46
+Source=art-1.png
+Bind=Volume
+RotationFrom=-120
+RotationTo=120
+[Shape.pad]
+X=40
+Y=16
+Width=96
+Height=96
+Input=Circular
+`)
+  assert.throws(() => groupSelection(initial, ['play', 'shape.pad']), /主播放键/)
+  const g = groupSelection(initial, ['image.hand', 'shape.pad'])
+  assert.deepEqual(g.members.map(p => [p.x, p.y]), [[40, 8], [0, 0]])
+  assert.equal(capabilities(g.members).provides.get('volume'), '音量')
+  const props = g.members.flatMap(p => properties(g.doc, p))
+  for (const p of props) p.checked = ['source', 'InputStart'].includes(p.field)
+  const packed = defineComponent(g, '旋钮', '控制器', ['volume'], props)
+  const root = packed.layout.items.find(p => p.key === g.key)
+  assert.deepEqual([root.x, root.y, root.width, root.height], [40, 16, 96, 96])
+  assert.deepEqual(root.component, { name: '旋钮', category: '控制器', provides: ['volume'] })
+  const template = parseTemplate(captureTemplate(packed, root))
+  const png = 'data:image/png;base64,AAAA'
+  const pictures = await packageImages(template, { 'art-1': png })
+  await assert.rejects(packageImages(template, {}), /art-1/)
+  const draft = useLayoutDocument(templateBase, { 'art-1': 'occupied' })
+  const insert = () => insertTemplate(draft.doc.value, undefined, draft.assets.value, template, pictures)
+  const first = insert()
+  assert.deepEqual(first.additions, { 'art-2': png })
+  draft.apply(first.text, first.additions)
+  const second = insert()
+  assert.deepEqual(second.additions, { 'art-3': png })
+  draft.apply(second.text, { ...first.additions, ...second.additions })
+  const fields = key => instanceFields(draft.doc.value, draft.layout.value.items.find(p => p.key === key)).fields
+  assert.deepEqual(fields(first.key).map(p => p.value), ['art-2', '-135'])
+  assert.deepEqual(fields(second.key).map(p => p.value), ['art-3', '-135'])
+  draft.apply(overrideFields(draft.doc.value, fields(second.key).slice(0, 1), 'art-4.png'))
+  assert.equal(reservedImage(draft.doc.value, undefined, 'art-3'), true)
+  draft.apply(overrideFields(draft.doc.value, fields(second.key).slice(1), '-80'))
+  assert.deepEqual(fields(first.key).map(p => p.value), ['art-2', '-135'])
+  draft.apply(overrideFields(draft.doc.value, fields(second.key)))
+  assert.equal(draft.doc.value.text, second.text)
+  draft.history(false)
+  assert.deepEqual(fields(second.key).map(p => p.value), ['art-4', '-80'])
+  draft.history(true)
+  assert.equal(draft.doc.value.text, second.text)
+  const full = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['art-' + (i + 1), png]))
+  assert.throws(() => insertTemplate(packed, undefined, full, template, pictures), /空位不足/)
+})
+
+test('嵌套封装保持父级，透明度为零仍能恢复，拒绝跨父级选择和异常元数据', async () => {
+  const { groupSelection, defineComponent, properties, instanceFields, overrideFields } =
+    await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  const doc = layoutDocument(templateBase + `[Container.outer]
+X=120
+Width=300
+Height=150
+[Shape.lamp]
+Parent=outer
+X=25
+Y=18
+[Shape.other]
+X=450
+`)
+  assert.throws(() => groupSelection(doc, ['shape.lamp', 'shape.other']), /同一父容器/)
+  const g = groupSelection(doc, ['shape.lamp'])
+  const opacity = properties(g.doc, g.members[0]).find(f => f.field === 'Opacity')
+  opacity.checked = true
+  opacity.label = '发光强度'
+  const packed = defineComponent(g, '灯光', '指示灯', [], [opacity])
+  const root = packed.layout.items.find(p => p.key === g.key)
+  assert.equal(root.parent, 'container.outer')
+  const dim = layoutDocument(overrideFields(packed, instanceFields(packed, root).fields, '0'))
+  const { fields } = instanceFields(dim, root)
+  assert.equal(fields[0].label, '发光强度')
+  assert.equal(fields[0].item.hiddenByOpacity, true)
+  assert.equal(overrideFields(dim, fields), packed.text)
+  const invalid = readLayout(packed.text.replace(/Expose=.*/, 'Expose=broken'))
+  assert.match(invalid.issues.join(), /Expose/)
+  assert.ok(invalid.definitions[0].layout)
+})
+
 test('页面、详情与效果按最近的独立容器隔离，复制组件只重写父级引用', async () => {
   const { createLocalState, localVisible, localConfigs } = await vite.ssrLoadModule('/src/skins/localState.ts')
   const { VISUALIZERS } = await vite.ssrLoadModule('/src/skins/layout.ts')

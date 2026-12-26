@@ -4,12 +4,14 @@ import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
-import { externalSkinId } from '@/skins/external'
-import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, imageFields, layerImage, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
+import { externalSkinId, type SkinAssets } from '@/skins/external'
+import { supportsPositionMap, hasSeparateMute, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, textPart, type SkinPart } from '@/skins/layout'
 import { isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin } from '@/skins/types'
+import { reservedImage, type SavedTemplate } from '@/skins/editor/componentTemplates'
+import { capabilities, instanceFields, overrideFields, type Property } from '@/skins/editor/componentParts'
 import SkinTemplatePicker from './skin-editor/SkinTemplatePicker.vue'
 import SkinLayerTree from './skin-editor/SkinLayerTree.vue'
 import SkinCheatSheet from './SkinCheatSheet.vue'
@@ -66,6 +68,59 @@ const reading = ref(false)
 const preview = computed<ExternalSkin>(() => ({ ...base, assets: assets.value, layout: layout.value }))
 const items = computed(() => [...(layout.value?.items ?? [])].reverse().sort((a, b) => b.zIndex - a.zIndex))
 const item = computed(() => layout.value?.items.find(p => p.key === selected.value))
+const picker = ref<InstanceType<typeof SkinTemplatePicker>>()
+const library = shallowRef<SavedTemplate[]>([])
+const extra = ref<string[]>([])
+const chosen = computed(() => item.value ? [...extra.value, item.value.key] : [])
+const context = ref<{ left: string; top: string }>()
+function select(key: string, event?: MouseEvent, order?: string[]) {
+  context.value = undefined
+  const keys = new Set(chosen.value)
+  if (!event || key === 'window' || !(event.ctrlKey || event.metaKey || event.shiftKey)) {
+    extra.value = []
+    selected.value = key
+    return
+  }
+  if (event.shiftKey && order && order.includes(selected.value)) {
+    const start = order.indexOf(selected.value), end = order.indexOf(key)
+    for (const id of order.slice(Math.min(start, end), Math.max(start, end) + 1)) keys.add(id)
+  } else if (keys.has(key)) keys.delete(key)
+  else keys.add(key)
+  selected.value = keys.has(key) ? key : [...keys].at(-1) ?? 'window'
+  extra.value = [...keys].filter(k => k !== selected.value)
+}
+function menu(key: string, event: MouseEvent) {
+  if (!chosen.value.includes(key)) select(key)
+  if (!chosen.value.length) return
+  context.value = { left: Math.min(event.clientX, window.innerWidth - 184) + 'px',
+    top: Math.min(event.clientY, window.innerHeight - 54) + 'px' }
+}
+function pack() {
+  context.value = undefined
+  picker.value?.open(chosen.value)
+}
+function insert(text: string, key: string, additions?: SkinAssets) {
+  change(text, key, { ...edits.value, ...additions })
+}
+const instance = computed(() => {
+  if (!item.value?.component || !doc.value) return
+  try {
+    const { fields, members } = instanceFields(doc.value, item.value)
+    return { fields, ...capabilities(members) }
+  } catch { return undefined }
+})
+function override(fields: Property[], event?: Event) {
+  const input = event?.target as HTMLInputElement | undefined
+  const current = doc.value!
+  const pictures = { ...edits.value }
+  for (const f of fields) {
+    if (f.type !== 'image') continue
+    const old = layerImage(f.item, f.field as ImageField)
+    if (old && !reservedImage(current, base.css, old, f.item.key, f.field)) delete pictures[old]
+  }
+  change(overrideFields(current, fields, input?.value), selected.value, pictures)
+  if (input && rejected.value) input.value = fields[0].value
+}
 const parents = computed(() => items.value.filter(p => p.kind === 'container' &&
   p !== item.value && !ancestors(items.value, p).some(owner => owner === item.value)))
 function setParent(event: Event) {
@@ -125,33 +180,35 @@ const selection = computed(() => {
   if (!p || !canvas) return
   const shift = item.value && !drawing.value ? resolveState(item.value, player).values : {}
   const { x, y } = statePosition(p, shift)
+  return boxStyle({ ...p, x, y }, canvas)
+})
+function boxStyle(p: { x: number; y: number; width: number; height: number }, canvas: { width: number; height: number }) {
+  const { x, y } = p
   return { left: x / canvas.width * 100 + '%', top: y / canvas.height * 100 + '%',
     width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
-})
+}
 const canSave = computed(() => hasChanges.value && !reading.value && !!folder.value.trim() &&
   host.canSaveSkinLayout && !catalog.scanning && !saving.value && !drag.value && !drawing.value)
 onMounted(() => dialog.value?.focus())
 function change(text: string, key = selected.value, pictures = edits.value) {
   if (saving.value) return
   rejected.value = !apply(text, pictures)
-  if (!rejected.value) selected.value = layout.value!.items.some(p => p.key === key) ? key : 'window'
+  if (!rejected.value) select(layout.value!.items.some(p => p.key === key) ? key : 'window')
 }
 function history(redo = false) {
   if (drag.value || drawing.value || saving.value) return
+  extra.value = []
   restoreHistory(redo)
   if (!item.value) selected.value = 'window'
 }
-function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source']) {
+function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source'], target = item.value) {
   const current = doc.value!
   const pictures = { ...edits.value }
   let text = current.text
   if (isImageField(slot)) {
     // 多个图层或 CSS 共用图片时分配空槽，独用的图片可在原位替换。
-    const old = layerImage(item.value, slot)
-    const reserved = (id: string) => base.css?.includes('--mp-art-' + id) ||
-      [...current.sections].some(([key, section]) => imageFields().some(field =>
-        (key !== selected.value || field !== slot) &&
-          section.entries.get(field.toLowerCase())?.value.toLowerCase().replace(/\.png$/, '') === id))
+    const old = layerImage(target, slot)
+    const reserved = (id: string) => reservedImage(current, base.css, id, target?.key, slot)
     const reusable = old && !reserved(old) ? old : undefined
     if (reusable) delete pictures[reusable]
     let key = existing
@@ -161,7 +218,7 @@ function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source']) {
       if (!key) { message.value = '装饰图位置已满，请选用已有素材。'; return }
     }
     if (key && data && base.assets?.[key] !== data) pictures[key] = data
-    if (key !== old) text = editSection(current, selected.value, { [slot[0].toUpperCase() + slot.slice(1)]: key ? key + '.png' : '' })
+    if (key !== old) text = editSection(current, target!.key, { [slot[0].toUpperCase() + slot.slice(1)]: key ? key + '.png' : '' })
   } else if (!data || data === base.assets?.[slot]) delete pictures[slot]
   else pictures[slot] = data
   change(text, selected.value, pictures)
@@ -263,7 +320,10 @@ function begin(event: PointerEvent) {
   }
   const target = event.target as HTMLElement
   const handle = target.dataset.handle as Handle | undefined
-  if (!handle) selected.value = target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window'
+  if (!handle) {
+    select(target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window', event)
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return
+  }
   frame.value.focus({ preventScroll: true })
   if (!item.value && !handle) return
   const rect = frame.value.getBoundingClientRect()
@@ -323,6 +383,11 @@ function finish(cancel = false, event?: PointerEvent) {
 }
 function keydown(event: KeyboardEvent) {
   if (discard.value || saving.value) return
+  if (context.value && event.key === 'Escape') {
+    event.stopPropagation()
+    context.value = undefined
+    return
+  }
   const ctrl = event.ctrlKey || event.metaKey
   const key = event.key.toLowerCase()
   if (ctrl && key === 's') {
@@ -363,6 +428,7 @@ async function save() {
 }
 function requestClose() {
   if (saving.value || reading.value) return
+  if (context.value) { context.value = undefined; return }
   if (hotspotKind.value) { finish(true); hotspotKind.value = ''; return }
   if (drag.value) return finish(true)
   if (dirty.value) discard.value = !discard.value
@@ -374,6 +440,9 @@ defineExpose({ requestClose })
 <template>
   <section ref="dialog" class="layout-editor" data-desktop-dialog tabindex="-1" role="dialog" aria-modal="true"
     aria-label="皮肤布局编辑器" @keydown="keydown">
+    <div v-if="context" class="context" @pointerdown.self="context = undefined" @contextmenu.prevent="context = undefined">
+      <button class="pack-menu" :style="context" @click="pack">组合为组件 · {{ chosen.length }} 层</button>
+    </div>
     <header>
       <div class="heading"><strong>布局编辑器</strong><span>{{ skin.label }}{{ dirty ? ' · 未保存' : '' }}</span></div>
       <SkinCheatSheet :preview="frame" :items="items" :assets="assets" :selected="item?.key ?? ''" />
@@ -383,8 +452,10 @@ defineExpose({ requestClose })
     </header>
     <div v-if="layout && doc" class="body" :inert="saving || discard || reading">
       <SkinLayerTree :items="items" :item="item" :available="available" :hidden="hidden"
-        :layout="layout" :sizes="sizes" @select="selected = $event" @add="add">
-        <SkinTemplatePicker :doc="doc" :item="item" :assets="assets" @insert="change" />
+         :layout="layout" :sizes="sizes" :library="library" :selection="chosen"
+        @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
+        <SkinTemplatePicker ref="picker" :doc="doc" :item="item" :assets="assets" :css="base.css"
+          @library="library = $event" @insert="insert" />
       </SkinLayerTree>
       <main>
         <div class="bar">
@@ -404,10 +475,11 @@ defineExpose({ requestClose })
           <button :aria-pressed="state.playing" @click="simulate(state.playing ? 'paused' : 'playing')">{{ state.playing ? '暂停模拟' : '模拟播放' }}</button>
         </div>
         <div ref="board" class="artboard" :class="{ free: viewScale }" @wheel.prevent.stop="zoomAt"
-          @pointerdown.self="selected = 'window'">
+          @pointerdown.self="select('window')">
           <div ref="frame" class="design" :class="{ marking: hotspotKind, positioning: drag }" tabindex="0" aria-label="布局画布"
             :style="viewScale ? { width: layout.width * viewScale + 'px', height: layout.height * viewScale + 'px' }
               : { aspectRatio: layout.width / layout.height, width: 'min(100cqw, ' + (100 * layout.width / layout.height) + 'cqh)' }"
+            @contextmenu.prevent="menu(($event.target as HTMLElement).closest('.piece')?.getAttribute('data-part') ?? selected, $event)"
             @pointerdown.capture.prevent="begin" @pointermove="move"
             @pointerup="finish(false, $event)" @pointercancel="finish(true, $event)" @lostpointercapture="finish(true, $event)"
             @click.capture.prevent.stop @dragstart.prevent>
@@ -416,6 +488,8 @@ defineExpose({ requestClose })
                 @artwork-sizes="sizes = $event" />
             </div>
             <div v-if="snap" class="grid" :style="{ backgroundSize: (800 / layout.width) + '% ' + (800 / layout.height) + '%' }"></div>
+            <div v-for="p in items.filter(p => extra.includes(p.key))" :key="p.key" class="selection secondary"
+              :style="boxStyle(canvasBox(items, p), layout)" />
             <div v-if="!hotspotKind || drawing" class="selection" :class="{ 'canvas-selection': !item && !drawing }" :style="selection">
               <i v-for="handle in drawing ? [] : handles" :key="handle" :data-handle="handle" :style="{ cursor: handle + '-resize' }"></i>
             </div>
@@ -433,6 +507,24 @@ defineExpose({ requestClose })
           <button v-if="item && item.kind !== 'play'" class="hide" @click="hide">隐藏</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
+        <section v-if="item?.component && instance" class="instance">
+          <strong>{{ item.component.name }}</strong> · {{ item.component.category }}
+          <p v-if="instance.dependencies.length">{{ instance.dependencies.join(' · ') }}</p>
+          <p v-for="id in item.component.provides" :key="id">{{ instance.provides.get(id) ?? id }} · {{ instance.provides.has(id) ? '已提供' : '当前输出不匹配' }}</p>
+          <div v-for="f in instance.fields" :key="f.item.key + ':' + f.field" class="parameter">
+            <div class="group"><b :title="f.item.key + ' · ' + f.field">{{ f.label }}</b>
+              <button @click="override([f])">恢复</button></div>
+            <SkinImagePicker v-if="f.type === 'image'" :single="[f.field as ImageField, f.label]" :item="f.item"
+              :assets="assets" :edits="edits" :layout="layout" @reading="reading = $event" @error="message = $event"
+              @choose="(slot, data, existing) => data ? chooseImage(slot, data, existing, f.item) : override([f])" />
+            <select v-else-if="f.options" :aria-label="f.label" :value="f.value" @change="override([f], $event)">
+              <option v-for="(label, key) in f.options" :key="key" :value="key">{{ label }}</option>
+            </select>
+            <input v-else :aria-label="f.label" :type="f.type" :value="f.value || (f.type === 'color' ? '#222222' : '')"
+              step="any" @change="override([f], $event)" />
+          </div>
+          <button v-if="instance.fields.length" class="reset-component" @click="override(instance.fields)">全部恢复默认</button>
+        </section>
         <div v-if="item?.field || item?.submit" class="fields">
           <label v-if="item.field" class="full">输入绑定
             <select name="fieldBind" :value="item.field" @change="update('FieldBind', $event)">
@@ -641,6 +733,13 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
 .marking, .marking :deep(.piece) { cursor: crosshair; }
 .drawing :deep(.piece > .visual), .drawing :deep(.piece > .visual *) { pointer-events: none !important; }
 .grid { pointer-events: none; background-image: linear-gradient(#6482c638 1px, transparent 1px), linear-gradient(90deg,#6482c638 1px,transparent 1px); }
+.context { position: fixed; inset: 0; z-index: 2000; }
+.pack-menu { position: fixed; width: 172px; padding: 12px; background: var(--mp-panel); box-shadow: var(--mp-shadow-lg); }
+.instance { font-size: 13px; padding: 12px 0; border-bottom: 1px solid var(--mp-border); overflow-wrap: anywhere; }
+.parameter { margin: 10px 0; }
+.parameter > input, .parameter > select { width: 100%; height: 34px; margin-top: 4px; }
+.parameter button { font-size: 12px; }
+.selection.secondary { outline: 2px dashed #3173ef; }
 .selection { position: absolute; outline: 2px solid #3173ef; pointer-events: none; }
 .canvas-selection { inset: 0; outline-style: dashed; }
 .selection i {

@@ -1,3 +1,4 @@
+import { exposures, readComponent, type ComponentInfo } from './components'
 import { readForm, type FormField, type Submission } from './forms'
 import { DETAIL_WHEN, readLocalConfig, readPage, localConfigs, pagesFor, type LocalConfig } from './localState'
 import { readContinuous, type Continuous } from './continuous'
@@ -138,6 +139,8 @@ interface Box {
   background?: string
 }
 export interface SkinPart extends Box {
+  component?: ComponentInfo
+  hiddenByOpacity?: boolean
   scope: string
   local?: LocalConfig
   page?: string
@@ -388,7 +391,10 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const opacity = f.number('opacity', 0, 1, 1)
     const motion = f.motion(kind, box)
     const states = readStates(kind, f, warn)
-    if (!opacity && !motion?.playingOpacity && !motion?.bindings.Opacity && (kind === 'play' || !states?.some(r => r.values.Opacity))) return
+    const hiddenByOpacity = !opacity && !motion?.playingOpacity && !motion?.bindings.Opacity && (kind === 'play' || !states?.some(r => r.values.Opacity))
+    // 保留暴露属性的零透明度图层供编辑器恢复。播放时仍按隐藏处理。
+    const exposed = exposures(f.values, warn)
+    if (hiddenByOpacity && (kind === 'play' || !exposed.length)) return
     const target = kind === 'toggle' ? f.values.get('target')?.toLowerCase() ?? name.slice(kind.length + 1) : undefined
     const closedX = f.values.get('closedx')
     const closedY = f.values.get('closedy')
@@ -427,9 +433,9 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (!canHide(kind) && (page || detailWhen)) f.invalid(page ? 'page' : 'detailwhen', '此图层必须始终可见')
     return {
       ...form,
-      parent, clip, states, input,
+      parent, clip, states, input, hiddenByOpacity,
       scope: container?.local ? container.key : container?.scope ?? 'window',
-      local, page, detailWhen,
+      local, page, detailWhen, component: local ? readComponent(f.values) : undefined,
       rows, inline: kind === 'list' || (kind === 'queue' && f.flag('inline', false)),
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
