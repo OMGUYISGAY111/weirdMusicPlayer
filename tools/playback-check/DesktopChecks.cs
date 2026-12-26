@@ -363,6 +363,57 @@ internal static class DesktopChecks
             await CheckComponents();
             return;
         }
+        using var devTools = browser.GetDevToolsClient();
+        if (Environment.GetEnvironmentVariable("MP_CHECK_CLASSROOM") == "1")
+        {
+            await Click(".settings-close");
+            await SeedQueue();
+            await Wait("!!document.querySelector('.queue-dock .mp-play:not(:disabled)')");
+            await SetUpAudio();
+            await LoadDemo("我们的音乐会");
+            await Menu("compact");
+            await Wait("!!document.querySelector('.queue-dock.compact')");
+            await Click(".queue-dock .mp-play");
+            await Wait("!!document.querySelector('.layout-player.is-playing')");
+            await Js("""
+                window.lessonTime = () => Number(getComputedStyle(part('play')).getPropertyValue('--mp-current-time'))
+                """);
+            for (var page = 1; page <= 7; page++)
+            {
+                var nextSlide = $"[data-part=\"label.next{page}\"]";
+                await Wait($"part('image.slide{page}')?.querySelector('img')?.naturalWidth > 0");
+                Check(!await Js("!!document.querySelector('.queue-dock .mp-progress')"), $"第 {page} 页无进度条");
+                await Task.Delay(300);
+                await Capture("classroom-" + page);
+                var panel = page switch { 2 or 6 => ".player-search", 4 => ".queue-panel", 5 => ".library-panel", _ => null };
+                if (panel != null)
+                {
+                    await MouseClick($"[data-part=\"label.demo{page}\"]");
+                    await Wait($"!!document.querySelector('.feature-panel {panel}')");
+                    await Js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+                    await Wait("!document.querySelector('.feature-panel')");
+                }
+                if (page == 3)
+                {
+                    await MouseClick("[data-part=\"label.skip3\"]");
+                    await Wait("lessonTime() >= 10");
+                    await Js("window.beforeReplay = lessonTime()");
+                    await MouseClick("[data-part=\"label.demo3\"]");
+                    await Wait("lessonTime() < beforeReplay - 8 && lessonTime() >= beforeReplay - 11");
+                }
+                await MouseClick(nextSlide);
+            }
+            await Wait("!!part('image.slide1') && lessonTime() > 0 && !!document.querySelector('.layout-player.is-playing')");
+            Check(true, "音乐课搜索、队列和歌单面板可打开，七页放映回到封面，课堂回听退十秒，翻页保持播放");
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+            await Visible("[data-part=\"label.next1\"]");
+            await MouseClick("[data-part=\"image.slide1\"]", wheel: 120);
+            await Visible("[data-part=\"label.next7\"]");
+            await MouseClick("[data-part=\"label.next7\"]");
+            await Wait("!!part('image.slide1')");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_VARIANTS") == "1")
         {
             await Click(".settings-close");
@@ -744,7 +795,6 @@ internal static class DesktopChecks
         await Click(".edit-css");
         await Visible(".css-editor .back");
         await Visible(".css-editor textarea");
-        using var devTools = browser.GetDevToolsClient();
         await MouseClick(".css-editor .open-reference");
         await Visible(".skin-reference input");
         await Visible(".skin-reference .insert");

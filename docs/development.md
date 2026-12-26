@@ -40,6 +40,8 @@ pnpm build:web
 dotnet run --project tools/playback-check -c Release -- desktop
 ```
 
+单独验收「我们的音乐会」时，执行桌面测试前设置 `$env:MP_CHECK_CLASSROOM='1'`，结束后运行 `Remove-Item Env:MP_CHECK_CLASSROOM`。测试在紧凑模式用本地 WAV 检查七页循环、隐藏进度条、快进与回听十秒、翻页时继续播放，以及搜索、队列和歌单面板的打开。再切到桌面模式验证滚轮翻页和末页返回。逐页截图保存在 `artifacts/ui-check/classroom-*.png`。
+
 单独验收子皮肤时，执行桌面测试前设置 `$env:MP_CHECK_VARIANTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_VARIANTS`。测试用「三态电台」和本地 WAV 检查切换后的播放进度、画布和原生穿透，再从无返回键的看板进入设置，切回主皮肤，编辑迷你横条的双击目标并保存重开。还会在临时皮肤中创建首个和同级子皮肤，检查名称、路径、重名保护及原稿的撤销和保存。
 
 只检查自定义组件时，在上面的桌面测试命令前设置 `$env:MP_CHECK_COMPONENTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_COMPONENTS`。测试在临时皮肤中封装旋钮，再向已有同名图片的另一款皮肤插入两次，检查 PNG 像素、原文件、删除本机模板后的参数恢复和保存重开。与浏览器 `--skin-components` 共用[旋钮配置](../tools/ui-check/component-knob.ini)。

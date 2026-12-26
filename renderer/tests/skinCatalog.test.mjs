@@ -1572,6 +1572,36 @@ test('首个子皮肤加入后原稿立即可绑定新目标，撤销和重做�
   assert.deepEqual(editor.doc.value.layout.items.find(p => p.key === 'label.mini').bindings.OnClick, ['SwitchSkin:mini'])
 })
 
+test('音乐欣赏课七张幻灯片共享播放控件，翻页、封面和课堂示范动作可用', async () => {
+  const ini = readFileSync(new URL('../../examples/skins/我们的音乐会/skin.ini', import.meta.url), 'utf8')
+  assert.ok(Buffer.byteLength(ini) <= 16384)
+  const { layout } = layoutDocument(ini)
+  const { createLocalState, localVisible } = await vite.ssrLoadModule('/src/skins/localState.ts')
+  const local = createLocalState(layout.items, layout.local, ['bars'])
+  const panel = []
+  const seek = []
+  const visible = () => layout.items.filter(p => localVisible(p, local))
+  async function click(key) {
+    const action = visible().find(p => p.key === key)?.bindings?.OnClick
+    assert.ok(action, key)
+    await runActions(action, { local, openPanel: id => panel.push(id), player: { currentTime: 24, seekTo: t => seek.push(t) } })
+  }
+  for (let n = 1; n <= 7; n++) {
+    assert.equal(local.page, 'p' + n)
+    assert.equal(visible().filter(p => p.kind === 'play').length, 1)
+    assert.equal(visible().find(p => p.key === 'image.slide' + n).source, 'art-' + n)
+    assert.ok(!visible().some(p => p.kind === 'progress'))
+    if (n >= 2 && n <= 6) await click('label.demo' + n)
+    await click('label.next' + n)
+  }
+  assert.deepEqual(panel, ['search', 'queue', 'library', 'search'])
+  assert.deepEqual(seek, [14])
+  assert.equal(local.page, 'p1')
+  await click('image.slide1')
+  await click('label.prev2')
+  assert.equal(local.page, 'p1')
+})
+
 test('三态电台只登记一张卡，主皮肤与子皮肤互切不写偏好，子皮肤可省略播放和返回', async () => {
   const folder = trio()
   const { definitions, issues } = parseSkinFolders({ folders: [folder], warnings: [] })
