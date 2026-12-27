@@ -226,7 +226,7 @@ export async function checkSkinCss(page, check) {
     find('.skin-reference input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await tick()
     const escaped = !find('.skin-reference').open && !find('.layout-editor .discard')
-    await change('.full input', '布局测试')
+    await change('.inspect input[name=text]', '布局测试')
     await change('input[name=x]', 33)
     await change('input[name=y]', 42)
     await change('input[name=zindex]', 4)
@@ -417,8 +417,13 @@ async function checkSkinControls(page, check) {
   `)
   check('反向框选热区，撤销重做、保存重开后仍透明且能聚焦', history && saved.join() === 'true,0,true', saved)
   const target = await page.box(mute)
-  await page.clickAt(target.cx - 17, target.cy - 17)
-  check('透明矩形角落可操作原静音按钮', await run(`return find('${mute}').title === '取消静音'`))
+  // 40 × 40 的热区，从每个角向内 3 px，逐次检查静音状态是否翻转。
+  const corners = []
+  for (const [dx, dy] of [[-17, -17], [17, -17], [17, 17], [-17, 17]]) {
+    await page.clickAt(target.cx + dx, target.cy + dy)
+    corners.push(await run(`return find('${mute}').title`))
+  }
+  check('透明矩形四角均可操作原静音按钮', corners.join() === '取消静音,静音,取消静音,静音', corners)
   const slider = '.queue-dock .hotspot .mp-volume-range'
   const range = await page.box(slider)
   await page.clickAt(range.cx - 30, range.cy - 9)
