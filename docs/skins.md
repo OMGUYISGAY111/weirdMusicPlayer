@@ -130,6 +130,20 @@ OverlayOpacity = 30
 - [外部定义](../renderer/src/skins/external.ts) 解析名称、模板和素材，把原始标识编码后加上 `external:` 前缀。[布局解析](../renderer/src/skins/layout.ts) 校验画布和控件。桌面首选宽度取画布宽度，未提供布局时沿用模板。
 - [SkinView](../renderer/src/skins/SkinView.vue) 只为当前视图解码图片。有效的自由布局交给 [LayoutPlayer](../renderer/src/skins/LayoutPlayer.vue)，它复用播放键、音量和公共功能入口。[useProgress](../renderer/src/skins/useProgress.ts) 共享时间、进度和缓冲区计算。外部文件不能指定组件或脚本。[目录回归测试](../renderer/tests/skinCatalog.test.mjs) 覆盖解析、刷新、模板回退和示例渲染。
 
+### 布局渲染与实例管理
+
+每个 `LayoutPlayer.vue` 实例单独创建以下状态和监听。布局更新沿用 Vue 的响应式属性，切换皮肤时由 `SkinView.vue` 按皮肤 ID 重新挂载。编辑器和 CSS 预览复用图层渲染，预览不会保存组件偏好、响应播放事件或占用正式播放器的菜单入口。
+
+| 要修改的行为 | 入口 |
+| --- | --- |
+| 画布、图层样式、可见性与递归绘制 | `LayoutPlayer.vue`、`LayoutLayer.vue` |
+| 局部页面、列表选择、可视化效果和表单站点 | `useLayoutState.ts` 按实例和容器管理，翻页卸载子图层时保留状态 |
+| 手势、列表行、连续输入和表单提交 | `useLayoutActions.ts` 绑定触发控件的作用域，动作序列仍由 `interactions.ts` 执行 |
+| 抽屉开合和拖动 | `useLayoutGroups.ts` 复用 `useDrawerDrag` 与 `useSkinMotion`，更换布局时取消旧等待 |
+| 播放事件 | `lifecycle.ts` 的 `useLayoutLifecycle` 只触发分组或效果变化 |
+| 按钮点击补偿和嵌套容器裁切 | `useLayoutTargets.ts` 读取显示尺寸和浏览器裁切结果 |
+| 「更多」去重 | `useLayoutSupply.ts` 根据可用图层、祖先容器与裁切结果申请占位，失效或卸载时释放 |
+
 ### 增加内置皮肤
 
 1. 在 [skins](../renderer/src/skins) 下新建 Vue 组件，接收 `player: SkinPlayer`。通过 [usePlayer](../renderer/src/skins/usePlayer.ts) 提供的只读状态和操作绘制界面，可复用 `PlayerTransport.vue` 的切歌和播放按键。用 `FeatureSlot` 选择要直接放在皮肤上的功能，可按需保留 `mode` 和 `actions` 两个兼容插槽。

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createPinia } from 'pinia'
 import { createServer } from 'vite'
-import { effectScope, h, isProxy, reactive } from 'vue'
+import { effectScope, h, isProxy, nextTick, reactive, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 // 让 Vite 加载实际注册表及 Vue 组件，测试与客户端共用同一组内置皮肤。
@@ -1317,6 +1317,77 @@ test('生命周期按状态边沿触发，缓冲、切歌、重试和重复快�
   assert.deepEqual(step('playing', 'ended'), ['OnEnded'])
   assert.deepEqual(step('ended', 'resolving'), [])
   assert.deepEqual(step('playing', 'idle', null), [])
+})
+
+test('同一布局的实例独立响应播放事件，切换布局或销毁后旧定时器失效，预览不响应', async t => {
+  const { useLayoutState } = await vite.ssrLoadModule('/src/skins/useLayoutState.ts')
+  const { useLayoutGroups } = await vite.ssrLoadModule('/src/skins/useLayoutGroups.ts')
+  const { useLayoutLifecycle } = await vite.ssrLoadModule('/src/skins/lifecycle.ts')
+  const ini = templateBase.replace('[Play]', 'OnPlay=ShowGroup:g:1\n[Play]') + '[Toggle.g]\n'
+  const layout = layoutDocument(ini).layout
+  const player = reactive({ phase: { track: 'a', status: 'paused' } })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  function mount(preview = false) {
+    const props = reactive({ player, layout, preview })
+    const scope = effectScope()
+    t.after(() => scope.stop())
+    return scope.run(() => {
+      const instance = useLayoutState(props)
+      const groups = useLayoutGroups(props, ref())
+      useLayoutLifecycle(props, groups, () => instance.cycle(1))
+      return { props, scope, ...instance, ...groups }
+    })
+  }
+  const a = mount(), b = mount(), preview = mount(true)
+  a.local().details = true
+  a.sites.value.window = 'youtube'
+  assert.equal(b.local().details, false)
+  assert.equal(b.sites.value.window, undefined)
+  player.phase = { track: 'a', status: 'playing' }
+  assert.deepEqual([a, b, preview].map(p => p.groupProgress('g')), [1, 1, 0])
+  a.props.layout = layoutDocument(ini).layout
+  await nextTick()
+  assert.equal(a.groupProgress('g'), 0)
+  assert.equal(a.local().details, false)
+  assert.equal(a.sites.value.window, undefined)
+  a.toggle('g', true)
+  b.scope.stop()
+  t.mock.timers.tick(1500)
+  assert.deepEqual([a, b].map(p => p.groupProgress('g')), [1, 1])
+  b.toggle('g', false)
+  player.phase = { track: 'b', status: 'playing' }
+  assert.equal(b.groupProgress('g'), 0)
+  t.mock.timers.tick(1000)
+  assert.equal(a.groupProgress('g'), 0)
+})
+
+test('重复提供的功能按实例释放，最后一个可用实例移除后恢复菜单', async t => {
+  const { createLayout } = await vite.ssrLoadModule('/src/features/layout.ts')
+  const { useLayoutSupply } = await vite.ssrLoadModule('/src/skins/useLayoutSupply.ts')
+  const entries = () => ({ volume: { componentProvider: { matches: item => item.field === 'volume' } } })
+  const features = { entries, ...createLayout(entries) }
+  const owner = { key: 'container.a', component: { provides: ['volume'] } }
+  const field = { key: 'field.a', parent: owner.key, field: 'volume' }
+  const props = { layout: { items: [owner, field] } }
+  const visible = ref([{ item: owner }, { item: field }])
+  function mount() {
+    const scope = effectScope()
+    t.after(() => scope.stop())
+    const clipped = ref(new Set())
+    scope.run(() => useLayoutSupply(props, features, visible, clipped))
+    return { scope, clipped }
+  }
+  const a = mount(), b = mount()
+  a.scope.stop()
+  assert.deepEqual(features.overflow.value, [])
+  b.clipped.value.add(field.key)
+  await nextTick()
+  assert.deepEqual(features.overflow.value, ['volume'])
+  b.clipped.value.clear()
+  await nextTick()
+  assert.deepEqual(features.overflow.value, [])
+  b.scope.stop()
+  assert.deepEqual(features.overflow.value, ['volume'])
 })
 
 test('限时展开按组覆盖，重载与销毁皮肤实例后不再执行回调', async t => {

@@ -6,7 +6,7 @@ import type { Bindings } from './interactions'
 import type { gestureDirective } from './gestures'
 import { StateButtonArt, useArtwork } from './artwork'
 
-interface Layer {
+export interface Layer {
   control?: InputControl
   item: SkinPart
   style: CSSProperties

@@ -1,3 +1,6 @@
+import { watch } from 'vue'
+import type { LayoutPlayerProps } from './useLayoutState'
+import type { useLayoutGroups } from './useLayoutGroups'
 import { isPlaybackActive, type PlaybackPhase } from '../playback/types'
 import type { IniSections } from './external'
 import type { SkinPart } from './layout'
@@ -31,6 +34,21 @@ export function lifecycleChanges(before: PlaybackPhase, after: PlaybackPhase): E
   if (to === 'ended') events.push('OnEnded')
   if (to === 'error') events.push('OnError')
   return events
+}
+
+// 自动切歌会在同一轮更新中经过 ended 和 resolving。同步观察完整快照，挂载时不回放。
+export function useLayoutLifecycle(props: LayoutPlayerProps, groups: Pick<ReturnType<typeof useLayoutGroups>, 'toggle' | 'show'>,
+  nextEffect: () => void) {
+  watch(() => props.layout.lifecycle && !props.editing && !props.preview ? props.player.phase : undefined, (after, before) => {
+    if (!after || !before) return
+    for (const event of lifecycleChanges(before, after)) {
+      const action = props.layout.lifecycle?.[event]
+      // 只更新本实例的视觉状态，不经过能控制播放器和面板的手势执行器。
+      if (action?.kind === 'effect') nextEffect()
+      if (action?.kind === 'group') groups.toggle(action.group, action.open)
+      if (action?.kind === 'show') groups.show(action.group, action.seconds)
+    }
+  }, { flush: 'sync' })
 }
 
 export function lifecycleOptions(items: SkinPart[], exampleGroup?: string) {

@@ -1,253 +1,64 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch, type CSSProperties } from 'vue'
+import { computed, inject, ref, type CSSProperties } from 'vue'
 import { fontStack, resolvedTypography } from './typography'
 import { formDisabled } from './forms'
-import { componentProviders, providedBy } from './components'
 import FormControl from './FormControl.vue'
-import type { MediaSearchSource } from '@/bridge/host'
 import CoverImage from '@/components/CoverImage.vue'
 import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
-import { componentPreference, useSettingsStore } from '@/stores/settings'
-import type { SkinId } from './types'
-import { createLocalState, localConfigs, localVisible, type LocalState } from './localState'
-import { supportsRows } from './queueRows'
 import { caption } from './textBindings'
 import { resolveState, statePosition, type StateValues } from './states'
 import { isButtonArt, useArtwork } from './artwork'
 import { host } from '@/bridge/host'
-import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinLayout, type SkinPart } from './layout'
-import { BIND_SOURCES, musicFrameKey, resolvePose } from './bindings'
-import { lifecycleChanges } from './lifecycle'
-import { useSkinMotion } from './useSkinMotion'
-import { useDrawerDrag } from './useDrawerDrag'
-import { ancestors, groupLayers } from './layoutGeometry'
+import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinPart } from './layout'
+import { musicFrameKey, resolvePose } from './bindings'
 import LayoutLayer from './LayoutLayer.vue'
 import PlayerTransport from './PlayerTransport.vue'
-import type { SkinPlayer } from './usePlayer'
-import { pointerPosition, useProgress } from './useProgress'
+import { useProgress } from './useProgress'
 import PositionMap from './PositionMap.vue'
 import MusicVisualizer from './MusicVisualizer.vue'
-import type { FeatureId } from '@/features/registry'
 import { useFeatures } from '@/features/context'
-import { gestureDirective, type GestureInput } from './gestures'
-import { actionSources, activeBindings, matchesCondition, returnsToMain, runActions, type Sequence, type RowSelection } from './interactions'
+import { localVisible } from './localState'
+import { useLayoutLifecycle } from './lifecycle'
+import { useLayoutState, type LayoutPlayerProps } from './useLayoutState'
+import { useLayoutGroups } from './useLayoutGroups'
+import { useLayoutActions } from './useLayoutActions'
+import { useLayoutSupply } from './useLayoutSupply'
+import { useLayoutTargets } from './useLayoutTargets'
+import { groupLayers } from './layoutGeometry'
+import { matchesCondition } from './interactions'
 
-const { layout, player, editing, preview, skinId, editKey } = defineProps<{
-  skinId: SkinId; editKey?: string; layout: SkinLayout; player: SkinPlayer; editing?: boolean; preview?: boolean
-}>()
-const effects = Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]
-// 状态属于布局实例。按容器键索引而非挂在 DOM 上，换页卸载子图层时仍保留。
-const locals = computed(() => {
-  const map = new Map<string, LocalState>()
-  for (const [scope, config] of localConfigs(layout)) {
-    const saved = !editing && !preview && config.remember.length ? componentPreference(skinId, scope).read() : undefined
-    map.set(scope, createLocalState(layout.items.filter(p => p.scope === scope), config, effects, saved))
-  }
-  // 通过图层树进入对应页面，避免编辑时多个页面重叠。导航按钮也预览其目的页。
-  const focus = editing && layout.items.find(p => p.key === editKey)
-  if (focus) {
-    for (const p of [focus, ...ancestors(layout.items, focus)]) {
-      const state = map.get(p.scope)!
-      const jump = p.bindings?.OnClick?.find(a => a.startsWith('SetPage:'))
-      if (p.page || jump) state.page = p.page ?? jump?.split(':')[1]
-      if (p.detailWhen) state.details = p.detailWhen === 'open'
-    }
-  }
-  return map
-})
-const local = (scope = 'window') => locals.value.get(scope)!
-watch(locals, (states, _, cleanup) => {
-  if (editing || preview) return
-  for (const [scope, { remember }] of localConfigs(layout)) {
-    if (!remember.length) continue
-    const state = states.get(scope)!
-    const preference = componentPreference(skinId, scope)
-    cleanup(watch(() => Object.fromEntries(remember.map(key => [key, state[key]])), preference.save, { flush: 'sync' }))
-  }
-}, { immediate: true })
-function cycle(step: number, state = local()) {
-  state.effect = effects[(effects.indexOf(state.effect) + step + effects.length) % effects.length]
-}
-function stop() {
-  player.pause()
-  player.seekTo(0)
-}
-const expanded = ref(new Set<string>())
-const drawer = useDrawerDrag(toggle)
-const { dragging } = drawer
+const props = defineProps<LayoutPlayerProps>()
 const canvas = ref<HTMLElement>()
-const motion = useSkinMotion(canvas)
-
-function toggle(key: string, open?: boolean) {
-  drawer.cancelGroup(key)
-  motion.cancel(key)
-  const groups = expanded.value
-  if (open ?? !groups.has(key)) groups.add(key)
-  else groups.delete(key)
-}
-watch(() => layout, () => {
-  drawer.cancel()
-  motion.cancelAll()
-  expanded.value.clear()
-})
-watch(dragging, (drag, before) => {
-  if (drag && !before) motion.cancel(drag.group)
-}, { flush: 'sync' })
-
-// 自动切歌会在同一轮更新中经过 ended 和 resolving。同步观察完整快照，挂载时不回放。
-watch(() => layout.lifecycle && !editing && !preview ? player.phase : undefined, (after, before) => {
-  if (!after || !before) return
-  for (const event of lifecycleChanges(before, after)) {
-    const action = layout.lifecycle?.[event]
-    // 只更新本实例的视觉状态，不经过能控制播放器和面板的手势执行器。
-    if (action?.kind === 'effect') cycle(1)
-    if (action?.kind === 'group') toggle(action.group, action.open)
-    if (action?.kind === 'show') {
-      toggle(action.group, true)
-      motion.scheduleClose(action.group, action.seconds, () => toggle(action.group, false))
-    }
-  }
-}, { flush: 'sync' })
-
 const features = useFeatures()
+const art = useArtwork()
+const frame = inject(musicFrameKey)
+const { time, ratio, bufferedSegments, seek } = useProgress(props.player)
+const progress = computed(() => `${ratio.value * 100}%`)
+const textContext = { player: props.player, time, entries: features.entries, preview: props.editing || props.preview }
+
+const instance = useLayoutState(props)
+const { local, cycle, sites } = instance
+const groups = useLayoutGroups(props, canvas)
+const { expanded, drawerEvents, dragging, fold, drawerGroups, grabDrawer, groupProgress, isClosed, toggle } = groups
+useLayoutLifecycle(props, groups, () => cycle(1))
+const { gestures, layerActions, stop, rowAction, submitted } = useLayoutActions(props, instance, groups, ratio)
+
 // 列表是可重复的数据视图，不抢占队列按钮和「更多」的功能位置。
 const queuePanel = computed(() => {
   const queue = features.entries().queue
   return queue && 'panel' in queue ? queue.panel : undefined
 })
-const frame = inject(musicFrameKey)
-const sources = computed(() => actionSources(layout.items))
-function dispatch(action: Sequence, source: HTMLElement, input?: GestureInput, row?: RowSelection) {
-  const key = source.dataset.input ?? source.closest<HTMLElement>('.piece[data-part]')?.dataset.part
-  const item = layout.items.find(p => p.key === key)
-  if (!item) return
-  const state = local(item.scope)
-  return runActions(action, {
-    switchSkin(key) {
-      if (editing || preview) return
-      const settings = useSettingsStore()
-      if (settings.activeSkin.id === skinId) settings.switchSkin(key)
-    },
-    local: state, ratio, input, row, groupProgress, sources: sources.value,
-    player, stop, toggle, waitDrawer: motion.waitDrawer, nextEffect: () => cycle(1, state),
-    search: () => { void features.entries().search?.submitSearch?.(sites.value[item.scope]) },
-    openPanel: id => features.openPanel(id, source.querySelector('button') ?? source),
-    nextMode(target) {
-      const mode = features.entries().mode
-      if (!mode || !('run' in mode) || mode.disabled) return
-      if (target) mode.setMode?.(target)
-      else void mode.run(player)
-    },
-  })
-}
-const gestures = gestureDirective(dispatch)
-function rowAction(item: SkinPart) {
-  if (editing || preview || !item.rows) return
-  const action = activeBindings(item, player)?.OnRowActivate
-  if (!action) return
-  return (row: RowSelection, event: MouseEvent) => {
-    const source = event.currentTarget as HTMLElement
-    void dispatch(action, source, event.detail ? pointerPosition(source, event) : undefined, row)
-  }
-}
-const art = useArtwork()
-const { time, ratio, bufferedSegments, seek } = useProgress(player)
-const textContext = { player, time, entries: features.entries, preview: editing || preview }
-const sites = ref<Record<string, MediaSearchSource | undefined>>({})
-watch(() => layout, () => { sites.value = {} })
-function submitted(item: SkinPart) {
-  if (editing || preview) return
-  // 回车仅关联同一作用域当前显示的搜索按钮，不触发文件操作。
-  const submit = item.submit ?? visible.value.find(p => !p.disabled && p.item.scope === item.scope &&
-    p.item.submit?.task === 'search' && ancestors(layout.items, p.item).every(parent =>
-      visible.value.some(layer => layer.item.key === parent.key && !layer.disabled)))?.item.submit
-  if (submit?.openGroup) toggle(submit.openGroup, true)
-}
-const splitVolume = computed(() => hasSeparateMute(layout))
-const progress = computed(() => `${ratio.value * 100}%`)
-const BUTTON_TARGET = 36
-
-function groupProgress(group: string) {
-  return dragging.value?.group === group ? dragging.value.progress : Number(editing || expanded.value.has(group))
-}
-const fold = computed(() => {
-  const size = layout.fold
-  if (!size || editing) return
-  return {
-    group: size.group,
-    dx: layout.width - (size.width ?? layout.width),
-    dy: layout.height - (size.height ?? layout.height),
-  }
-})
-
-function grabDrawer(event: PointerEvent, item: SkinPart) {
-  if (!canvas.value || !item.closed || !item.target) return
-  const scale = canvas.value.parentElement!.getBoundingClientRect().width / layout.width
-  let dx = item.x - item.closed.x
-  let dy = item.y - item.closed.y
-  // 同组的父容器也会滑动，指针距离要覆盖拨片在画布上的完整行程。
-  for (const parent of ancestors(layout.items, item)) {
-    if (!parent.closed || parent.group !== item.target || (parent.openWhen && matchesCondition(parent.openWhen, player))) continue
-    dx += parent.x - parent.closed.x
-    dy += parent.y - parent.closed.y
-  }
-  if (fold.value?.group === item.target) {
-    // 画布水平居中，底部播放条向上长，紧凑模式则上下各长一半。
-    dx -= fold.value.dx / 2
-    dy -= fold.value.dy * Number(getComputedStyle(canvas.value).getPropertyValue('--mp-anchor-y') || 1)
-  }
-  // 快速反向时从屏幕上的过渡位置接手，避免跳到上一动作的终点。
-  const value = getComputedStyle(event.currentTarget as HTMLElement).getPropertyValue(DRAWER_PROGRESS)
-  // 拨片恰好留在原地时仍可点击，也可沿设计方向拖动。
-  if (!dx && !dy) { dx = item.x - item.closed.x; dy = item.y - item.closed.y }
-  drawer.begin(event, item.target, Number(value), dx * scale, dy * scale)
-}
-
-// 按实际 CSS 像素计算，滑杆的透明输入区也算障碍。每对控件在间距较大的轴上各取一半。
-function fitButtonTargets(root: HTMLElement) {
-  const targets = Array.from(root.querySelectorAll<HTMLElement>('button:not(.embedded-queue button), input, select, [data-interactive]:not(:has(button))'), el => ({
-    el, rect: el.getBoundingClientRect(),
-  })).filter(t => t.rect.width && t.rect.height)
-  for (const { el, rect: r } of targets) {
-    if (!(el instanceof HTMLButtonElement) || el.closest('.embedded-queue, .effect-selector')) continue
-    let left = Math.max(0, (BUTTON_TARGET - r.width) / 2), right = left
-    let top = Math.max(0, (BUTTON_TARGET - r.height) / 2), bottom = top
-    for (const { rect: other } of targets) {
-      if (other === r) continue
-      const dx = Math.max(other.left - r.right, r.left - other.right)
-      const dy = Math.max(other.top - r.bottom, r.top - other.bottom)
-      if (dx < 0 && dy < 0) {
-        left = right = top = bottom = 0
-        break
-      }
-      if (dx >= dy) {
-        if (other.left >= r.right) right = Math.min(right, dx / 2)
-        else left = Math.min(left, dx / 2)
-      } else if (other.top >= r.bottom) bottom = Math.min(bottom, dy / 2)
-      else top = Math.min(top, dy / 2)
-    }
-    const inset = [top, right, bottom, left]
-    const expand = inset.some(Boolean) && !el.closest('.hotspot, .rotated')
-    el.toggleAttribute('data-expanded-hit', expand)
-    el.style.setProperty('--mp-hit-inset', expand ? inset.map(n => -n + 'px').join(' ') : '')
-  }
-}
-watch([canvas, () => layout], ([root], _, cleanup) => {
-  if (!root) return
-  const observer = new ResizeObserver(() => fitButtonTargets(root))
-  observer.observe(root)
-  cleanup(() => observer.disconnect())
-}, { flush: 'post' })
+const splitVolume = computed(() => hasSeparateMute(props.layout))
 // 容器宽度是唯一缩放基准。命中区、圆角和文字都使用同一套设计坐标。
-const units = (value: number) => `${value / layout.width * 100}cqw`
-const mask = computed(() => layout.alphaClip ? art.value.background : undefined)
+const units = (value: number) => `${value / props.layout.width * 100}cqw`
+const mask = computed(() => props.layout.alphaClip ? art.value.background : undefined)
 // 保持外层容器宽度作为 cqw 标尺，只有可见画布参与伸缩。
 const canvasSize = computed(() => {
   const size = fold.value
   if (!size) return
   const remaining = 1 - groupProgress(size.group)
-  return { width: units(layout.width - size.dx * remaining), height: units(layout.height - size.dy * remaining) }
+  return { width: units(props.layout.width - size.dx * remaining), height: units(props.layout.height - size.dy * remaining) }
 })
 const canvasStyle = computed(() => ({
   ...canvasSize.value,
@@ -256,8 +67,8 @@ const canvasStyle = computed(() => ({
   backgroundSize: mask.value ? '100% 100%' : undefined,
   backgroundImage: mask.value ? 'var(--mp-art-background)' : undefined,
   boxShadow: mask.value ? 'none' : undefined,
-  backgroundColor: layout.split || mask.value ? 'transparent' : layout.background ?? 'var(--mp-bg)',
-  borderRadius: units(layout.split || mask.value ? 0 : layout.radius ?? 14),
+  backgroundColor: props.layout.split || mask.value ? 'transparent' : props.layout.background ?? 'var(--mp-bg)',
+  borderRadius: units(props.layout.split || mask.value ? 0 : props.layout.radius ?? 14),
 }))
 function placement(item: SkinPart, state: StateValues): CSSProperties {
   const motion = item.motion
@@ -300,7 +111,7 @@ function placement(item: SkinPart, state: StateValues): CSSProperties {
   }
 }
 function pose(item: SkinPart, state: StateValues): CSSProperties {
-  const { Rotation, Opacity, OffsetX, OffsetY } = resolvePose(item, player, ratio, frame, state)
+  const { Rotation, Opacity, OffsetX, OffsetY } = resolvePose(item, props.player, ratio, frame, state)
   return {
     opacity: Opacity,
     transform: Rotation || item.motion ? `rotate(${Rotation}deg)` : undefined,
@@ -308,18 +119,18 @@ function pose(item: SkinPart, state: StateValues): CSSProperties {
     '--mp-offset-y': OffsetY ? units(OffsetY) : undefined,
   }
 }
-const drawerGroups = computed(() => new Set(layout.items.filter(isDrawerHandle).map(item => item.group)))
-const placed = computed(() => layout.items.map(item => {
-  const state = resolveState(item, player).values
+
+const placed = computed(() => props.layout.items.map(item => {
+  const state = resolveState(item, props.player).values
   const disabled = state.Enabled === false || (!!(item.field || item.submit) &&
-    (editing || preview || formDisabled(item, features.entries())))
+    (props.editing || props.preview || formDisabled(item, features.entries())))
   const base = placement(item, state)
   const image = state.Source && art.value[state.Source]
   const buttonArt = isButtonArt(item.kind) && !item.inline && item.states?.some(r => r.values.Source)
   const shown = image && !buttonArt ? { ...item, source: state.Source, closedSource: state.Source } : item
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
   const style = computed(() => {
-    const heldOpen = item.openWhen && matchesCondition(item.openWhen, player)
+    const heldOpen = item.openWhen && matchesCondition(item.openWhen, props.player)
     const amount = item.group && !heldOpen ? groupProgress(item.group) : 1
     const closed = item.closed
     return {
@@ -329,94 +140,24 @@ const placed = computed(() => layout.items.map(item => {
         units((closed.y - item.y) * (1 - amount)) : undefined,
     }
   })
-  const bindings = disabled || editing || preview || supportsRows(item.kind) ? undefined : activeBindings(item, player)
-  const config = item.input
-  const control = config && !disabled && !editing && !preview &&
-    (config.output.feedback !== 'progress' || player.hasDuration) ? {
-      config, dispatch,
-      get track() { return player.phase?.track },
-      snapshot() {
-        if (config.output.feedback === 'progress') {
-          const seconds = player.currentTime
-          return () => player.seekTo(seconds)
-        }
-        const { volume, muted } = player
-        return () => {
-          player.setVolume(volume)
-          if (muted && !player.muted) player.toggleMute()
-        }
-      },
-      get value() { return BIND_SOURCES[config.output.feedback].read(player, ratio) },
-    } : undefined
-  const clickable = !control && bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
-  const handle = !editing && isDrawerHandle(item)
+  const { bindings, control, clickable } = layerActions(item, disabled)
+  const handle = !props.editing && isDrawerHandle(item)
   return {
     item: shown, control, bindings, clickable, handle, disabled, buttonArt, image, fill: state.FillColor,
     get style() { return style.value }, get text() { return caption(item, { ...textContext, local: local(item.scope) }) },
   }
 }))
-function isClosed(item: SkinPart) {
-  return !editing && !!item.group && !expanded.value.has(item.group)
-}
 function switchArt(item: SkinPart) {
-  if (!editing && item.target && !expanded.value.has(item.target) && item.closedSource) {
+  if (!props.editing && item.target && !expanded.value.has(item.target) && item.closedSource) {
     return art.value[item.closedSource] ?? (item.source && art.value[item.source])
   }
   return item.source && art.value[item.source]
 }
 const visible = computed(() => placed.value.filter(({ item }) =>
-  localVisible(item, local(item.scope)) && (editing || (!item.hiddenByOpacity && matchesCondition(item.visibleWhen, player))) && (item.closed || !isClosed(item))))
+  localVisible(item, local(item.scope)) && (props.editing || (!item.hiddenByOpacity && matchesCondition(item.visibleWhen, props.player))) && (item.closed || !isClosed(item))))
 const layers = computed(() => groupLayers(visible.value, row => row.item))
-const providers = computed(() => componentProviders(features.entries()))
-const clipped = ref(new Set<string>())
-watch(() => {
-  if (editing || preview) return []
-  const entries = features.entries()
-  const checkReturn = !!entries.returnMain
-  if (!checkReturn && !layout.items.some(p => p.component?.provides.length)) return []
-  const active = new Set(visible.value.filter(p => !p.disabled && !clipped.value.has(p.item.key)).map(p => p.item.key))
-  const ids: FeatureId[] = []
-  for (const { item, bindings } of visible.value) {
-    if (!active.has(item.key)) continue
-    const home = checkReturn && returnsToMain(item.rows ? activeBindings(item, player) : bindings)
-    if (!home && !item.parent) continue
-    const path = ancestors(layout.items, item)
-    if (!path.every(p => active.has(p.key))) continue
-    if (home) ids.push('returnMain')
-    const declared = path.find(p => p.component)?.component?.provides
-    if (declared?.length) {
-      for (const provider of providedBy(item, providers.value, declared)) ids.push(provider.id)
-    }
-  }
-  return ids
-}, (ids, _, cleanup) => {
-  const release = [...new Set(ids)].map(id => features.supply(id))
-  cleanup(() => release.forEach(fn => fn()))
-}, { immediate: true })
-function fitTargets() {
-  if (canvas.value) fitButtonTargets(canvas.value)
-}
-watch([canvas, visible], ([root], _, cleanup) => {
-  fitTargets()
-  if (!root || editing || preview || !layout.items.some(p => p.clip)) return
-  // overflow: clip 能挡住鼠标，但 Tab 仍能进入画框外的控件。由浏览器合并各级裁切和滑动。
-  const parts = root.querySelectorAll<HTMLElement>('.clipped .piece:not([data-container], .drawer-leave-active)')
-  const observer = new IntersectionObserver(entries => {
-    for (const { target, intersectionRatio } of entries) {
-      if (!(target instanceof HTMLElement) || target.classList.contains('drawer-leave-active')) continue
-      target.inert = !intersectionRatio
-      const key = target.dataset.part!
-      if (target.inert) clipped.value.add(key)
-      else clipped.value.delete(key)
-    }
-  }, { root, threshold: 0.001 })
-  parts.forEach(el => observer.observe(el))
-  cleanup(() => {
-    observer.disconnect()
-    clipped.value.clear()
-    parts.forEach(el => { el.inert = false })
-  })
-}, { flush: 'post' })
+const { clipped, fitTargets } = useLayoutTargets(props, canvas, visible)
+useLayoutSupply(props, features, visible, clipped)
 </script>
 
 <template>
@@ -430,7 +171,7 @@ watch([canvas, visible], ([root], _, cleanup) => {
           :player="player" :part="item.kind" />
         <MusicVisualizer v-else-if="item.effect" :effect="local(item.scope).effect" />
         <FormControl v-else-if="item.field || item.submit" :item="item" :disabled="disabled" :preview="editing || preview"
-          v-model:site="sites[item.scope]" @submitted="submitted(item)" />
+          v-model:site="sites[item.scope]" @submitted="submitted(item, visible)" />
         <div v-else-if="item.kind === 'effects'" class="effect-selector">
           <button aria-label="上一个效果" type="button" @click="cycle(-1, local(item.scope))">‹</button>
           <span>{{ VISUALIZERS[local(item.scope).effect] }}</span>
@@ -451,7 +192,7 @@ watch([canvas, visible], ([root], _, cleanup) => {
         </FeatureSlot>
         <button v-else-if="item.target" class="group-switch" type="button" :aria-label="item.text || item.key"
           :aria-expanded="expanded.has(item.target)" :title="item.text || item.key" :class="{ handle }"
-          @pointerdown="handle && grabDrawer($event, item)" v-on="handle ? drawer.events : {}"
+          @pointerdown="handle && grabDrawer($event, item)" v-on="handle ? drawerEvents : {}"
           @click="(!handle || !$event.detail) && toggle(item.target!)">
           <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" draggable="false" />
           <template v-else-if="!item.hotspot">{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
