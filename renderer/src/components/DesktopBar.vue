@@ -1,9 +1,22 @@
 <script setup lang="ts">
 import { host } from '@/bridge/host'
-import { useSettingsStore } from '@/stores/settings'
+import { SKIN_SCALE, useSettingsStore } from '@/stores/settings'
 
 defineProps<{ status: string; failed: boolean }>()
 const settings = useSettingsStore()
+const scaleStep = 5
+
+function adjustScale(direction: number) {
+  settings.setSkinScale(settings.skinScale + direction * scaleStep)
+}
+
+function scaleByWheel(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented ||
+    !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+  event.preventDefault()
+  event.stopPropagation()
+  adjustScale(-Math.sign(event.deltaY))
+}
 </script>
 
 <template>
@@ -13,6 +26,19 @@ const settings = useSettingsStore()
         <path d="M5 3h.1M10 3h.1M5 8h.1M10 8h.1M5 13h.1M10 13h.1" stroke-width="2.6" />
       </svg>
       <span :class="{ failed }" :title="failed ? status : undefined" :role="failed ? 'alert' : undefined">{{ status }}</span>
+    </div>
+    <div class="bar-scale" role="group" aria-label="皮肤缩放">
+      <button type="button" class="mp-icon-btn" aria-label="缩小皮肤" title="缩小皮肤"
+        :disabled="settings.skinScale <= SKIN_SCALE.min" @click="adjustScale(-1)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+      </button>
+      <button type="button" class="mp-icon-btn percent" :aria-label="`皮肤缩放 ${settings.skinScale}%，重置为 ${SKIN_SCALE.normal}%`"
+        :title="`滚轮缩放，点击恢复 ${SKIN_SCALE.normal}%`"
+        @wheel="scaleByWheel" @click="settings.setSkinScale(SKIN_SCALE.normal)">{{ settings.skinScale }}%</button>
+      <button type="button" class="mp-icon-btn" aria-label="放大皮肤" title="放大皮肤"
+        :disabled="settings.skinScale >= SKIN_SCALE.max" @click="adjustScale(1)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
+      </button>
     </div>
     <button type="button" class="mp-icon-btn pin" :aria-pressed="settings.pinned"
       aria-label="窗口置顶" :title="settings.pinned ? '取消置顶' : '始终置顶（被遮挡时自动恢复，重启后保留）'" @click="settings.pinned = !settings.pinned">
@@ -48,6 +74,9 @@ const settings = useSettingsStore()
 .grip .failed { color: var(--mp-danger); }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 button { width: 28px; height: 28px; flex: none; }
+.bar-scale { display: flex; flex: none; align-items: center; margin-inline: 4px 8px; border-radius: 14px; background: var(--mp-hover); }
+.bar-scale button:hover:not(:disabled) { background: var(--mp-accent-soft); transform: none; }
+.percent { width: 44px; border-radius: 8px; font-variant-numeric: tabular-nums; font-weight: 600; cursor: ns-resize; }
 .pin[aria-pressed=true] { background: var(--mp-accent-soft); color: var(--mp-accent); }
 .quit:hover { color: var(--mp-danger); }
 </style>
