@@ -15,7 +15,7 @@ const settings = useSettingsStore()
       <span :class="{ failed }" :title="failed ? status : undefined" :role="failed ? 'alert' : undefined">{{ status }}</span>
     </div>
     <button type="button" class="mp-icon-btn pin" :aria-pressed="settings.pinned"
-      aria-label="窗口置顶" :title="settings.pinned ? '取消置顶' : '窗口置顶'" @click="settings.pinned = !settings.pinned">
+      aria-label="窗口置顶" :title="settings.pinned ? '取消置顶' : '始终置顶（被遮挡时自动恢复，重启后保留）'" @click="settings.pinned = !settings.pinned">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8m-7 0v6l-4 4v1h14v-1l-4-4V4m-3 11v6" /></svg>
     </button>
     <button type="button" class="mp-icon-btn" title="最小化" aria-label="最小化" @click="host.minimize()">

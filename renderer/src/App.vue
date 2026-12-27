@@ -23,6 +23,7 @@ const router = useRouter()
 const withShell = computed(() => route.meta.sidebar === true)
 // 调试页隐藏队列播放条，但保留全局控制器。
 const playerOnly = computed(() => withShell.value && settings.playerOnly)
+void router.isReady().then(() => { if (withShell.value) settings.restoreDesktop() })
 watch(withShell, visible => { if (!visible) settings.setDesktop(false) })
 
 /** 内容区是否已经滚到搜索栏下面（滚了才给搜索栏加阴影，免得空滚时凭空一条边） */

@@ -15,6 +15,7 @@ internal sealed class DesktopWindow
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly Form _form;
     private readonly System.Windows.Forms.Timer _drag = new() { Interval = 16 };
+    private readonly System.Windows.Forms.Timer _pin = new() { Interval = 500 };
     private Saved? _saved;
     private Point _anchor;
     private Point _offset;
@@ -38,7 +39,45 @@ internal sealed class DesktopWindow
             }
             MoveTo(Cursor.Position, _offset);
         };
-        form.Disposed += (_, _) => _drag.Dispose();
+        _pin.Tick += (_, _) => KeepOnTop();
+        form.Disposed += (_, _) => { _drag.Dispose(); _pin.Dispose(); };
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint window, out Rect rect);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+
+    private void KeepOnTop()
+    {
+        if (!Active || !_pin.Enabled || !_form.Visible || !_form.Enabled || !_form.IsHandleCreated
+            || _form.WindowState == FormWindowState.Minimized || _form.Region is not { } shape) return;
+
+        // 只检查上方窗口和实际可见轮廓，跳过自己的弹窗。限制遍历次数，避免窗口销毁引起循环。
+        const uint previous = 3, rootOwner = 3;
+        var player = _form.Handle;
+        var other = player;
+        for (var i = 0; i < 128; ++i)
+        {
+            other = GetWindow(other, previous);
+            if (other == 0) break;
+            if (!IsWindowVisible(other) || !GetWindowRect(other, out var rect)
+                || GetAncestor(other, rootOwner) == player) continue;
+            if (!shape.IsVisible(Rectangle.FromLTRB(rect.Left - _form.Left, rect.Top - _form.Top,
+                rect.Right - _form.Left, rect.Bottom - _form.Top))) continue;
+
+            const uint noSize = 1, noMove = 2, noActivate = 0x10;
+            SetWindowPos(player, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, noSize | noMove | noActivate);
+            break;
+        }
     }
 
     internal void BeginDrag()
@@ -105,6 +144,7 @@ internal sealed class DesktopWindow
         if (_form.Bounds != target) _form.Bounds = target;
         _form.Region = shape.Clone();
         if (_form.TopMost != layout.Pinned) _form.TopMost = layout.Pinned;
+        _pin.Enabled = layout.Pinned;
         return true;
     }
 
@@ -189,6 +229,7 @@ internal sealed class DesktopWindow
         if (_saved is not { } saved || _form.IsDisposed) return;
         _saved = null;
         _drag.Stop();
+        _pin.Stop();
         _form.Region = null;
         _form.TopMost = saved.TopMost;
         _form.WindowState = FormWindowState.Normal;

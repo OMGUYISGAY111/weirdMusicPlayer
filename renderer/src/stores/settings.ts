@@ -10,6 +10,7 @@ const SKIN_KEY = 'music-player.skin.v1'
 const scaleKey = (id: SkinId) => `music-player.skin-scale.v1.${id}`
 export const SKIN_SCALE = { min: 50, max: 200, normal: 100 } as const
 const COMPACT_KEY = 'music-player.compact.v1'
+const PIN_KEY = 'music-player.desktop-pin.v1'
 
 // 每个布局实例只在初始化时读取偏好，不在不同播放器或预览之间同步运行中的状态。
 export function componentPreference(id: SkinId, scope: string) {
@@ -114,12 +115,28 @@ export const useSettingsStore = defineStore('settings', () => {
   // 桌面外壳只在已连接的宿主会话内生效，不覆盖原来的完整 / 紧凑偏好。
   const desktop = ref(false)
   const pinned = ref(false)
+  // 关闭置顶桌面时下次自动恢复，主动退出桌面时只记住图钉。
+  function restoreDesktop(): void {
+    if (!host.desktopAvailable) return
+    try {
+      const pin = window.localStorage.getItem(PIN_KEY)
+      pinned.value = pin === 'active' || pin === 'remembered'
+      setDesktop(pin === 'active')
+    } catch { /* 存储不可用时保持普通窗口。 */ }
+  }
+
+  watch([desktop, pinned], ([active, pin]) => {
+    try {
+      if (pin) window.localStorage.setItem(PIN_KEY, active ? 'active' : 'remembered')
+      else window.localStorage.removeItem(PIN_KEY)
+    } catch { /* 无法写入时仍允许本次置顶。 */ }
+  })
+
   const playerOnly = computed(() => compact.value || desktop.value)
   const canToggleCompact = computed(() => !desktop.value)
 
   function setDesktop(enabled: boolean): void {
     desktop.value = enabled && host.desktopAvailable
-    if (!desktop.value) pinned.value = false
   }
 
   function toggleCompact(): void {
@@ -166,6 +183,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return { skinCss, toggleSkinCss, selectedSkinId, mainSkin, activeSkin, selectSkin, switchSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
     skinScale, skinFactor, setSkinScale, scaleSaveFailed,
-    desktop, pinned, setDesktop,
+    desktop, pinned, setDesktop, restoreDesktop,
     open, snapshot, loading, error, show, hide, refresh }
 })

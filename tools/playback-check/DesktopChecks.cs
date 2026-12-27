@@ -6,6 +6,20 @@ using MusicPlayer.Host;
 
 internal static class DesktopChecks
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
+
+    private static bool IsAbove(Form upper, Form lower)
+    {
+        var current = lower.Handle;
+        for (var i = 0; i < 128 && current != 0; i++)
+        {
+            current = GetWindow(current, 3 /* GW_HWNDPREV */);
+            if (current == upper.Handle) return true;
+        }
+        return false;
+    }
+
     private static void Check(bool ok, string message)
     {
         if (!ok) throw new Exception(message);
@@ -1158,6 +1172,19 @@ internal static class DesktopChecks
         await Click(".desktop-bar .pin");
         await Wait("true", () => form.TopMost);
         Check(form.TopMost, "工具条可打开置顶");
+        using (var overlay = new Form
+        {
+            StartPosition = FormStartPosition.Manual, Bounds = collapsed, TopMost = true,
+            ShowInTaskbar = false, Opacity = 0, FormBorderStyle = FormBorderStyle.None,
+        })
+        {
+            var bounds = form.Bounds;
+            overlay.Show();
+            Check(IsAbove(overlay, form), "另一扇置顶窗口盖住播放器");
+            var active = Form.ActiveForm;
+            await Wait("true", () => IsAbove(form, overlay));
+            Check(Form.ActiveForm == active && bounds == form.Bounds, "自动恢复置顶不激活或移动播放器");
+        }
         await CheckLayoutLocked();
         var area = Screen.FromControl(form).WorkingArea;
         var grip = new Point(form.Width / 2, collapsed.Top - form.Top + 14);
@@ -1222,6 +1249,7 @@ internal static class DesktopChecks
         await Menu("desktop");
         await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
         await Visible(".desktop-bar .pin");
+        Check(form.TopMost, "手动退出后重新进入桌面模式保留图钉");
         await CheckLayoutLocked();
         var beforeZoom = form.Width;
         browser.SetZoomLevel(0.5);
@@ -1242,12 +1270,19 @@ internal static class DesktopChecks
         form.WindowState = FormWindowState.Normal;
         await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
         await Visible(".desktop-bar .pin");
+        await Js("window.beforePinnedReload = true");
+        browser.Reload();
+        await Wait("!window.beforePinnedReload && document.querySelector('.desktop-bar .pin')?.ariaPressed === 'true'",
+            () => form.Desktop.Active && form.TopMost);
+        Check(true, "重新加载后恢复桌面模式和置顶");
         await Click(".desktop-bar .pin");
-        await Wait("true", () => form.TopMost);
+        await Wait("true", () => !form.TopMost);
+        await Task.Delay(700);
+        Check(!form.TopMost, "取消置顶后停止恢复");
         browser.Reload();
         await Wait("!!document.querySelector('.is-compact')", () => !form.Desktop.Active);
         Check(!form.TopMost && form.Region == null && form.WindowState == FormWindowState.Maximized,
-            "刷新后清除置顶和裁切并恢复窗口");
+            "取消置顶后刷新恢复普通窗口和紧凑偏好");
 
         // 复用队列中的测试曲目，真实 stream:// 解码，每 15 秒换频段，45 秒后静音。
         browser.SetZoomLevel(0);
