@@ -40,7 +40,7 @@ pnpm build:web
 dotnet run --project tools/playback-check -c Release -- desktop
 ```
 
-单独检查桌面工具条缩放和连续输入时，在运行桌面测试前设置 `$env:MP_CHECK_INPUTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_INPUTS`。测试使用「调音台」和「经典简约」，检查单按钮打开长滑杆、拖动时滑杆位置与皮肤实际宽度、重置、按皮肤记忆倍率、上下限和 Esc 关闭，再检查 75% 倍率下的推杆操作、边缘命中和表面间隙穿透。
+单独检查桌面工具条缩放和连续输入时，在运行桌面测试前设置 `$env:MP_CHECK_INPUTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_INPUTS`。测试使用「调音台」和「经典简约」，检查长滑杆与打开前工具条的屏幕中心对齐、靠边时完整可见、拖动时滑杆位置与皮肤实际宽度、重置、按皮肤记忆倍率、上下限和 Esc 关闭，再检查 75% 倍率下的推杆操作、边缘命中和表面间隙穿透。
 
 单独验收「我们的音乐会」时，执行桌面测试前设置 `$env:MP_CHECK_CLASSROOM='1'`，结束后运行 `Remove-Item Env:MP_CHECK_CLASSROOM`。测试在紧凑模式用本地 WAV 和两张本地测试封面检查七页循环、隐藏进度条、快进与回听十秒、七组课件和欣赏页各自循环、跨视图返回对应页、翻页切歌和封面标题更新，以及搜索、队列和歌单面板的打开。还会在布局编辑器检查 14 个选项并切换课件和欣赏页，再进入桌面模式验证滚轮翻页和末页返回。逐页截图保存在 `artifacts/ui-check/classroom-*.png`。
 

@@ -45,6 +45,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     let previous = ''
     let frame = 0
     let lastScale = 0
+    let anchor: { dialog: HTMLElement; x: number; y: number } | undefined
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     const observer = new ResizeObserver(schedule)
     const observed = new Set<Element>()
@@ -73,21 +74,41 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       }
       if (!screenScale) return
       const maxWidth = Math.floor(screen.availWidth * screenScale / scale)
+      const maxHeight = Math.floor(screen.availHeight * screenScale / scale)
       const activeSkin = settings.activeSkin
       const dialog = document.querySelector<HTMLElement>('[data-desktop-dialog]')
       const preview = dialog && dialog.hasAttribute('data-skin-preview')
+      const bar = root.querySelector('.desktop-bar')
+      const skin = root.querySelector('.player-frame > :first-child')
+      if (!bar || !skin) return
+      // 打开预览会改变原生窗口的大小和原点。只在首次测量、改变画布之前记住工具条的屏幕位置。
+      if (dialog?.hasAttribute('data-align-toolbar')) {
+        if (anchor?.dialog !== dialog) {
+          const rect = bar.getBoundingClientRect()
+          anchor = {
+            dialog,
+            x: window.screenX * screenScale + (rect.left + rect.width / 2) * scale,
+            y: window.screenY * screenScale + (rect.top + rect.height / 2) * scale,
+          }
+        }
+        const { width, height } = dialog.getBoundingClientRect()
+        const x = (anchor.x - window.screenX * screenScale) / scale - width / 2
+        // 原生窗口的透明部分可以超出工作区。先限制屏幕位置，避免碰到顶边时反复推移窗口。
+        const { availTop = 0 } = screen as Screen & { availTop?: number }
+        const top = Math.max(availTop * screenScale, anchor.y - height * scale / 2)
+        // 预览画布沿窗口底边向上扩展，首帧先补上尚未生效的高度差。
+        const y = (top - window.screenY * screenScale) / scale + maxHeight - innerHeight
+        dialog.style.left = Math.max(0, Math.min(x, innerWidth - width)) + 'px'
+        dialog.style.top = Math.max(0, Math.min(y, maxHeight - height)) + 'px'
+      } else anchor = undefined
       // 调整倍率时固定画布和滑杆，只有皮肤的可见轮廓随倍率变化。
       const factor = Math.min(settings.skinFactor, maxWidth / activeSkin.desktopWidth)
       const width = preview
         ? Math.min(maxWidth, Math.max(720, activeSkin.desktopWidth * SKIN_SCALE.max / SKIN_SCALE.normal))
         : Math.min(dialog && root.clientWidth || Math.max(activeSkin.desktopWidth * factor, 600), maxWidth)
-      const maxHeight = Math.floor(screen.availHeight * screenScale / scale)
       root.style.setProperty('--mp-template-zoom', String(factor))
       root.style.setProperty('--desktop-width', width + 'px')
       root.style.setProperty('--desktop-max-height', maxHeight + 'px')
-      const bar = root.querySelector('.desktop-bar')
-      const skin = root.querySelector('.player-frame > :first-child')
-      if (!bar || !skin) return
       // 按皮肤和最大面板预留画布。面板开关只更新裁切区域，避免 CEF 在点击时重建渲染表面。
       const frameEl = bar.parentElement!
       const gap = parseFloat(getComputedStyle(frameEl).rowGap)
@@ -119,7 +140,8 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       })
       if (layout === previous) return
       previous = layout
-      void send(layout)
+      // 高皮肤贴近屏幕顶边时，宿主可能只移动窗口而不触发 resize。
+      void send(layout).then(() => { if (anchor && lastScale) schedule() })
     }
 
     const changes = new MutationObserver(schedule)

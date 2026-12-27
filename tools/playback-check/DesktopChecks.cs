@@ -746,25 +746,45 @@ internal static class DesktopChecks
             await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
             const string zoomButton = ".desktop-bar [aria-label=皮肤缩放]";
             const string zoomSlider = "#desktop-skin-scale";
+            async Task<Rectangle> ScreenBox(string selector)
+            {
+                var rect = (await browser.EvaluateScriptAsync($$"""
+                    (() => {
+                      const r = document.querySelector('{{selector}}').getBoundingClientRect()
+                      return [r.left, r.top, r.width, r.height].map(n => Math.round(n * devicePixelRatio)).join(',')
+                    })()
+                    """)).Result.ToString()!.Split(',').Select(int.Parse).ToArray();
+                return new Rectangle(form.Left + rect[0], form.Top + rect[1], rect[2], rect[3]);
+            }
+            async Task CheckAnchored(Rectangle bar)
+            {
+                // 等待宿主完成裁切与移动，避免只检查到输入框刚更新的那一帧。
+                await Task.Delay(250);
+                var panel = await ScreenBox(".scale-panel");
+                var area = Screen.FromControl(form).WorkingArea;
+                int x = Math.Clamp(bar.Left + (bar.Width - panel.Width) / 2, area.Left, area.Right - panel.Width);
+                int y = Math.Clamp(bar.Top + (bar.Height - panel.Height) / 2, area.Top, area.Bottom - panel.Height);
+                Check(Math.Abs(panel.Left - x) <= 2 && Math.Abs(panel.Top - y) <= 2,
+                    $"长滑杆对齐打开前的工具条，靠边时留在工作区内，工具条 {bar}，滑杆 {panel}，预期 ({x},{y})");
+            }
             await Visible(".desktop-bar .grip");
             await Visible(zoomButton);
             await Capture("desktop-scale-button", ".desktop-bar");
+            var initialBar = await ScreenBox(".desktop-bar");
             await MouseClick(zoomButton);
             await Visible(zoomSlider);
             await Wait("document.querySelector('#desktop-skin-scale').value === '75'");
             await Capture("desktop-scale", ".scale-panel");
+            await CheckAnchored(initialBar);
             var previewBounds = form.Bounds;
             Check(await Js("""
                 (() => {
                   const slider = document.querySelector('#desktop-skin-scale')
                   const rect = slider.getBoundingClientRect()
                   window.scaleRect = [rect.left, rect.top, rect.width].join()
-                  return rect.width > 350 && document.activeElement === slider &&
-                    !document.querySelector('.settings-card') &&
-                    document.querySelector('.scale-panel').getBoundingClientRect().bottom <
-                      document.querySelector('.queue-dock .layout-player').getBoundingClientRect().top
+                  return rect.width > 350 && document.activeElement === slider && !document.querySelector('.settings-card')
                 })()
-                """), "单个工具条按钮打开独立长滑杆，位于皮肤上方并获得焦点");
+                """), "单个工具条按钮打开独立长滑杆并获得焦点");
             await MouseClick(zoomSlider, 65);
             await Wait("""
                 (() => {
@@ -778,6 +798,7 @@ internal static class DesktopChecks
             await Wait("document.querySelector('#desktop-skin-scale').value === '100'");
             await Scale(50);
             await Scale(200);
+            await CheckAnchored(initialBar);
             Check(form.Bounds == previewBounds && await Js("""
                 (() => {
                   const rect = document.querySelector('#desktop-skin-scale').getBoundingClientRect()
@@ -808,8 +829,20 @@ internal static class DesktopChecks
             await Click(".settings-close");
             await Visible(".desktop-bar .pin");
             Check(true, "桌面缩放与设置同步，切换皮肤保留各自倍率，关闭按钮和 Esc 均可返回");
+            var working = Screen.FromControl(form).WorkingArea;
+            var prior = form.Bounds;
+            form.Desktop.MoveTo(new Point(working.Left + 1, working.Top + 1), new Point(form.Width / 2, form.Height));
+            await Visible(zoomButton);
+            var edgeBar = await ScreenBox(".desktop-bar");
             await MouseClick(zoomButton);
             await Visible(zoomSlider);
+            await CheckAnchored(edgeBar);
+            await Scale(200);
+            await Visible(zoomSlider);
+            await CheckAnchored(edgeBar);
+            await Scale(75);
+            await Visible(zoomSlider);
+            await CheckAnchored(edgeBar);
             var playPoint = (await browser.EvaluateScriptAsync("""
                 (() => {
                   const play = document.querySelector('.queue-dock .mp-play')
@@ -823,6 +856,7 @@ internal static class DesktopChecks
             input.SendMouseClickEvent(playPoint[0], playPoint[1], MouseButtonType.Left, false, 1, CefEventFlags.LeftMouseButton);
             input.SendMouseClickEvent(playPoint[0], playPoint[1], MouseButtonType.Left, true, 1, CefEventFlags.None);
             await Visible(zoomButton);
+            form.Desktop.MoveTo(new Point(prior.Left + prior.Width / 2, prior.Bottom - 1), new Point(prior.Width / 2, prior.Height - 1));
             Check(await Js("!document.querySelector('.scale-panel') && !window.previewHitPlay"), "点击下方预览只关闭缩放面板，不触发播放键");
             const string fader = "[data-input=\"shape.volume\"]";
             await Visible(fader);

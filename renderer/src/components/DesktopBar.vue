@@ -48,7 +48,7 @@ async function openScale() {
     </button>
   </div>
   <Teleport to="body">
-    <dialog v-if="scaling" ref="panel" class="scale-panel" data-desktop-dialog data-skin-preview
+    <dialog v-if="scaling" ref="panel" class="scale-panel" data-desktop-dialog data-skin-preview data-align-toolbar
       aria-label="皮肤缩放" @keydown.stop @click.self="panel?.close()" @close="scaling = false">
       <SkinScale input-id="desktop-skin-scale">
         <button type="button" class="mp-icon-btn" aria-label="关闭皮肤缩放" title="关闭" @click="panel?.close()">
@@ -77,11 +77,11 @@ async function openScale() {
 .grip .failed { color: var(--mp-danger); }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 button { width: 28px; height: 28px; flex: none; }
-/* 沿用设置页的桌面预览区域，滑杆不跟随皮肤缩放。 */
+/* 由桌面窗口按打开前的工具条中心定位。 */
 .scale-panel {
   position: fixed;
-  inset: 6px 0 auto;
-  margin: 0 auto;
+  inset: auto;
+  margin: 0;
   width: min(680px, calc(100vw - 40px));
   padding: 0;
   border: 1px solid var(--mp-border);
@@ -90,7 +90,7 @@ button { width: 28px; height: 28px; flex: none; }
   color: var(--mp-text);
 }
 .scale-panel::backdrop { background: transparent; }
-.scale-panel .skin-scale { padding: 12px 14px 12px 18px; }
+.scale-panel .skin-scale { padding: 6px 14px 6px 18px; }
 .pin[aria-pressed=true] { background: var(--mp-accent-soft); color: var(--mp-accent); }
 .quit:hover { color: var(--mp-danger); }
 </style>
