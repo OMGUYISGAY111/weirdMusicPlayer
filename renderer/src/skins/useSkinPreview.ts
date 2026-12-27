@@ -47,5 +47,5 @@ export function useSkinPreview() {
     const timer = window.setInterval(() => { state.currentTime = (state.currentTime + .25) % state.duration }, 250)
     cleanup(() => window.clearInterval(timer))
   }, { immediate: true })
-  return { player, state, simulate }
+  return { player, state, simulate, entries }
 }

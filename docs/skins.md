@@ -143,6 +143,10 @@ OverlayOpacity = 30
 
 按 [Feature 类型](../renderer/src/features/types.ts) 选择形态。即时操作提供 `paths` 与 `run(player)`，可用 `closeOnRun: true` 在切换布局或打开对话框前收起菜单并恢复焦点。独立面板提供 `paths` 与 `panel`，内嵌控件提供接收 `player` 和 `inMenu` 的 `control`。面板可发出 `close` 事件。需要更多空间的面板可声明 `size: 'large'`，宽度上限为 820px，高度按播放器上方的可用空间限制。`data-initial-focus` 标记打开时接收焦点的元素。长期状态应存在功能层或 store 中，避免跟着皮肤控件销毁。
 
+需要让自定义组件替代「更多」中的入口时，在同一个功能条目上声明 `componentProvider`。其中 `matches(item)` 只识别图层配置，例如音量功能匹配音量输入。可选的 `label` 提供稳定的编辑器名称，缺省时使用功能标题。封装面板、实例参数和速查表都从本播放器的功能表读取，新增功能不需要修改皮肤识别分支。
+
+运行时按就近的组件容器检查 `Provides`，再核对图层是否可见、操作是否可用及功能自身的 `disabled`。表单使用 `formDisabled` 的结果控制按钮与菜单占位。某种操作暂时不可用时，应保留其他可用入口。例如搜索功能通过 `submitSearch` 暴露当前可执行的提交操作，打开搜索面板可独立使用。
+
 例如给通用功能表新增一个回到开头的动作，只需在 `common` 中增加以下条目。
 
 ```ts

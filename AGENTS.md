@@ -60,7 +60,7 @@
 | 15 | 播放器界面的状态订阅与公共操作 | `renderer/src/skins/usePlayer.ts` → `usePlayer` + `SkinPlayer` | 1 处实现 | ✅ 已收编 |
 | 16 | 默认音量、进度与音量的比例限制 | `renderer/src/playback/levels.ts` → `DEFAULT_VOLUME` + `clamp01` | 1 处实现 | ✅ 已收编 |
 | 17 | 皮肤偏好、本机存档与当前生效皮肤 | `renderer/src/stores/settings.ts` → `selectedSkinId` + `selectSkin`，`activeSkin` 由目录派生 | 1 处存档 | ✅ 已收编 |
-| 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，`PanelId` 按面板组件派生，`PANEL_LABELS` 和 `MODE_VIEWS` 共用面板短名与模式文案，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入 | 每项 1 处注册 | ✅ 已收编 |
+| 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，`PanelId` 按面板组件派生，`PANEL_LABELS` 和 `MODE_VIEWS` 共用面板短名与模式文案，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入，可被组件替代的功能在各自注册项声明 `componentProvider` | 每项 1 处注册 | ✅ 已收编 |
 | 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
 | 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 的 `openPanel` 和 `toggle` 管理入口与状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
 | 21 | 搜索条件、请求和结果 | `renderer/src/stores/search.ts` → `useSearchStore`，`components/SearchBar.vue` 和 `skins/FormControl.vue` 共用输入，按次筛选站点 | 1 处实现 | ✅ 已收编 |
@@ -117,8 +117,8 @@
 | 72 | 通用连续输入 | `skins/continuous.ts` 的 `INPUT_MODES`、`INPUT_HITS`、`readContinuous` 和 `dialRatio` 定义输入参数与角度映射，`interactions.ts` 的 `numericOutputs` 从数值动作派生，`ContinuousInput.vue` 处理捕获、键盘和取消，`positionMap.ts` 的 `readPixels` 和 `sampleGray` 共用灰度采样 | 滑杆和连续输入共用读图，动作沿用 `runActions` | ✅ 已收编 |
 | 73 | 集合列表与滚动定位 | `skins/queueRows.ts` 的 `COLLECTIONS`、`ROW_DIRECTIONS`、`readCollection` 和 `playlistRow` 定义数据源、排列与歌单投影，`features/QueuePanel.vue` 解析视图来源，`features/useRowWindow.ts` 按可见范围渲染并按 ID 定位 | 沿用第 68 项的行模板和选曲入口，队列、歌单库仍由原 store 管理 | ✅ 已收编 |
 | 74 | 组件局部状态与联动 | `skins/localState.ts` 的 `LOCAL_FIELDS`、`localConfigs`、`createLocalState`、`localVisible` 和 `selectLocalRow` 定义状态、可见性和行选择，`layout.ts` 按父容器确定归属，`LayoutPlayer.vue` 管理实例，`stores/settings.ts` 的 `componentPreference` 按皮肤与容器保存勾选项 | 编辑器、列表和速查表共用，播放仍走原入口 | ✅ 已收编 |
-| 75 | 皮肤表单和任务反馈 | `skins/forms.ts` 的 `FORM_FIELDS` 和 `readForm` 定义绑定与提交配置，`features/tasks.ts` 的 `TASKS`、`TASK_STATES` 和 `taskText` 提供名称与反馈。`stores/search.ts` 派生搜索结果与状态，`stores/playlist.ts` 的 `transfer` 跟踪歌单文件操作，`features/queueFeatures.ts` 汇总下载等任务 | 表单、编辑器、文本绑定和速查表共用 | ✅ 已收编 |
-| 76 | 自定义组件封装与实例参数 | `skins/components.ts` 的 `readComponent`、`exposures`、`providedBy` 读取元数据和识别能力，`skins/editor/componentParts.ts` 的 `groupSelection`、`properties`、`overrideFields` 组合图层、生成可选属性和回写实例 | 复用第 66 项的存档和插入，`features/layout.ts` 的 `supply` 参与更多菜单去重 | ✅ 已收编 |
+| 75 | 皮肤表单和任务反馈 | `skins/forms.ts` 的 `FORM_FIELDS` 和 `readForm` 定义绑定与提交配置，`formDisabled` 统一表单和功能收纳的可用性，`features/tasks.ts` 的 `TASKS`、`TASK_STATES` 和 `taskText` 提供名称与反馈。`stores/search.ts` 派生搜索结果与状态，`stores/playlist.ts` 的 `transfer` 跟踪歌单文件操作，`features/queueFeatures.ts` 汇总下载等任务 | 表单、编辑器、文本绑定和速查表共用 | ✅ 已收编 |
+| 76 | 自定义组件封装与实例参数 | `skins/components.ts` 的 `readComponent`、`exposures` 读取元数据，`componentProviders` 与 `providedBy` 从第 18 项派生可选能力和有效声明，`skins/editor/componentParts.ts` 的 `groupSelection`、`properties`、`overrideFields` 组合图层、生成可选属性和回写实例 | 复用第 66 项的存档和插入，`features/layout.ts` 的 `supply` 参与更多菜单去重 | ✅ 已收编 |
 | 77 | 子皮肤归属与切换 | `skins/external.ts` 的 `variantKey`、`variantFolder` 和 `variantId` 供扫描和添加共用，`stores/settings.ts` 的 `switchSkin` 只切换当前包的临时形态 | 主皮肤偏好沿用第 17 项，`interactions.ts` 的 `returnsToMain` 识别返回动作，沿用第 19 项菜单去重 | ✅ 已收编 |
 | 78 | 皮肤文字样式与本机字体 | `skins/typography.ts` 的 `FONT_FIELDS`、`readTypography` 和 `fontStack` 定义属性、校验与回退，`host/HostApi.cs` 的 `ListFontFamilies` 读取 Windows 字体清单 | 图层和组件共用 `SkinFontPicker.vue`，速查表复用属性定义 | ✅ 已收编 |
 | 79 | 图层外观与公共属性输入 | `skins/propertyFields.ts` 的 `BASE_FIELDS`、`MOTION_FIELDS`、`SLIDER_COLORS` 和 `STATE_STYLE_FIELDS` 提供样式字段与数值范围，`skins/layout.ts` 的 `appearanceFields`、`partColorFields` 筛选图层可用项，`components/skin-editor/SkinPropertyInput.vue` 渲染通用输入 | 图层、组件、条件、绑定与速查表复用定义 | ✅ 已收编 |
@@ -261,9 +261,9 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 74 组件局部状态与联动
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const LOCAL_FIELDS =','const DETAIL_WHEN =','function readLocalConfig\(','function localConfigs\(','function pagesFor\(','function createLocalState\(','function localVisible\(','function selectLocalRow\(','function componentPreference\(','music-player\.component\.v1','const directoryScope =','const playlistScope =','const queueScope ='
 # 75 表单和任务反馈
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const FORM_FIELDS =','function readForm\(','const TASKS =','const TASK_STATES =','function taskText\(','function transfer\(','function useSearchActions\(','function onPlay\(item: MediaSearchItem','function onAdd\(item: MediaSearchItem'
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const FORM_FIELDS =','function readForm\(','function formDisabled\(','const TASKS =','const TASK_STATES =','function taskText\(','function transfer\(','function useSearchActions\(','function onPlay\(item: MediaSearchItem','function onAdd\(item: MediaSearchItem'
 # 76 自定义组件封装及参数
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function readComponent\(','function exposures\(','function providedBy\(','function groupSelection\(','function properties\(','function overrideFields\(','function packageImages\(','function supply\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function readComponent\(','function exposures\(','function componentProviders\(','function providedBy\(','componentProvider:','function groupSelection\(','function properties\(','function overrideFields\(','function packageImages\(','function supply\('
 # 77 子皮肤归属与切换
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'interface SkinFamily','const MAIN_SKIN =','const variantId =','function variantKey\(','const variantFolder =','function createVariant\(','function writeDraft\(','function switchSkin\(','SwitchSkin: \{','function returnsToMain\('
 # 78 文字样式和系统字体

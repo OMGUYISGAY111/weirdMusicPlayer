@@ -1,3 +1,5 @@
+import type { FeatureMap } from '@/features/registry'
+import { componentProviders } from './components'
 import { BASE_FIELDS, fieldHint } from './propertyFields'
 import { FONT_FIELDS } from './typography'
 import { DETAIL_WHEN, LOCAL_FIELDS } from './localState'
@@ -27,7 +29,8 @@ const entry = (code: string, hint = '') => ({ code, hint })
 const variable = (key: string, hint: string, fallback = '') => entry(`var(${key}${fallback})`, hint)
 
 // 从解析器、编辑器和当前草稿生成。示例只展示组合方式，不参与校验。
-export function referenceSections(items: SkinPart[], parts: string[], assets: SkinAssets, selected: string, computedVars: Record<string, string> = {}) {
+export function referenceSections(items: SkinPart[], parts: string[], assets: SkinAssets, selected: string,
+  computedVars: Record<string, string> = {}, features: FeatureMap = {}) {
   const keys = assetKeys(assets)
   const groups = groupsFor(items)
   const target = partSelector(selected) || partSelector('')
@@ -157,7 +160,8 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       note: '在同一父级按 Ctrl 多选或 Shift 连选，右键组合为组件。勾选对外属性和功能，保存后从「＋ 添加组件 → 我的组件」插入。引用的装饰图 PNG 随组件保存在本机，CSS 由目标皮肤提供。',
       rows: [
         entry('LocalState=1\nComponentName=机械音量旋钮\nCategory=控制器', '写在容器中。各实例的内部图层、局部坐标和状态独立。'),
-        entry('Provides=volume', '组件提供音量控制。可用的音量输入出现时，更多菜单收起重复入口。'),
+        ...componentProviders(features).map(p => entry('Provides=' + p.key,
+          p.label + ' · 多项用英文逗号分隔。组件内有匹配且可用的控件时，才从「更多」收起入口。')),
         entry('Expose=[["InputStart","起始角度","-135"]]', '写在含有环形输入的子层。每行数组依次为字段、显示名、默认原文。实际取值写入子层原字段。'),
       ],
     },

@@ -1,3 +1,4 @@
+import type { FeatureId, FeatureMap } from '@/features/registry'
 import type { SkinPart } from './layout'
 import type { IniSection } from './external'
 
@@ -7,12 +8,19 @@ export interface ComponentInfo {
   provides: string[]
 }
 
-// 声明只对具备相应操作的可见图层生效，不能通过写功能名获得播放器权限。
-export function providedBy(item: SkinPart) {
-  if (item.input?.output.feedback === 'volume' || item.field === 'volume') return 'volume' as const
-  if (item.submit?.task === 'download') return 'download' as const
-  if (item.submit?.task === 'search') return 'search' as const
-  if (item.rows?.collection?.source === 'queue') return 'queue' as const
+// 编辑器、速查表和播放器都从当前注册表读取。INI 中的声明不区分大小写。
+export function componentProviders(entries: FeatureMap) {
+  return (Object.keys(entries) as FeatureId[]).flatMap(id => {
+    const feature = entries[id]
+    if (!feature?.componentProvider) return []
+    const { matches, label } = feature.componentProvider
+    return [{ id, key: id.toLowerCase(), label: label ?? feature.label, matches, feature }]
+  })
+}
+
+// 编辑时只匹配结构。运行时还要检查实例的声明和播放器的可用性。
+export function providedBy(item: SkinPart, providers: ReturnType<typeof componentProviders>, declared?: readonly string[]) {
+  return providers.filter(p => (!declared || (declared.includes(p.key) && !p.feature.disabled)) && p.matches(item))
 }
 
 export function readComponent(section: IniSection): ComponentInfo | undefined {

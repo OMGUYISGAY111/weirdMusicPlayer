@@ -11,7 +11,7 @@ import { useSearchStore } from '@/stores/search'
 import { FORM_FIELDS } from './forms'
 import type { SkinPart } from './layout'
 
-const { item, preview } = defineProps<{ item: SkinPart; preview?: boolean }>()
+const { item, preview, disabled } = defineProps<{ item: SkinPart; preview?: boolean; disabled: boolean }>()
 const site = defineModel<MediaSearchSource>('site')
 const emit = defineEmits<{ submitted: [] }>()
 const { player, entries } = useFeatures()
@@ -37,17 +37,6 @@ const amount = computed(() => volume.value ? Math.round(player.effectiveVolume *
 const feedback = computed(() => !preview && item.submit ? entries().queue?.feedback?.[item.submit.task] : undefined)
 const state = computed(() => feedback.value?.state ?? 'idle')
 const download = computed(() => entries().download)
-const disabled = computed(() => {
-  if (preview) return true
-  if (!entries().queue && !volume.value && item.field !== 'mute') return true
-  if (!submit.value) return !song.value && ['artist', 'album', 'limit'].includes(item.field!)
-  if (state.value === 'running') return true
-  switch (submit.value.task) {
-    case 'search': return !entries().search?.submitSearch || !search.canSearch
-    case 'download': return !download.value || download.value.disabled
-    case 'import': case 'export': return !hostBridge.ready || playlist.transferring
-  }
-})
 const hint = computed(() => {
   if (feedback.value && state.value !== 'idle') return taskText(feedback.value)
   if (item.submit?.task === 'download') return download.value?.hint
@@ -56,19 +45,20 @@ const hint = computed(() => {
 })
 function changeAmount(event: Event) {
   const input = event.target as HTMLInputElement
-  if (!disabled.value && input.validity.valid && Number.isInteger(input.valueAsNumber)) {
+  if (!disabled && input.validity.valid && Number.isInteger(input.valueAsNumber)) {
     if (volume.value) player.setVolume(input.valueAsNumber / 100)
     else search.limit = input.valueAsNumber
   }
   input.value = String(amount.value)
 }
 function runSearch(event?: KeyboardEvent) {
-  if (preview || event?.isComposing || event?.repeat || !search.canSearch || disabled.value) return
+  const feature = entries().search
+  if (event?.isComposing || event?.repeat || disabled || feature?.disabled || !feature?.submitSearch) return
   emit('submitted')
-  void entries().search?.submitSearch?.(selected.value)
+  void feature.submitSearch(selected.value)
 }
 function submitTask() {
-  if (disabled.value || !item.submit) return
+  if (disabled || !item.submit) return
   if (item.submit.task === 'search') return runSearch()
   emit('submitted')
   switch (item.submit.task) {

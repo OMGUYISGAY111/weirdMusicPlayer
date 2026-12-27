@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useFeatures } from '@/features/context'
 import { host } from '@/bridge/host'
 import { copyText } from '@/lib/clipboard'
 import type { SkinAssets } from '@/skins/external'
@@ -25,7 +26,9 @@ const saving = ref(false)
 const open = ref(false)
 const parts = ref<string[]>([])
 const computedVars = ref<Record<string, string>>({})
-const sections = computed(() => referenceSections(props.items ?? [], parts.value, props.assets ?? {}, props.selected, computedVars.value))
+const { entries } = useFeatures()
+const sections = computed(() => referenceSections(props.items ?? [], parts.value, props.assets ?? {}, props.selected,
+  computedVars.value, entries()))
 const matches = computed(() => {
   const words = query.value.toLowerCase().trim().split(/\s+/)
   if (!words[0]) return sections.value.filter(s => s.title === active.value)

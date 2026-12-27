@@ -3,11 +3,11 @@ import { host, hostBridge } from '@/bridge/host'
 import { directoryScope, playlistScope, queueScope } from '@/skins/localState'
 import { playlistRow } from '@/skins/queueRows'
 import { useSearchStore } from '@/stores/search'
-import type { Feedback, TaskId } from './tasks'
+import { TASKS, type Feedback, type TaskId } from './tasks'
 import { usePlaylistStore } from '@/stores/playlist'
 import { useSettingsStore } from '@/stores/settings'
 import { PLAYBACK_MODES } from '@/playlist/modes'
-import { MODE_VIEWS } from './registry'
+import { MODE_VIEWS, PANEL_LABELS } from './registry'
 import type { Feature } from './types'
 import SearchPanel from './SearchPanel.vue'
 import QueuePanel from './QueuePanel.vue'
@@ -90,10 +90,19 @@ export function useQueueFeatures() {
       label: '搜索音乐',
       paths: ['M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0', 'm16 16 5 5'],
       panel: SearchPanel,
-      submitSearch: search.search,
+      componentProvider: {
+        get label(): string { return PANEL_LABELS.search },
+        matches: (item): boolean => item.submit?.task === 'search',
+      },
+      // 保留打开搜索面板的能力，仅在当前条件允许尝试搜索时提供提交操作。
+      get submitSearch() { return search.canSearch ? search.search : undefined },
       size: 'large',
     },
     queue: {
+      componentProvider: {
+        get label(): string { return PANEL_LABELS.queue },
+        matches: (item): boolean => item.rows?.collection?.source === 'queue',
+      },
       get label() { return playlist.queueName },
       get feedback(): Record<TaskId, Feedback> {
         const saved = result.value
@@ -160,6 +169,7 @@ export function useQueueFeatures() {
       run: () => settings.toggleCompact(),
     },
     download: {
+      componentProvider: { label: TASKS.download, matches: (item): boolean => item.submit?.task === 'download' },
       onShow: readDirectory,
       get label() { return downloading.value ? '正在下载…' : '下载这首曲子' },
       get hint() { return hint.value },

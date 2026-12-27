@@ -29,7 +29,7 @@ const props = defineProps<{
   alphaClip: boolean
   afterLeave: () => void
 }>()
-defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle' | 'fill'>): unknown }>()
+defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle' | 'fill' | 'disabled'>): unknown }>()
 const vGestures = props.gestures
 const art = useArtwork()
 </script>
@@ -52,9 +52,9 @@ const art = useArtwork()
         :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
         <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
           <StateButtonArt v-if="buttonArt" :url="image">
-            <slot :item="item" :text="text" :handle="handle" :fill="fill" />
+            <slot :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />
           </StateButtonArt>
-          <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" />
+          <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />
         </div>
         <!-- 子项相对外层定位，独立于装饰层的 CSS 变换和编辑态 inert。 -->
         <LayoutLayer v-if="item.kind === 'container'" v-bind="$props" :parent="item.key" v-slot="child">

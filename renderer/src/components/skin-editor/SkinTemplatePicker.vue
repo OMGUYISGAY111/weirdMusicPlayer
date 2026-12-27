@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useFeatures } from '@/features/context'
 import type { SkinAssets } from '@/skins/external'
 import { PART_NAMES, repeatablePart, type SkinPart } from '@/skins/layout'
 import { groupSelection, properties, defineComponent, capabilities, type Property } from '@/skins/editor/componentParts'
@@ -82,7 +83,8 @@ const category = ref('控制器')
 const title = ref('')
 const busy = ref(false)
 const problem = ref('')
-const info = computed(() => capabilities(group.value?.members ?? []))
+const { entries } = useFeatures()
+const info = computed(() => capabilities(group.value?.members ?? [], entries()))
 function open(keys: string[]) {
   group.value = undefined
   problem.value = ''
@@ -150,7 +152,7 @@ function remove() {
       <p v-if="group.members.some(p => !repeatablePart(p.kind))">含单例控件，目标皮肤已有同类控件时无法重复插入。</p>
       <fieldset v-if="info.provides.size">
         <legend>提供功能</legend>
-        <label v-for="[id, label] in info.provides" :key="id"><input v-model="provides" type="checkbox" :value="id" />{{ label }}控制 · 显示时从更多收起</label>
+        <label v-for="[id, label] in info.provides" :key="id"><input v-model="provides" type="checkbox" :value="id" />{{ label }} · 可见且可用时从更多收起</label>
       </fieldset>
       <h4>对外暴露属性</h4>
       <p>勾选并修改对外名称。当前值作为默认值，装饰图随组件保存在本机。</p>

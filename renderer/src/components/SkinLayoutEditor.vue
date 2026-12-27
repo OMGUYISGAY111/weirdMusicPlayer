@@ -45,7 +45,7 @@ const { skin } = defineProps<{ skin: Skin }>()
 const emit = defineEmits<{ close: []; edit: [skin: ExternalSkin] }>()
 const settings = useSettingsStore()
 const catalog = useSkinCatalog()
-const { player, state, simulate } = useSkinPreview()
+const { player, state, simulate, entries: previewFeatures } = useSkinPreview()
 state.playing = false
 provide(musicFrameKey, shallowRef<MusicLevels>())
 const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
@@ -119,7 +119,7 @@ const instance = computed(() => {
   if (!item.value?.component || !doc.value) return
   try {
     const { fields, members } = instanceFields(doc.value, item.value)
-    return { fields, ...capabilities(members) }
+    return { fields, ...capabilities(members, previewFeatures) }
   } catch { return undefined }
 })
 let installedFonts: ReturnType<typeof host.listFontFamilies> | undefined
@@ -650,7 +650,7 @@ defineExpose({ requestClose })
         <section v-if="item?.component && instance" class="instance">
           <strong>{{ item.component.name }}</strong> · {{ item.component.category }}
           <p v-if="instance.dependencies.length">{{ instance.dependencies.join(' · ') }}</p>
-          <p v-for="id in item.component.provides" :key="id">{{ instance.provides.get(id) ?? id }} · {{ instance.provides.has(id) ? '已提供' : '当前输出不匹配' }}</p>
+          <p v-for="id in item.component.provides" :key="id">{{ instance.provides.get(id) ?? id }} · {{ instance.provides.has(id) ? '已匹配，可用时从更多收起' : '当前输出不匹配' }}</p>
           <div v-for="f in instance.fields" :key="f.item.key + ':' + f.field" class="parameter">
             <div class="group"><b :title="f.item.key + ' · ' + f.field">{{ f.label }}</b>
               <button @click="override([f])">恢复</button></div>

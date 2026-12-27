@@ -1,3 +1,8 @@
+import { hostBridge } from '@/bridge/host'
+import type { FeatureMap } from '@/features/registry'
+import { usePlaylistStore } from '@/stores/playlist'
+import { useSearchStore } from '@/stores/search'
+import type { SkinPart } from './layout'
 import { TASKS, type TaskId } from '@/features/tasks'
 import { MAX_LIMIT } from '@/search/songVideoSearch'
 import type { IniSection } from './external'
@@ -19,6 +24,20 @@ export interface Submission {
   running?: string
   success?: string
   failure?: string
+}
+
+// 按钮与「更多」共用当前表单的可操作性。空关键词只阻止提交，不禁用搜索面板。
+export function formDisabled(item: Pick<SkinPart, 'field' | 'submit'>, entries: FeatureMap): boolean {
+  const { field, submit } = item
+  if (field === 'volume' || field === 'mute') return false
+  if (!entries.queue) return true
+  if (!submit) return (field === 'artist' || field === 'album' || field === 'limit') && useSearchStore().mode !== 'song'
+  if (entries.queue.feedback?.[submit.task]?.state === 'running') return true
+  switch (submit.task) {
+    case 'search': return !entries.search?.submitSearch || !!entries.search.disabled
+    case 'download': return !entries.download || entries.download.disabled || !('run' in entries.download)
+    case 'import': case 'export': return !hostBridge.ready || usePlaylistStore().transferring
+  }
 }
 
 function choice<T extends string>(section: IniSection, key: string, choices: Record<T, string>, fallback: NoInfer<T>) {

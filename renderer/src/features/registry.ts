@@ -6,7 +6,10 @@ import VolumeControl from './VolumeControl.vue'
 /** 通用操作在独立播放器和队列中都可用。队列操作由 QueuePlayer 注入。 */
 function common(returnMain?: () => void) {
   return {
-    volume: { label: '音量', control: VolumeControl },
+    volume: {
+      label: '音量', control: VolumeControl,
+      componentProvider: { matches: (item): boolean => item.input?.output.feedback === 'volume' || item.field === 'volume' },
+    },
     ...(returnMain && {
       returnMain: {
         label: '回到主皮肤', priority: 10, closeOnRun: true,

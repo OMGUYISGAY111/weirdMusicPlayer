@@ -3,10 +3,11 @@ import { FONT_FIELDS, fontValue } from '../typography'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys } from '../bindings'
 import { INPUT_MODES } from '../continuous'
 import { EVENTS, numericOutputs, type Gesture } from '../interactions'
-import { PART_DEFINITIONS, PART_NAMES, hasTypography, appearanceFields, partColorFields, imageFields, layerImage, type ImageField, type SkinPart } from '../layout'
+import type { FeatureMap } from '@/features/registry'
+import { PART_DEFINITIONS, hasTypography, appearanceFields, partColorFields, imageFields, layerImage, type ImageField, type SkinPart } from '../layout'
 import { editSection, layoutDocument, newLayerKey, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
-import { exposures, providedBy, type Entry } from '../components'
+import { exposures, componentProviders, providedBy, type Entry } from '../components'
 import { TASKS } from '../../features/tasks'
 import { COLLECTIONS } from '../queueRows'
 import { FORM_FIELDS } from '../forms'
@@ -37,12 +38,12 @@ export function groupSelection(doc: LayoutDocument, keys: string[]) {
   return { doc: grouped, key, members: grouped.layout.items.filter(p => ancestors(grouped.layout.items, p).some(a => a.key === key)) }
 }
 
-export function capabilities(items: SkinPart[]) {
+export function capabilities(items: SkinPart[], entries: FeatureMap) {
+  const providers = componentProviders(entries)
   const provides = new Map<string, string>()
   const dependencies = new Set<string>()
   for (const p of items) {
-    const id = providedBy(p)
-    if (id) provides.set(id, id === 'download' ? TASKS.download : PART_NAMES[id])
+    for (const { key, label } of providedBy(p, providers)) provides.set(key, label)
     if (p.input) dependencies.add(INPUT_MODES[p.input.mode] + ' → ' + p.input.output.label)
     if (p.rows?.collection) dependencies.add(COLLECTIONS[p.rows.collection.source])
     if (p.submit) dependencies.add(TASKS[p.submit.task])

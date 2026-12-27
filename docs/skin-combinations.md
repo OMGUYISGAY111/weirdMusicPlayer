@@ -34,7 +34,7 @@ node tools/ui-check/searchBar.mjs --skin-samples --chrome "C:\Program Files\Goog
 
 用 `--skin-components` 检查多张 PNG 批量导入、同名编号、目录过滤、整批撤销重做和保存，同时检查静音时文字对齐和字号的变化、解除后的恢复，以及封装后实例对齐的修改和重置。再在布局编辑器中多选、右键封装机械旋钮，检查对外参数、PNG 槽位、换图、保存重开和撤销。模拟宿主存档，实际点击第二个旋钮，验证两个指针跟随音量，并检查输出改变后「更多」恢复音量入口。跨皮肤读写目录 PNG、第九张图的分配、大于 16 KiB 的配置保存和删除本机模板后的参数恢复另由 [Windows 桌面测试](development.md) 的 `MP_CHECK_COMPONENTS` 路径验证。
 
-用 `--skin-forms` 加载「寻声」，模拟搜索、下载和文件对话框，检查编辑保存、回车展开、结果选曲、真实 WAV 播放、任务等待、重试和取消。验证目标歌单选择、新建、去重、取消及搜索页和公共面板入口。加 `--screenshots` 输出 `artifacts/ui-check/skin-forms.png` 和 `artifacts/ui-check/playlist-target.png`。该检查不访问远程站点，不创建真实下载或歌单文件。
+用 `--skin-forms` 加载「寻声」，模拟搜索、下载和文件对话框，检查编辑保存、回车展开、结果选曲、真实 WAV 播放、任务等待、重试和取消。验证目标歌单选择、新建、去重、取消及搜索页和公共面板入口。封装搜索和下载按钮后，检查速查表声明、输入条件、请求中与重试、条件禁用、容器裁切和「更多」入口同步。加 `--screenshots` 输出 `artifacts/ui-check/skin-forms.png` 和 `artifacts/ui-check/playlist-target.png`。该检查不访问远程站点，不创建真实下载或歌单文件。
 
 用 `--skin-local` 在模拟宿主中各插入两份三页播放器和双栏歌单，保存重开后检查页面、详情、效果、选中项和换肤恢复。用两份含相同歌曲 ID 的歌单验证隔离，并通过独立播放键播放本地 WAV。加 `--screenshots` 输出 `artifacts/ui-check/local-state.png`。桌面测试在临时皮肤中组合相同模板验证命中与切页。
 

@@ -134,6 +134,56 @@ test('模板缺图、单例冲突、容器过小或外部依赖给出诊断，�
   assert.deepEqual(readTemplates(null), [])
 })
 
+test('组件从当前播放器发现可声明的功能，支持同层多个匹配，未注册或不匹配时不占位', async () => {
+  const { capabilities } = await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  const { providedBy, componentProviders } = await vite.ssrLoadModule('/src/skins/components.ts')
+  const doc = layoutDocument(templateBase + '[Label.lines]\nText=示例')
+  const part = doc.layout.items.at(-1)
+  const entries = {
+    lyrics: { label: '歌词', componentProvider: { matches: item => item.kind === 'label' } },
+    lyricsTranslation: { label: '当前译文', disabled: true, componentProvider: { label: '翻译', matches: item => item.key === part.key } },
+    settings: { label: '设置' },
+  }
+  const providers = componentProviders(entries)
+  const ids = (item, declared) => providedBy(item, providers, declared).map(p => p.id)
+  assert.deepEqual(ids(part), ['lyrics', 'lyricsTranslation'])
+  assert.deepEqual([...capabilities([part], entries).provides], [['lyrics', '歌词'], ['lyricstranslation', '翻译']])
+  const declared = ['settings', 'lyricstranslation']
+  assert.deepEqual(ids(part, declared), [])
+  entries.lyricsTranslation.disabled = false
+  assert.deepEqual(ids(part, declared), ['lyricsTranslation'])
+  assert.deepEqual(ids(part, []), [])
+  assert.deepEqual(ids(doc.layout.items[0]), [])
+  assert.deepEqual(providedBy(part, componentProviders({})), [])
+  const { referenceSections, referenceText } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const sections = referenceSections(doc.layout.items, [], {}, part.key, {}, entries)
+  for (const format of ['md', 'txt']) {
+    const text = referenceText(sections, format)
+    assert.ok(text.includes('Provides=lyrics') && text.includes('Provides=lyricstranslation'))
+    assert.ok(!text.includes('Provides=settings'))
+  }
+})
+
+test('表单按注册操作、任务反馈和宿主能力判断可用性，搜索面板与提交操作独立', async () => {
+  const { formDisabled } = await vite.ssrLoadModule('/src/skins/forms.ts')
+  const { playerFeatures } = await vite.ssrLoadModule('/src/features/registry.ts')
+  const basic = playerFeatures()
+  const search = { submit: { task: 'search' } }
+  const download = { submit: { task: 'download' } }
+  assert.equal(formDisabled({ field: 'volume' }, basic), false)
+  assert.equal(formDisabled(search, basic), true)
+  assert.equal(formDisabled(download, basic), true)
+  const entries = { queue: { feedback: {} }, search: { panel: {} }, download: { run() {} } }
+  assert.equal(formDisabled(search, entries), true)
+  entries.search.submitSearch = async () => {}
+  assert.equal(formDisabled(search, entries), false)
+  entries.queue.feedback.search = { state: 'running' }
+  assert.equal(formDisabled(search, entries), true)
+  assert.equal(formDisabled(download, entries), false)
+  entries.download.disabled = true
+  assert.equal(formDisabled(download, entries), true)
+})
+
 test('多选封装保留局部位置，跨皮肤插入时独立分配图片，重置和撤销不影响另一实例', async () => {
   const { groupSelection, defineComponent, properties, instanceFields, overrideFields, capabilities } =
     await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
@@ -157,7 +207,8 @@ Input=Circular
   assert.throws(() => groupSelection(initial, ['play', 'shape.pad']), /主播放键/)
   const g = groupSelection(initial, ['image.hand', 'shape.pad'])
   assert.deepEqual(g.members.map(p => [p.x, p.y]), [[40, 8], [0, 0]])
-  assert.equal(capabilities(g.members).provides.get('volume'), '音量')
+  const { playerFeatures } = await vite.ssrLoadModule('/src/features/registry.ts')
+  assert.equal(capabilities(g.members, playerFeatures()).provides.get('volume'), '音量')
   const props = g.members.flatMap(p => properties(g.doc, p))
   for (const p of props) p.checked = ['source', 'InputStart'].includes(p.field)
   const packed = defineComponent(g, '旋钮', '控制器', ['volume'], props)

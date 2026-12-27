@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type CSSProperties } from 'vue'
 import { fontStack, resolvedTypography } from './typography'
-import { providedBy } from './components'
+import { formDisabled } from './forms'
+import { componentProviders, providedBy } from './components'
 import FormControl from './FormControl.vue'
 import type { MediaSearchSource } from '@/bridge/host'
 import CoverImage from '@/components/CoverImage.vue'
@@ -310,7 +311,8 @@ function pose(item: SkinPart, state: StateValues): CSSProperties {
 const drawerGroups = computed(() => new Set(layout.items.filter(isDrawerHandle).map(item => item.group)))
 const placed = computed(() => layout.items.map(item => {
   const state = resolveState(item, player).values
-  const disabled = state.Enabled === false
+  const disabled = state.Enabled === false || (!!(item.field || item.submit) &&
+    (editing || preview || formDisabled(item, features.entries())))
   const base = placement(item, state)
   const image = state.Source && art.value[state.Source]
   const buttonArt = isButtonArt(item.kind) && !item.inline && item.states?.some(r => r.values.Source)
@@ -365,22 +367,26 @@ function switchArt(item: SkinPart) {
 const visible = computed(() => placed.value.filter(({ item }) =>
   localVisible(item, local(item.scope)) && (editing || (!item.hiddenByOpacity && matchesCondition(item.visibleWhen, player))) && (item.closed || !isClosed(item))))
 const layers = computed(() => groupLayers(visible.value, row => row.item))
+const providers = computed(() => componentProviders(features.entries()))
+const clipped = ref(new Set<string>())
 watch(() => {
   if (editing || preview) return []
-  const checkReturn = !!features.entries().returnMain
+  const entries = features.entries()
+  const checkReturn = !!entries.returnMain
   if (!checkReturn && !layout.items.some(p => p.component?.provides.length)) return []
-  const active = new Set(visible.value.filter(p => !p.disabled).map(p => p.item.key))
+  const active = new Set(visible.value.filter(p => !p.disabled && !clipped.value.has(p.item.key)).map(p => p.item.key))
   const ids: FeatureId[] = []
   for (const { item, bindings } of visible.value) {
     if (!active.has(item.key)) continue
-    const feature = providedBy(item)
     const home = checkReturn && returnsToMain(item.rows ? activeBindings(item, player) : bindings)
-    if (!feature && !home) continue
+    if (!home && !item.parent) continue
     const path = ancestors(layout.items, item)
     if (!path.every(p => active.has(p.key))) continue
     if (home) ids.push('returnMain')
-    const owner = path.find(p => p.component)
-    if (feature && owner?.component?.provides.includes(feature)) ids.push(feature)
+    const declared = path.find(p => p.component)?.component?.provides
+    if (declared?.length) {
+      for (const provider of providedBy(item, providers.value, declared)) ids.push(provider.id)
+    }
   }
   return ids
 }, (ids, _, cleanup) => {
@@ -397,13 +403,17 @@ watch([canvas, visible], ([root], _, cleanup) => {
   const parts = root.querySelectorAll<HTMLElement>('.clipped .piece:not([data-container], .drawer-leave-active)')
   const observer = new IntersectionObserver(entries => {
     for (const { target, intersectionRatio } of entries) {
-      if (target instanceof HTMLElement && !target.classList.contains('drawer-leave-active'))
-        target.inert = !intersectionRatio
+      if (!(target instanceof HTMLElement) || target.classList.contains('drawer-leave-active')) continue
+      target.inert = !intersectionRatio
+      const key = target.dataset.part!
+      if (target.inert) clipped.value.add(key)
+      else clipped.value.delete(key)
     }
   }, { root, threshold: 0.001 })
   parts.forEach(el => observer.observe(el))
   cleanup(() => {
     observer.disconnect()
+    clipped.value.clear()
     parts.forEach(el => { el.inert = false })
   })
 }, { flush: 'post' })
@@ -415,11 +425,11 @@ watch([canvas, visible], ([root], _, cleanup) => {
       :data-pulling="dragging && dragging.group === fold?.group ? '' : undefined"
       :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <LayoutLayer :editing="editing" :layers="layers" :gestures="gestures" :drawer-groups="drawerGroups" :pulling="dragging?.group"
-        :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle, fill }">
+        :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle, fill, disabled }">
         <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
           :player="player" :part="item.kind" />
         <MusicVisualizer v-else-if="item.effect" :effect="local(item.scope).effect" />
-        <FormControl v-else-if="item.field || item.submit" :item="item" :preview="editing || preview"
+        <FormControl v-else-if="item.field || item.submit" :item="item" :disabled="disabled" :preview="editing || preview"
           v-model:site="sites[item.scope]" @submitted="submitted(item)" />
         <div v-else-if="item.kind === 'effects'" class="effect-selector">
           <button aria-label="上一个效果" type="button" @click="cycle(-1, local(item.scope))">‹</button>

@@ -180,6 +180,129 @@ export async function checkSkinForms(page, check) {
     return document.querySelector('.feature-panel')?.innerText.includes('已加入「通勤收藏」') &&
       store.playlists.find(p => p.id === id).items[1]?.title === '链接曲目'
   }))
+  check('封装时即使关键词为空也可声明搜索、下载，保存后仅可用入口收起', await run(async () => {
+    const m = window.meter
+    const { click, get, tick, search, catalog, settings, folder } = m
+    await click('.queue-dock .more-btn')
+    await click('.queue-dock .more-btn')
+    search.mode = 'song'
+    search.song = ''
+    // 搜索抽屉留在外部，封装两种提交按钮。
+    folder.ini = folder.ini.replace('OpenGroup=results', 'State1When=Muted\nState1Enabled=0')
+    await catalog.scan()
+    settings.open = true
+    await tick()
+    await click('.edit-layout')
+    await click('.layout-editor .open-reference')
+    const query = get('.skin-reference[open] input[type=search]')
+    query.value = 'Provides='
+    query.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick()
+    const sheet = get('.skin-reference[open] .content').innerText
+    if (!sheet.includes('Provides=search') || !sheet.includes('Provides=download')) throw Error('速查表缺少能力声明')
+    await click('.skin-reference[open] [aria-label=关闭速查表]')
+    await click('[data-layer="submit.find"]')
+    get('[data-layer="submit.save"]').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+    await tick()
+    await click('.layers .combine')
+    const name = get('.package [name=componentName]')
+    name.value = '检索工具'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick()
+    await click('.package [value=search]')
+    await click('.package [value=download]')
+    await click('.package .pack')
+    if (get('.package').open) throw Error(get('.package').innerText)
+    await click('.save-layout')
+    settings.hide()
+    await tick()
+    await click('.queue-dock .more-btn')
+    // 封装会将按钮移入容器，退出动画中的原节点仍会短暂保留。
+    for (let i = 0; i < 50 && document.querySelector('.queue-dock .drawer-leave-active'); i++) await tick()
+    m.inMore = id => !!get('.more-panel').querySelector('[data-feature="' + id + '"]')
+    return folder.ini.includes('Provides=search,download') && m.part('submit.find', 'button').disabled &&
+      m.inMore('search') && !m.inMore('download')
+  }))
+  check('搜索条件、图层禁用和异步任务令已打开的更多菜单实时更新', await run(async () => {
+    const m = window.meter
+    const { inMore, tick, search, part } = m
+    search.song = '晚风'
+    await tick()
+    if (inMore('search') || part('submit.find', 'button').disabled) throw Error('有效搜索未收起')
+    part('field.quiet', 'input').click()
+    await tick()
+    if (!inMore('search')) throw Error('条件禁用后搜索未恢复')
+    part('field.quiet', 'input').click()
+    await tick()
+    const pending = search.search('bilibili')
+    await tick()
+    if (!inMore('search') || !part('submit.find', 'button').disabled) throw Error('搜索中仍在收纳')
+    m.resolve({ ok: true, items: [] })
+    await pending
+    await tick()
+    if (inMore('search')) throw Error('搜索完成未收起')
+    part('submit.save', 'button').click()
+    await tick()
+    if (!inMore('download') || !part('submit.save', 'button').disabled) throw Error('下载中仍在收纳')
+    m.resolve({ ok: false, error: '模拟失败' })
+    await tick()
+    if (inMore('download')) throw Error('下载恢复后未收起')
+    search.song = '   '
+    await tick()
+    if (!inMore('search')) throw Error('清空关键词未恢复')
+    await m.click('.more-panel [data-feature="search"]')
+    return !!document.querySelector('.feature-panel:not(.more-panel) input')
+  }))
+  check('裁切到容器外的按钮不占位，移回后恢复，未匹配的声明不隐藏其他功能', await run(async () => {
+    const { folder, catalog, search, click, tick, part, inMore } = window.meter
+    folder.ini = `[Skin]
+Id=seekradio
+Name=寻声
+[Window]
+Width=640
+Height=140
+[Play]
+[More]
+X=550
+[Field.quiet]
+X=220
+Width=80
+FieldBind=mute
+[Container.test]
+X=100
+Width=100
+Height=55
+Clip=1
+LocalState=1
+ComponentName=搜索按钮
+Provides=Search,settings
+[Submit.find]
+Parent=test
+X=-120
+Width=80
+Height=36
+Task=search
+State1When=Muted
+State1OffsetX=120`
+    search.song = '晚风'
+    await catalog.scan()
+    await tick()
+    if (catalog.messages.length) throw Error(catalog.messages.join())
+    if (!document.querySelector('.more-panel')) await click('.queue-dock .more-btn')
+    const waitFor = async test => {
+      for (let i = 0; i < 50; i++) {
+        if (test()) return
+        await tick()
+      }
+      throw Error('容器裁切与更多入口不一致')
+    }
+    await waitFor(() => part('submit.find').inert && inMore('search'))
+    part('field.quiet', 'input').click()
+    await waitFor(() => !part('submit.find').inert && !inMore('search'))
+    part('field.quiet', 'input').click()
+    await waitFor(() => part('submit.find').inert && inMore('search'))
+    return inMore('settings')
+  }))
 }
 
 async function edit() {
