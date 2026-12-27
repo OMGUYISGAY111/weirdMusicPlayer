@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import SkinCarousel from './SkinCarousel.vue'
+import SkinScale from './SkinScale.vue'
 import SkinCssEditor from './SkinCssEditor.vue'
 import SkinLayoutEditor from './SkinLayoutEditor.vue'
 import type { Skin } from '@/skins/types'
 import { host, type CookieFileStatus, type DataDirectoryInfo, type SettingsSnapshot } from '@/bridge/host'
 import { useSkinCatalog } from '@/skins/catalog'
-import { SKIN_SCALE, useSettingsStore } from '@/stores/settings'
+import { useSettingsStore } from '@/stores/settings'
 
 /**
  * 设置面板（对话框）：YouTube 登录（Cookie）+ 数据目录。
@@ -330,17 +331,8 @@ onBeforeUnmount(() => {
               <span class="settings-hint">编辑当前选择，重启后使用主皮肤。</span>
             </label>
             <p v-if="settings.skinSaveFailed" class="settings-banner warn" role="status">无法保存皮肤，本次运行仍可使用。</p>
-            <div class="skin-scale">
-              <label for="skin-scale">皮肤缩放</label>
-              <input id="skin-scale" type="range" :min="SKIN_SCALE.min" :max="SKIN_SCALE.max"
-                :value="settings.skinScale" :aria-valuetext="settings.skinScale + '%'"
-                @input="settings.setSkinScale(($event.target as HTMLInputElement).valueAsNumber)" />
-              <output for="skin-scale">{{ settings.skinScale }}%</output>
-              <button type="button" :disabled="settings.skinScale === SKIN_SCALE.normal"
-                @click="settings.setSkinScale(SKIN_SCALE.normal)">重置</button>
-            </div>
-            <p v-if="settings.scaleSaveFailed" class="settings-banner warn" role="status">无法保存缩放比例，本次运行仍可使用。</p>
-            <p v-else class="settings-hint">也可拖动播放器左右边缘。每款皮肤单独记忆比例，空间不足时自动适应。</p>
+            <SkinScale input-id="skin-scale" />
+            <p v-if="!settings.scaleSaveFailed" class="settings-hint">也可拖动播放器左右边缘。每款皮肤单独记忆比例，空间不足时自动适应。</p>
             <div class="field-row">
               <button ref="layoutButton" type="button" class="edit-layout" @click="openEditor(true)">编辑布局</button>
               <button ref="editButton" type="button" class="edit-css" @click="openEditor(false)">编辑皮肤 CSS</button>
@@ -696,10 +688,6 @@ onBeforeUnmount(() => {
   background: var(--mp-track);
 }
 
-.skin-scale { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.skin-scale input { flex: 1; min-width: 0; padding: 0; accent-color: var(--mp-accent); cursor: pointer; }
-.skin-scale output { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
-.skin-scale button { padding: 5px 10px; font-size: inherit; }
 .mode-picker button {
   overflow-wrap: anywhere;
   flex: 1;

@@ -169,7 +169,7 @@ internal static class DesktopChecks
         {
             await Js($$"""
                 (() => {
-                  const slider = document.querySelector('#skin-scale')
+                  const slider = document.querySelector('.skin-scale input')
                   slider.value = '{{percent}}'
                   slider.dispatchEvent(new Event('input', { bubbles: true }))
                 })()
@@ -744,50 +744,86 @@ internal static class DesktopChecks
             await Click(".settings-close");
             await Menu("desktop");
             await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
-            const string smaller = ".desktop-bar [aria-label=缩小皮肤]";
-            const string larger = ".desktop-bar [aria-label=放大皮肤]";
-            const string percent = ".desktop-bar .percent";
-            Task CheckScale(int value) => Wait($$"""
-                document.querySelector('{{percent}}')?.textContent === '{{value}}%' &&
-                Math.abs(document.querySelector('.queue-dock .layout-player').getBoundingClientRect().width - 580 * {{value}} / 100) < 1
-                """);
-            await CheckScale(75);
+            const string zoomButton = ".desktop-bar [aria-label=皮肤缩放]";
+            const string zoomSlider = "#desktop-skin-scale";
             await Visible(".desktop-bar .grip");
-            await Visible(larger);
-            await MouseClick(larger);
-            await CheckScale(80);
-            await Visible(smaller);
-            await MouseClick(smaller);
-            await CheckScale(75);
-            await Visible(percent);
-            await MouseClick(percent, wheel: 120);
-            await CheckScale(80);
-            await MouseClick(percent, wheel: -120);
-            await CheckScale(75);
-            await MouseClick(percent);
-            await CheckScale(100);
-            await Visible(".desktop-bar .pin");
-            Check(await Js("!document.querySelector('.queue-dock.resizing')"), "桌面工具条点按、滚轮每次缩放 5%，点击倍率重置，拖动区与图钉仍可命中");
-            await MouseClick(smaller);
+            await Visible(zoomButton);
+            await Capture("desktop-scale-button", ".desktop-bar");
+            await MouseClick(zoomButton);
+            await Visible(zoomSlider);
+            await Wait("document.querySelector('#desktop-skin-scale').value === '75'");
+            await Capture("desktop-scale", ".scale-panel");
+            var previewBounds = form.Bounds;
+            Check(await Js("""
+                (() => {
+                  const slider = document.querySelector('#desktop-skin-scale')
+                  const rect = slider.getBoundingClientRect()
+                  window.scaleRect = [rect.left, rect.top, rect.width].join()
+                  return rect.width > 350 && document.activeElement === slider &&
+                    !document.querySelector('.settings-card') &&
+                    document.querySelector('.scale-panel').getBoundingClientRect().bottom <
+                      document.querySelector('.queue-dock .layout-player').getBoundingClientRect().top
+                })()
+                """), "单个工具条按钮打开独立长滑杆，位于皮肤上方并获得焦点");
+            await MouseClick(zoomSlider, 65);
+            await Wait("""
+                (() => {
+                  const value = document.querySelector('#desktop-skin-scale').valueAsNumber
+                  const width = document.querySelector('.queue-dock .layout-player').getBoundingClientRect().width
+                  return value > 125 && document.querySelector('.skin-scale output').textContent === value + '%' &&
+                    Math.abs(width - Math.min(580 * value / 100, innerWidth)) < 1
+                })()
+                """);
+            await MouseClick(".scale-panel .skin-scale button");
+            await Wait("document.querySelector('#desktop-skin-scale').value === '100'");
+            await Scale(50);
+            await Scale(200);
+            Check(form.Bounds == previewBounds && await Js("""
+                (() => {
+                  const rect = document.querySelector('#desktop-skin-scale').getBoundingClientRect()
+                  return window.scaleRect === [rect.left, rect.top, rect.width].join()
+                })()
+                """), "拖动长滑杆实时改变皮肤宽度，重置与两端倍率不移动窗口或滑杆");
+            await Scale(95);
+            await MouseClick(".scale-panel [aria-label=关闭皮肤缩放]");
+            await Visible(zoomButton);
             await Menu("settings");
             await Wait("document.querySelector('#skin-scale').value === '95'");
             await PickSkin("经典简约");
             var originalScale = (int)(await browser.EvaluateScriptAsync("document.querySelector('#skin-scale').valueAsNumber")).Result;
             await Scale(50);
             await Click(".settings-close");
-            await Wait($"document.querySelector('{smaller}').disabled && document.querySelector('{percent}').textContent === '50%'");
+            await MouseClick(zoomButton);
+            await Visible(zoomSlider);
+            await Wait("document.querySelector('#desktop-skin-scale').value === '50'");
+            var input = browser.GetBrowser().GetHost();
+            input.SendKeyEvent(new KeyEvent { Type = KeyEventType.RawKeyDown, WindowsKeyCode = (int)Keys.Escape });
+            input.SendKeyEvent(new KeyEvent { Type = KeyEventType.KeyUp, WindowsKeyCode = (int)Keys.Escape });
+            await Wait("!document.querySelector('.scale-panel')");
             await Menu("settings");
             await Scale(originalScale);
             await PickSkin("调音台");
             await Wait("document.querySelector('#skin-scale').value === '95'");
-            await Scale(200);
-            await Click(".settings-close");
-            await Wait($"document.querySelector('{larger}').disabled && document.querySelector('{percent}').textContent === '200%'");
-            await Menu("settings");
             await Scale(75);
             await Click(".settings-close");
-            await CheckScale(75);
-            Check(true, "桌面缩放与设置同步，切换皮肤保留各自倍率并在上下限禁用对应按钮");
+            await Visible(".desktop-bar .pin");
+            Check(true, "桌面缩放与设置同步，切换皮肤保留各自倍率，关闭按钮和 Esc 均可返回");
+            await MouseClick(zoomButton);
+            await Visible(zoomSlider);
+            var playPoint = (await browser.EvaluateScriptAsync("""
+                (() => {
+                  const play = document.querySelector('.queue-dock .mp-play')
+                  const r = play.getBoundingClientRect()
+                  const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2)
+                  window.previewHitPlay = false
+                  play.addEventListener('click', () => { window.previewHitPlay = true }, { once: true })
+                  return [x, y].join(',')
+                })()
+                """)).Result.ToString()!.Split(',').Select(int.Parse).ToArray();
+            input.SendMouseClickEvent(playPoint[0], playPoint[1], MouseButtonType.Left, false, 1, CefEventFlags.LeftMouseButton);
+            input.SendMouseClickEvent(playPoint[0], playPoint[1], MouseButtonType.Left, true, 1, CefEventFlags.None);
+            await Visible(zoomButton);
+            Check(await Js("!document.querySelector('.scale-panel') && !window.previewHitPlay"), "点击下方预览只关闭缩放面板，不触发播放键");
             const string fader = "[data-input=\"shape.volume\"]";
             await Visible(fader);
             await MouseClick(fader, 0, -55);
@@ -1382,11 +1418,11 @@ internal static class DesktopChecks
             await Click(".settings-close");
             if (hasDecoration) await Wait("document.querySelector('.decoration')?.naturalWidth > 0");
         }
-        async Task Capture(string name)
+        async Task Capture(string name, string selector = ".css-editor, .layout-editor, .queue-dock [data-desktop-mask].layout-canvas")
         {
-            var rect = (await browser.EvaluateScriptAsync("""
+            var rect = (await browser.EvaluateScriptAsync($$"""
                 (() => {
-                  const el = document.querySelector('.css-editor, .layout-editor, .queue-dock [data-desktop-mask].layout-canvas') ?? document.querySelector('.queue-dock .player-frame').firstElementChild
+                  const el = document.querySelector('{{selector}}') ?? document.querySelector('.queue-dock .player-frame').firstElementChild
                   const r = el.getBoundingClientRect()
                   return [r.left,r.top,r.width,r.height,devicePixelRatio].join(',')
                 })()

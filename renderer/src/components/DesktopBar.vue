@@ -1,21 +1,21 @@
 <script setup lang="ts">
+import { nextTick, ref } from 'vue'
+import SkinScale from './SkinScale.vue'
+import { useFeatures } from '@/features/context'
 import { host } from '@/bridge/host'
-import { SKIN_SCALE, useSettingsStore } from '@/stores/settings'
+import { useSettingsStore } from '@/stores/settings'
 
 defineProps<{ status: string; failed: boolean }>()
 const settings = useSettingsStore()
-const scaleStep = 5
+const { close: closeFeatures } = useFeatures()
+const scaling = ref(false)
+const panel = ref<HTMLDialogElement>()
 
-function adjustScale(direction: number) {
-  settings.setSkinScale(settings.skinScale + direction * scaleStep)
-}
-
-function scaleByWheel(event: WheelEvent) {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented ||
-    !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-  event.preventDefault()
-  event.stopPropagation()
-  adjustScale(-Math.sign(event.deltaY))
+async function openScale() {
+  closeFeatures()
+  scaling.value = true
+  await nextTick()
+  panel.value?.showModal()
 }
 </script>
 
@@ -27,19 +27,12 @@ function scaleByWheel(event: WheelEvent) {
       </svg>
       <span :class="{ failed }" :title="failed ? status : undefined" :role="failed ? 'alert' : undefined">{{ status }}</span>
     </div>
-    <div class="bar-scale" role="group" aria-label="皮肤缩放">
-      <button type="button" class="mp-icon-btn" aria-label="缩小皮肤" title="缩小皮肤"
-        :disabled="settings.skinScale <= SKIN_SCALE.min" @click="adjustScale(-1)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
-      </button>
-      <button type="button" class="mp-icon-btn percent" :aria-label="`皮肤缩放 ${settings.skinScale}%，重置为 ${SKIN_SCALE.normal}%`"
-        :title="`滚轮缩放，点击恢复 ${SKIN_SCALE.normal}%`"
-        @wheel="scaleByWheel" @click="settings.setSkinScale(SKIN_SCALE.normal)">{{ settings.skinScale }}%</button>
-      <button type="button" class="mp-icon-btn" aria-label="放大皮肤" title="放大皮肤"
-        :disabled="settings.skinScale >= SKIN_SCALE.max" @click="adjustScale(1)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
-      </button>
-    </div>
+    <button type="button" class="mp-icon-btn" aria-label="皮肤缩放" aria-haspopup="dialog" :aria-expanded="scaling"
+      :title="'皮肤缩放 · ' + settings.skinScale + '%'" @click="openScale">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6M7 10h6m-3-3v6" />
+      </svg>
+    </button>
     <button type="button" class="mp-icon-btn pin" :aria-pressed="settings.pinned"
       aria-label="窗口置顶" :title="settings.pinned ? '取消置顶' : '始终置顶（被遮挡时自动恢复，重启后保留）'" @click="settings.pinned = !settings.pinned">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8m-7 0v6l-4 4v1h14v-1l-4-4V4m-3 11v6" /></svg>
@@ -54,6 +47,16 @@ function scaleByWheel(event: WheelEvent) {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
     </button>
   </div>
+  <Teleport to="body">
+    <dialog v-if="scaling" ref="panel" class="scale-panel" data-desktop-dialog data-skin-preview
+      aria-label="皮肤缩放" @keydown.stop @click.self="panel?.close()" @close="scaling = false">
+      <SkinScale input-id="desktop-skin-scale">
+        <button type="button" class="mp-icon-btn" aria-label="关闭皮肤缩放" title="关闭" @click="panel?.close()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </SkinScale>
+    </dialog>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -74,9 +77,20 @@ function scaleByWheel(event: WheelEvent) {
 .grip .failed { color: var(--mp-danger); }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 button { width: 28px; height: 28px; flex: none; }
-.bar-scale { display: flex; flex: none; align-items: center; margin-inline: 4px 8px; border-radius: 14px; background: var(--mp-hover); }
-.bar-scale button:hover:not(:disabled) { background: var(--mp-accent-soft); transform: none; }
-.percent { width: 44px; border-radius: 8px; font-variant-numeric: tabular-nums; font-weight: 600; cursor: ns-resize; }
+/* 沿用设置页的桌面预览区域，滑杆不跟随皮肤缩放。 */
+.scale-panel {
+  position: fixed;
+  inset: 6px 0 auto;
+  margin: 0 auto;
+  width: min(680px, calc(100vw - 40px));
+  padding: 0;
+  border: 1px solid var(--mp-border);
+  border-radius: 16px;
+  background: var(--mp-panel);
+  color: var(--mp-text);
+}
+.scale-panel::backdrop { background: transparent; }
+.scale-panel .skin-scale { padding: 12px 14px 12px 18px; }
 .pin[aria-pressed=true] { background: var(--mp-accent-soft); color: var(--mp-accent); }
 .quit:hover { color: var(--mp-danger); }
 </style>
