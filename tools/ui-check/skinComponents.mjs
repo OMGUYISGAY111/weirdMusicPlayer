@@ -173,4 +173,46 @@ export async function checkSkinComponents(page, check) {
     await click('.reset-component')
     return get(align).value === 'center' && style().textAlign === 'center'
   }))
+  check('批量导入目录 PNG，同名自动编号，一步撤销重做，图库搜索后换图并保存', await run(async () => {
+    const { get, click, tick, change, folder } = window.meter
+    await click('.asset-import summary')
+    const count = () => get('.asset-import summary').innerText
+    const before = count()
+    const upload = async (path, names) => {
+      await change('.asset-import [aria-label=素材子目录]', path, 'input')
+      const transfer = new DataTransfer()
+      const data = Uint8Array.from(atob(folder.images['art-1'].split(',')[1]), c => c.charCodeAt(0))
+      for (const name of names) transfer.items.add(new File([data], name, { type: 'image/png' }))
+      const input = get('.asset-import input[type=file]')
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      await tick()
+      for (let i = 0; i < 100 && get('.layout-editor .body').inert; ++i) await tick()
+    }
+    await upload('../bad', ['needle.png'])
+    if (count() !== before || !get('.layout-editor footer').innerText.includes('路径无效')) throw Error('接受了不安全的目录')
+    await upload('knob', ['Needle.png', 'needle.png', '刻度.png'])
+    const after = count()
+    if (after === before) throw Error(get('.layout-editor footer').innerText)
+    await click('.layout-editor .undo')
+    if (count() !== before) throw Error('未整组撤销')
+    await click('.layout-editor .redo')
+    if (count() !== after) throw Error('未整组恢复')
+    await change('select.add', 'image')
+    await click('.inspect > .picture .toggle-gallery')
+    await change('.inspect > .picture [aria-label=搜索已有素材]', 'knob/', 'input')
+    if (document.querySelectorAll('.inspect > .picture .gallery button').length !== 3) throw Error('目录筛选失败')
+    await click('.inspect > .picture [title="assets/knob/needle-2.png"]')
+    await tick()
+    if (!get('.inspect > .picture .hint').innerText.includes('assets/knob/needle-2.png')) throw Error('选图失败')
+    let saved
+    window.hostApi.saveSkinLayoutWithImages = async (name, create, previous, text, edits) => {
+      saved = JSON.parse(edits)
+      for (const [i, edit] of saved.entries()) folder.assets[edit.Key] = 'skin://images/' + String(i + 1).repeat(64)
+      return window.hostApi.saveSkinLayout(name, create, previous, text)
+    }
+    await click('.save-layout')
+    return saved?.length === 3 && saved.every(p => p.Key.startsWith('assets/knob/') && p.Original === '') &&
+      folder.ini.includes('assets/knob/needle-2.png') && !document.querySelector('.layout-editor')
+  }))
 }

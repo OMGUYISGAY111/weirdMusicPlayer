@@ -8,19 +8,20 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
-import { supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, DECORATIONS, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
+import { supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
 import { startLayout, isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
 import { DRAG_THRESHOLD } from '@/skins/gestures'
 import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin, SkinFamily } from '@/skins/types'
-import { reservedImage, type SavedTemplate } from '@/skins/editor/componentTemplates'
+import { nextDecoration, reservedImage, type SavedTemplate } from '@/skins/editor/componentTemplates'
 import { capabilities, instanceFields, overrideFields, type Property } from '@/skins/editor/componentParts'
 import SkinTemplatePicker from './skin-editor/SkinTemplatePicker.vue'
 import SkinLayerTree from './skin-editor/SkinLayerTree.vue'
 import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
+import { readPng } from '@/skins/artwork'
 import { useLayoutDocument } from '@/skins/editor/useLayoutDocument'
 import { musicFrameKey } from '@/skins/bindings'
 import type { MusicLevels } from '@/playback/music'
@@ -151,7 +152,7 @@ function patchLayer(changes: Record<string, string>) {
 }
 
 const groups = computed(() => groupsFor(items.value))
-const images = computed(() => DECORATIONS.filter(key => assets.value[key]))
+const images = computed(() => Object.keys(assets.value).filter(isDecoration).filter(key => assets.value[key]))
 const sizes = shallowRef<ArtworkSizes>({})
 const definition = computed(() => item.value && PART_DEFINITIONS[item.value.kind])
 const inheritedStyle = () => getComputedStyle(frame.value?.querySelector('.layout-player') ?? document.documentElement)
@@ -215,10 +216,44 @@ function change(text: string, key = selected.value, pictures = edits.value) {
   if (!rejected.value) select(layout.value!.items.some(p => p.key === key) ? key : 'window')
 }
 function history(redo = false) {
-  if (drag.value || drawing.value || saving.value) return
+  if (reading.value || drag.value || drawing.value || saving.value) return
+  imported.value = ''
   extra.value = []
   restoreHistory(redo)
   if (!item.value) selected.value = 'window'
+}
+const importFolder = ref('')
+const importFiles = ref<HTMLInputElement>()
+const imported = ref('')
+async function importPictures(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  const current = doc.value
+  if (!current || !files.length || busy.value) return
+  const folder = importFolder.value.trim().toLowerCase()
+  const prefix = 'assets/' + (folder ? folder + '/' : '')
+  const pictures = { ...edits.value }
+  imported.value = ''
+  reading.value = true
+  try {
+    if (files.reduce((total, file) => total + file.size, 0) > 64 * 1024 * 1024)
+      throw Error('本批素材超过 64 MiB，请减少图片或压缩后导入。')
+    for (const file of files) {
+      const stem = prefix + file.name.toLowerCase().replace(/\.png$/, '')
+      let key = stem
+      for (let n = 2; ; n++) {
+        if (!isAssetPath(key)) throw Error('素材路径无效：' + key + '.png。请使用中英文、数字、短横线或下划线。')
+        if (!assets.value[key] && !pictures[key]) break
+        key = stem + '-' + n
+      }
+      pictures[key] = await readPng(file)
+    }
+    change(current.text, selected.value, pictures)
+    imported.value = '已导入 ' + files.length + ' 张，保存后写入 ' + prefix
+  } catch (error) {
+    message.value = (error as Error).message
+  } finally { reading.value = false }
 }
 function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source'], target = item.value) {
   const current = doc.value!
@@ -232,9 +267,8 @@ function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source'], t
     if (reusable) delete pictures[reusable]
     let key = existing
     if (!key && data) {
-      key = DECORATIONS.find(k => assets.value[k] === data) ?? reusable ??
-        DECORATIONS.find(k => !base.assets?.[k] && !pictures[k] && !reserved(k))
-      if (!key) { message.value = '装饰图位置已满，请选用已有素材。'; return }
+      key = images.value.find(k => assets.value[k] === data) ?? reusable ??
+        nextDecoration(base.assets ?? {}, pictures, reserved)
     }
     if (key && data && base.assets?.[key] !== data) pictures[key] = data
     if (key !== old) text = editSection(current, target!.key, { [slot[0].toUpperCase() + slot.slice(1)]: key ? key + '.png' : '' })
@@ -543,6 +577,15 @@ defineExpose({ requestClose })
         @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
         <SkinTemplatePicker ref="picker" :doc="doc" :item="item" :assets="assets" :css="base.css"
           @library="library = $event" @insert="insert" />
+        <details class="asset-import">
+          <summary>导入素材 · {{ images.length }} 张</summary>
+          <label>assets/ 下的目录
+            <input v-model="importFolder" placeholder="可选，如 knob" aria-label="素材子目录" />
+          </label>
+          <input ref="importFiles" type="file" hidden multiple accept=".png,image/png" @change="importPictures" />
+          <button type="button" @click="importFiles?.click()">选择多张 PNG</button>
+          <small>{{ imported || '同名自动编号。导入后可在「已有素材」中选用。' }}</small>
+        </details>
       </SkinLayerTree>
       <main>
         <div class="bar">
@@ -804,6 +847,10 @@ defineExpose({ requestClose })
 }
 header, footer, .group, .bar, .readout, footer label, .bar label { display: flex; align-items: center; gap: 8px; }
 header, footer { flex-wrap: wrap; padding: 12px 18px; }
+.asset-import { margin: 8px 0; overflow-wrap: anywhere; }
+.asset-import summary { cursor: pointer; color: var(--mp-accent); }
+.asset-import label, .asset-import small { display: block; margin-block: 6px; font-size: 12px; }
+.asset-import input, .asset-import button { width: 100%; box-sizing: border-box; }
 .add-variant { color: var(--mp-accent); }
 .new-variant { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .edit-variant { max-width: min(220px, 28vw); text-overflow: ellipsis; }

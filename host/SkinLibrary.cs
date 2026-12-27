@@ -18,7 +18,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     private const string CssName = "skin.css";
     private const int CssLimit = 64 * 1024;
     private const string IniName = "skin.ini";
-    private const int IniLimit = 16 * 1024;
+    internal const int IniLimit = 256 * 1024;
     private const int PngLimit = 8 * 1024 * 1024;
     private const int AssetBudget = 64 * 1024 * 1024;
     private HashSet<string> _pngNames = [];
@@ -38,13 +38,68 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     private const string VariantDir = "variants";
     internal record Snapshot(List<Folder> Folders, List<string> Warnings);
 
+    private const string AssetDir = "assets";
+    private const int AssetKeyLimit = 160;
+    private const int AssetDepth = 8;
+
+    // 与布局解析器的 isAssetPath 对齐。只允许普通目录和 PNG 名，排除 Windows 设备名、流、别名与路径跳转。
+    private static bool SafeStem(string stem) =>
+        stem.Length > 0 && stem.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or >= '\u4e00' and <= '\u9fff')
+        && stem.ToLowerInvariant() is not ("con" or "prn" or "aux" or "nul")
+        && !(stem.Length == 4 && stem[3] is >= '1' and <= '9' && stem[..3].ToLowerInvariant() is "com" or "lpt");
+
+    private bool AcceptImage(string name)
+    {
+        if (_pngNames.Contains(name)) return true;
+        if (name.Length > AssetKeyLimit + 4 || !name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return false;
+        var parts = name[..^4].Split('/');
+        return parts.Length is >= 2 and <= AssetDepth + 2 && parts[0].Equals(AssetDir, StringComparison.OrdinalIgnoreCase)
+            && parts.Skip(1).All(SafeStem);
+    }
+
+    // 逐层检查，不能通过 assets 内的链接读取其他目录。子皮肤有自己的素材根。
+    private static IEnumerable<(FileInfo File, string Name)> Files(DirectoryInfo dir, string prefix = "", int depth = 0)
+    {
+        foreach (var file in dir.EnumerateFiles())
+            if (!file.Attributes.HasFlag(FileAttributes.ReparsePoint)) yield return (file, prefix + file.Name);
+        if (depth > AssetDepth) yield break;
+        foreach (var child in dir.EnumerateDirectories())
+        {
+            if (child.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+            if (depth == 0 ? !child.Name.Equals(AssetDir, StringComparison.OrdinalIgnoreCase) : !SafeStem(child.Name)) continue;
+            var next = prefix + child.Name + "/";
+            if (next.Length >= AssetKeyLimit) continue;
+            foreach (var pair in Files(child, next, depth + 1)) yield return pair;
+        }
+    }
+
+    // 只接收 AcceptImage 验证后的相对文件名。读冲突检查不创建目录，提交前再逐层复核。
+    private static string ImagePath(string root, string name, bool create)
+    {
+        var dir = new DirectoryInfo(root);
+        var parts = name.Split('/');
+        foreach (var part in parts[..^1])
+        {
+            var child = new DirectoryInfo(Path.Combine(dir.FullName, part));
+            if (child.LinkTarget != null) throw new InvalidDataException("素材目录不能是链接。");
+            if (!child.Exists && create) child.Create();
+            if (child.Exists && child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException("素材目录不能是链接。");
+            dir = child;
+        }
+        var file = new FileInfo(Path.Combine(dir.FullName, parts[^1]));
+        if (file.LinkTarget != null || (file.Exists && file.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            throw new InvalidDataException("素材文件不能是链接。");
+        return file.FullName;
+    }
+
     internal Snapshot Scan(string assetKeys)
     {
         lock (_scan)
         {
             var next = new Dictionary<string, byte[]>();
             _pngNames = assetKeys.Split(',').Where(key => key.Length is > 0 and <= 64 &&
-                key.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+                SafeStem(key) && key.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
                 .Select(key => key + ".png").ToHashSet(StringComparer.OrdinalIgnoreCase);
             var result = new Snapshot([], []);
             var budget = AssetBudget;
@@ -58,16 +113,15 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                 var css = "";
                 try
                 {
-                    foreach (var file in dir.EnumerateFiles())
+                    foreach (var (file, name) in Files(dir))
                     {
-                        if (file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-                        var config = file.Name.Equals(IniName, StringComparison.OrdinalIgnoreCase);
-                        var stylesheet = file.Name.Equals(CssName, StringComparison.OrdinalIgnoreCase);
-                        if (!config && !stylesheet && !_pngNames.Contains(file.Name)) continue;
+                        var config = name.Equals(IniName, StringComparison.OrdinalIgnoreCase);
+                        var stylesheet = name.Equals(CssName, StringComparison.OrdinalIgnoreCase);
+                        if (!config && !stylesheet && !AcceptImage(name)) continue;
                         var limit = config ? IniLimit : Math.Min(budget, stylesheet ? CssLimit : PngLimit);
                         if (file.Length > limit)
                         {
-                            result.Warnings.Add($"{relative}/{file.Name} 超出大小限制");
+                            result.Warnings.Add($"{relative}/{name} 超出大小限制");
                             continue;
                         }
                         using var stream = file.OpenRead();
@@ -86,12 +140,12 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                         }
                         if (!ValidPngHeader(bytes))
                         {
-                            result.Warnings.Add($"{relative}/{file.Name} 图片无效或尺寸过大");
+                            result.Warnings.Add($"{relative}/{name} 图片无效或尺寸过大");
                             continue;
                         }
                         var url = ImageUrl(bytes);
                         if (next.TryAdd(url, bytes)) budget -= bytes.Length;
-                        assets[Path.GetFileNameWithoutExtension(file.Name).ToLowerInvariant()] = url;
+                        assets[name[..^4].ToLowerInvariant()] = url;
                     }
                     if (assets.Count > 0 || ini.Length > 0 || css.Length > 0)
                         folders.Add(new Folder(dir.Name, ini, assets, css));
@@ -144,12 +198,12 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         foreach (var edit in JsonSerializer.Deserialize<ImageEdit[]>(json) ?? throw new JsonException())
         {
             var name = edit?.Key + ".png";
-            if (edit?.Data == null || !_pngNames.Contains(name) || result.ContainsKey(name))
+            if (edit?.Data == null || !AcceptImage(name) || result.ContainsKey(name))
                 throw new InvalidDataException("图片名称无效，请刷新皮肤。");
             var current = "";
             if (directory != null)
             {
-                var file = new FileInfo(Path.Combine(directory, name));
+                var file = new FileInfo(ImagePath(directory, name, false));
                 if (file.Exists)
                 {
                     if (file.Attributes.HasFlag(FileAttributes.ReparsePoint) || file.Length > PngLimit)
@@ -210,18 +264,13 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                         if (name == CssName)
                             File.WriteAllText(Path.Combine(staging, IniName), $"[Skin]\nBase={template}\n");
                         File.WriteAllText(Path.Combine(staging, name), text);
-                        foreach (var (fileName, data) in additions) File.WriteAllBytes(Path.Combine(staging, fileName), data);
+                        foreach (var (fileName, data) in additions) File.WriteAllBytes(ImagePath(staging, fileName, true), data);
                         Directory.Move(staging, target);
                     }
                     finally
                     {
-                        if (Directory.Exists(staging))
-                        {
-                            File.Delete(Path.Combine(staging, CssName));
-                            File.Delete(Path.Combine(staging, IniName));
-                            foreach (var key in additions.Keys) File.Delete(Path.Combine(staging, key));
-                            Directory.Delete(staging);
-                        }
+                        // 未发布的随机暂存目录只包含这次写入的文件及其子目录。
+                        if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
                     }
                     return "";
                 }
@@ -244,7 +293,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                     {
                         foreach (var (fileName, data) in edits)
                         {
-                            var target = Path.Combine(dir.FullName, fileName);
+                            var target = ImagePath(dir.FullName, fileName, true);
                             var pending = Path.Combine(dir.FullName, Path.GetRandomFileName());
                             try
                             {

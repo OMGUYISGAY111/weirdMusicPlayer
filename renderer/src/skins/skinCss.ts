@@ -19,7 +19,9 @@ export const CSS_STATES = {
 } satisfies Record<ReturnType<typeof cssState>, string>
 
 export const musicVariable = (key: keyof MusicLevels) => '--mp-' + key
-export const artVariable = (key: string) => '--mp-art-' + key
+// 路径分隔符和下划线分别编码，避免不同目录或文件名映射到同一个 CSS 变量。
+export const artVariable = (key: string) => '--mp-art-' + key.replace(/[^a-z0-9-]/g,
+  c => c === '/' ? '__' : c === '_' ? '_u' : '_x' + c.charCodeAt(0).toString(16))
 
 // 用浏览器解析语法，只从独立样式表复制允许的规则。原文永不挂到 document。
 export const CSS_PROPERTIES: ReadonlySet<string> = new Set((

@@ -190,7 +190,69 @@ Input=Circular
   draft.history(true)
   assert.equal(draft.doc.value.text, second.text)
   const full = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['art-' + (i + 1), png]))
-  assert.throws(() => insertTemplate(packed, undefined, full, template, pictures), /空位不足/)
+  const ninth = insertTemplate(packed, undefined, full, template, pictures)
+  assert.deepEqual(ninth.additions, { 'assets/art-9': png })
+  assert.ok(ninth.text.includes('assets/art-9.png'))
+  const extra = layoutDocument(ninth.text)
+  assert.equal(reservedImage(extra, undefined, 'assets/art-9'), true)
+})
+
+test('五图机械旋钮连续插入两份，图片独立，跳过已有文件、隐藏引用与 CSS，并可整体撤销', async () => {
+  const { artVariable } = await vite.ssrLoadModule('/src/skins/skinCss.ts')
+  const { packageImages } = await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')
+  const files = ['base', 'scale', 'needle', 'glass', 'light']
+  const template = parseTemplate('[Container.knob]\nWidth=90\nHeight=90\n' + files.map(name =>
+    '[Image.' + name + ']\nParent=knob\nSource=assets/knob/' + name + '.png\n').join(''))
+  const pictures = await packageImages(template, Object.fromEntries(files.map((name, index) =>
+    ['assets/knob/' + name, 'data:image/png;base64,' + Buffer.from([index]).toString('base64')])))
+  const draft = useLayoutDocument(templateBase + '[Image.hidden]\nVisible=0\nSource=assets/art-10.png', { 'assets/art-9': url })
+  const insert = () => {
+    const next = insertTemplate(draft.doc.value, undefined, draft.assets.value, template, pictures,
+      'var(' + artVariable('assets/art-11') + ')')
+    assert.ok(draft.apply(next.text, { ...draft.edits.value, ...next.additions }))
+    return Object.keys(next.additions)
+  }
+  const first = insert()
+  const second = insert()
+  assert.deepEqual(second, ['art-6', 'art-7', 'art-8', 'assets/art-12', 'assets/art-13'])
+  assert.equal(new Set([...first, ...second]).size, 10)
+  assert.deepEqual(draft.layout.value.items.filter(p => p.source).map(p => p.source), [...first, ...second])
+  draft.history()
+  assert.deepEqual(Object.keys(draft.edits.value), first)
+  draft.history(true)
+  assert.equal(draft.edits.value['assets/art-13'], pictures['assets/knob/light'])
+})
+
+test('目录素材用于普通图、条件图、灰度图、收起图和速查表，拒绝非法路径及宿主外地址', async () => {
+  const { referenceSections } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const { artVariable } = await vite.ssrLoadModule('/src/skins/skinCss.ts')
+  const ini = templateBase + `[Image.x]
+Source=Assets/旋钮/Needle.PNG
+State1When=Muted
+State1Source=assets/旋钮/light.png
+[Volume]
+PositionMap=assets/knob/map.png
+[Toggle]
+Target=box
+Source=art-1.png
+ClosedSource=assets/buttons/close.png
+[Shape.info]
+Group=box`
+  const names = ['art-1', 'assets/旋钮/needle', 'assets/旋钮/light', 'assets/knob/map', 'assets/buttons/close']
+  const valid = Object.fromEntries(names.map(k => [k, url]))
+  const assets = { ...valid, 'assets/knob/untrusted': 'file:///x', 'assets/../bad': url, 'assets/aux': url }
+  const { definitions, issues } = parseSkinFolders({ folders: [{ name: '旋钮', ini, assets }], warnings: [] })
+  assert.deepEqual(issues, [])
+  const skin = definitions[0]
+  assert.deepEqual(skin.assets, valid)
+  const [, image, volume, toggle] = skin.layout.items
+  assert.deepEqual([image.source, image.states[0].values.Source, volume.positionMap, toggle.closedSource], names.slice(1))
+  const codes = referenceSections(skin.layout.items, [], skin.assets, '').flatMap(s => s.rows.map(r => r.code))
+  assert.ok(codes.includes('var(' + artVariable(image.source) + ')'))
+  assert.notEqual(artVariable('assets/x__y'), artVariable('assets/x/y'))
+  for (const bad of ['../x', 'assets/../bad', 'assets/a//b', 'assets/con', 'assets/COM1/x', 'assets/a\\b', 'assets/a:b',
+    'assets/x.png', 'assets/a/./b', 'file:///a', '/assets/a', 'assets/' + 'a'.repeat(160), 'assets/' + 'd/'.repeat(9) + 'x'])
+    assert.throws(() => layoutDocument(templateBase + '[Image.x]\nSource=' + bad + '.png'), /source/i)
 })
 
 test('嵌套封装保持父级，透明度为零仍能恢复，拒绝跨父级选择和异常元数据', async () => {

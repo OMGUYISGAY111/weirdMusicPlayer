@@ -138,7 +138,19 @@ export function isLayoutFeature(kind: Part): kind is keyof typeof features {
   return Object.hasOwn(features, kind)
 }
 export const DECORATIONS = ['art-1', 'art-2', 'art-3', 'art-4', 'art-5', 'art-6', 'art-7', 'art-8'] as const
-type Decoration = typeof DECORATIONS[number]
+export type AssetPath = `assets/${string}`
+export type Decoration = typeof DECORATIONS[number] | AssetPath
+
+// 素材键统一省去 .png，使用小写和正斜杠。宿主在文件系统边界独立复核。
+export function isAssetPath(key: string): key is AssetPath {
+  if (!key.startsWith('assets/') || key.length > 160) return false
+  const parts = key.split('/')
+  return parts.length <= 10 && parts.slice(1).every(part =>
+    /^[a-z0-9_\-\u4e00-\u9fff]+$/.test(part) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(part))
+}
+export function isDecoration(key: string | undefined): key is Decoration {
+  return !!key && (DECORATIONS.some(k => k === key) || isAssetPath(key))
+}
 
 export const EASINGS = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const
 interface Motion {
@@ -382,7 +394,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       warn(String(error) + '，已忽略连续输入')
     }
     const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
-    const positionMap = supportsPositionMap(kind) || input?.mode === 'Map' ? DECORATIONS.find(key => key === map) : undefined
+    const positionMap = (supportsPositionMap(kind) || input?.mode === 'Map') && isDecoration(map) ? map : undefined
     if (map && !positionMap) {
       const reason = '仅限进度、音量和灰度输入，请选择装饰图 PNG'
       if (!warn) f.invalid('positionmap', reason)
@@ -398,7 +410,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const src = f.values.get('source')?.toLowerCase().replace(/\.png$/, '')
     const hotspot = f.flag('hotspot', false)
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
-    const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : DECORATIONS.find(asset => asset === src)
+    const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : isDecoration(src) ? src : undefined
     if (PART_DEFINITIONS[kind].requiresImage && !source) f.invalid('source')
     const rotation = f.numeric(NUMERIC_FIELDS.Rotation)
     if ((kind === 'surface' || kind === 'container') && rotation) f.invalid('rotation')
@@ -427,7 +439,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       y: closedY ? f.number('closedy', crop ? -MAX_LAYOUT_SIZE : 0, crop ? area.height : area.height - box.height) : y,
     } : undefined
     const alternate = target && f.values.get('closedsource')?.toLowerCase().replace(/\.png$/, '')
-    const closedSource = DECORATIONS.find(asset => asset === alternate)
+    const closedSource = isDecoration(alternate) ? alternate : undefined
     if (alternate && !closedSource) f.invalid('closedsource')
     const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined

@@ -8,6 +8,7 @@ import { artworkKey, decodeArtwork, type ArtworkSizes } from './artwork'
 import { COLOR_VARIABLES, type SkinAssets } from './external'
 import type { Skin } from './types'
 import type { SkinPlayer } from './usePlayer'
+import { imageFields, layerImage, isAssetPath } from './layout'
 import LayoutPlayer from './LayoutPlayer.vue'
 
 const props = defineProps<{ skin: Skin; player: SkinPlayer; cssEnabled?: boolean; desktop?: boolean; draftCss?: string; editing?: boolean; editKey?: string }>()
@@ -37,7 +38,25 @@ const view = computed(() => {
 // 只解码当前皮肤。单张损坏时保留对应的原控件，过期请求不能覆盖新皮肤。
 const artwork = shallowRef<SkinAssets>({})
 provide(artworkKey, artwork)
-watch(() => props.skin.kind === 'external' ? props.skin.assets : undefined, async (assets, _, cleanup) => {
+// 素材目录也可放备用图。只解码布局或 CSS 引用的目录图片，图库缩略图由浏览器按需加载。
+const skinAssets = computed(() => props.skin.kind === 'external' ? props.skin.assets : undefined)
+const usedPaths = computed(() => {
+  const skin = props.skin
+  if (skin.kind !== 'external') return ''
+  const used = new Set<string>()
+  for (const item of skin.layout?.items ?? []) {
+    for (const field of imageFields()) {
+      const key = layerImage(item, field)
+      if (key && isAssetPath(key)) used.add(key)
+    }
+  }
+  const css = props.draftCss ?? skin.css
+  if (css) for (const key of Object.keys(skin.assets ?? {})) {
+    if (isAssetPath(key) && css.includes(artVariable(key))) used.add(key)
+  }
+  return [...used].sort().join(' ')
+})
+watch([skinAssets, usedPaths], async ([assets, paths], _, cleanup) => {
   artwork.value = {}
   emit('artworkSizes', {})
   if (!assets || typeof Image === 'undefined') return
@@ -45,7 +64,9 @@ watch(() => props.skin.kind === 'external' ? props.skin.assets : undefined, asyn
   cleanup(() => { cancelled = true })
   const loaded: Record<string, string> = {}
   const sizes: ArtworkSizes = {}
+  const used = new Set(paths.split(' '))
   await Promise.all(Object.entries(assets).map(async ([key, url]) => {
+    if (!url || (isAssetPath(key) && !used.has(key))) return
     try {
       const image = await decodeArtwork(url, key === 'cover-mask')
       sizes[key as keyof SkinAssets] = { width: image.naturalWidth, height: image.naturalHeight }

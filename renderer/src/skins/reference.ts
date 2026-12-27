@@ -12,7 +12,7 @@ import { COLLECTIONS, ROW_DIRECTIONS, ROW_ACTIONS, ROW_COLORS, ROW_FIELDS, ROW_P
 import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
-import { ASSET_KEYS, COLOR_VARIABLES, type SkinAssets } from './external'
+import { assetKeys, COLOR_VARIABLES, type SkinAssets } from './external'
 import { numericOutputs, actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
@@ -28,12 +28,13 @@ const variable = (key: string, hint: string, fallback = '') => entry(`var(${key}
 
 // 从解析器、编辑器和当前草稿生成。示例只展示组合方式，不参与校验。
 export function referenceSections(items: SkinPart[], parts: string[], assets: SkinAssets, selected: string, computedVars: Record<string, string> = {}) {
+  const keys = assetKeys(assets)
   const groups = groupsFor(items)
   const target = partSelector(selected) || partSelector('')
   const group = groups[0] ?? '组名'
   const known = new Set([
     DRAWER_PROGRESS, ...Object.keys(PLAYBACK_VARIABLES), ...MUSIC_CHANNELS.map(musicVariable),
-    ...Object.values(COLOR_VARIABLES), ...ASSET_KEYS.map(artVariable),
+    ...Object.values(COLOR_VARIABLES), ...keys.map(artVariable),
   ])
   const sections = [
     {
@@ -130,7 +131,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
     },
     {
       title: '条件属性', css: false,
-      note: `单层最多 ${STATE_SLOTS.length} 条。编号小的优先，每个属性独立判断。条件图片沿用 art-N.png。状态位移移动点击区。`,
+      note: `单层最多 ${STATE_SLOTS.length} 条。编号小的优先，每个属性独立判断。条件图片可用 assets/ 子目录下的 PNG 或原有装饰图。状态位移移动点击区。`,
       rows: [
         entry('State1When=Muted', '静音时应用第一条，可换用「条件」中的名称'),
         ...stateFields.map(field => entry(stateKey(1, field) + '=', STATE_FIELDS[field])),
@@ -207,7 +208,8 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
         ...[...FONT_FIELDS, ...BASE_FIELDS].map(f => entry(f.key + '=' + f.example, fieldHint(f))),
         ...textSources.map(key => entry('TextBind=' + key, '文本图层 · ' + TEXT_SOURCES[key].name + '，无数据时显示 Text')),
-        entry('Source=art-1.png', '图片图层 · 需提供同名文件'),
+        entry('Source=art-1.png', '图片图层 · 原有装饰图仍可使用'),
+        entry('Source=assets/knob/base.png', '独立素材 · 皮肤目录内 PNG，使用 / 分隔，支持中文、英文字母、数字、下划线和短横线。状态图、收起图与灰度图也可使用。'),
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
@@ -232,7 +234,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       note: '配色取自 [Colors]。图片用在 background-image 等属性里，只有成功解码的素材才会发布变量。',
       rows: [
         ...Object.entries(COLOR_VARIABLES).map(([key, name]) => variable(name, '[Colors] ' + key + (key === 'OverlayOpacity' ? ' · 百分比' : ' · 颜色'))),
-        ...ASSET_KEYS.map(key => variable(artVariable(key), key + '.png · ' + (assets[key] ? '已提供' : '未提供'))),
+        ...keys.map(key => variable(artVariable(key), key + '.png · ' + (assets[key] ? '已提供' : '未提供'))),
       ],
     },
     {

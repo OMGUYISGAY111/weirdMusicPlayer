@@ -23,6 +23,26 @@ export async function decodeArtwork(url: string, mask = false) {
   return image
 }
 
+// 单图换图和素材库批量导入执行相同的尺寸检查与真实解码。
+export async function readPng(png: File) {
+  try {
+    if (png.size > 8 * 1024 * 1024) throw new Error()
+    const bytes = new DataView(await png.slice(0, 24).arrayBuffer())
+    if (bytes.getUint32(0) !== 0x89504e47 || bytes.getUint32(4) !== 0x0d0a1a0a ||
+        bytes.getUint32(16) > 4096 || bytes.getUint32(20) > 4096) throw new Error()
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = reject
+      reader.readAsDataURL(png.slice(0, png.size, 'image/png'))
+    })
+    await decodeArtwork(data)
+    return data
+  } catch {
+    throw Error(png.name + ' 需要有效 PNG，最大 8 MiB、4096 × 4096。')
+  }
+}
+
 export const artworkKey: InjectionKey<ShallowRef<SkinAssets>> = Symbol('skin-artwork')
 export function useArtwork() {
   // 公共面板和默认插槽以外的控件不依赖皮肤提供者。

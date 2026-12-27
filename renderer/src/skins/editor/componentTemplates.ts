@@ -2,7 +2,7 @@ import { exposures } from '../components'
 import { imageDefault } from './componentParts'
 import { artVariable } from '../skinCss'
 import { decodeArtwork } from '../artwork'
-import { DECORATIONS, imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
+import { DECORATIONS, isDecoration, type Decoration, imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
 import { appendSection, layerPlacement, newLayerKey, sectionsFor, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
 import type { IniSections, SkinAssets } from '../external'
@@ -62,8 +62,7 @@ export function parseTemplate(ini: string) {
     const entries = exposures(section)
     for (const field of imageFields()) {
       const initial = imageDefault(entries, field)
-      const key = DECORATIONS.find(k => k === initial)
-      if (key) images.add(key)
+      if (isDecoration(initial)) images.add(initial)
     }
   }
   return { sections, items, root: roots[0], images }
@@ -119,6 +118,14 @@ export function reservedImage(doc: LayoutDocument, css: string | undefined, id: 
   })
 }
 
+// 先复用旧皮肤的空位，再自动扩展到独立目录。已存在的文件、隐藏图层和组件默认图都不能覆盖。
+export function nextDecoration(assets: SkinAssets, additions: SkinAssets, reserved: (key: string) => boolean): Decoration {
+  for (let i = 0; ; i++) {
+    const key: Decoration = i < DECORATIONS.length ? DECORATIONS[i] : `assets/art-${i + 1}`
+    if (!assets[key] && !additions[key] && !reserved(key)) return key
+  }
+}
+
 export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefined, assets: SkinAssets, template: Template,
   pictures?: SkinAssets, css?: string) {
   const { root, items, sections, images } = template
@@ -131,8 +138,7 @@ export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefine
     }
     const data = pictures[image]
     if (typeof data !== 'string' || !data.startsWith('data:image/png;base64,')) throw Error('组件素材缺失或无效')
-    const key = DECORATIONS.find(k => !assets[k] && !additions[k] && !reservedImage(doc, css, k))
-    if (!key) throw Error('装饰图空位不足，未插入组件。请先整理皮肤素材。')
+    const key = nextDecoration(assets, additions, k => reservedImage(doc, css, k))
     additions[key] = data
     remap.set(image, key)
   }

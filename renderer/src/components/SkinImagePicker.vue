@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { decodeArtwork } from '@/skins/artwork'
+import { readPng } from '@/skins/artwork'
 import type { SkinAssets } from '@/skins/external'
-import { PART_DEFINITIONS, DECORATIONS, type SkinLayout, type ImageSlot, type SkinPart } from '@/skins/layout'
+import { PART_DEFINITIONS, isDecoration, type SkinLayout, type ImageSlot, type SkinPart } from '@/skins/layout'
 import { imageSlots, isImageField, slotAsset, type Slot } from '@/skins/layoutEdit'
 
 const props = defineProps<{
@@ -32,9 +32,12 @@ const canRestore = computed(() => {
 const inherited = computed(() => slot.value === 'closedSource' && !key.value ? props.item?.source : undefined)
 const previewKey = computed(() => key.value ?? inherited.value)
 const image = computed(() => previewKey.value && props.assets[previewKey.value])
-const choices = computed(() => Object.entries(props.assets))
+const choices = computed(() => Object.entries(props.assets).filter((pair): pair is [string, string] => !!pair[1]))
+const query = ref('')
+const matches = computed(() => choices.value.filter(([name]) => (name + '.png').includes(query.value.toLowerCase().trim())))
 function useExisting(name: string, url: string) {
-  const src = DECORATIONS.find(k => k === name)
+  const src = isDecoration(name) ? name : undefined
+  query.value = ''
   emit('choose', slot.value, url, src)
   gallery.value = false
 }
@@ -46,21 +49,11 @@ async function load(event: Event) {
   const target = slot.value
   emit('reading', true)
   try {
-    if (png.size > 8 * 1024 * 1024) throw new Error()
-    const bytes = new DataView(await png.slice(0, 24).arrayBuffer())
-    if (bytes.getUint32(0) !== 0x89504e47 || bytes.getUint32(4) !== 0x0d0a1a0a ||
-        bytes.getUint32(16) > 4096 || bytes.getUint32(20) > 4096) throw new Error()
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = reject
-      reader.readAsDataURL(png.slice(0, png.size, 'image/png'))
-    })
-    await decodeArtwork(data)
+    const data = await readPng(png)
     emit('choose', target, data)
     gallery.value = false
-  } catch {
-    emit('error', '请选择有效的 PNG，最大 8 MiB、4096 × 4096。')
+  } catch (error) {
+    emit('error', (error as Error).message)
   } finally { emit('reading', false) }
 }
 </script>
@@ -87,10 +80,12 @@ async function load(event: Event) {
       </div>
     </div>
     <input ref="file" type="file" hidden accept=".png,image/png" @change="load" />
+    <input v-if="gallery" v-model="query" type="search" placeholder="搜索素材名或目录" aria-label="搜索已有素材" />
     <div v-if="gallery" class="gallery">
-      <button v-for="[name, url] in choices" :key="name" :title="name + '.png'" class="thumbnail"
-        :aria-pressed="image === url" @click="useExisting(name, url)">
-        <img :src="url" :alt="name" />
+      <span v-if="!matches.length">没有匹配的素材</span>
+      <button v-for="[name, url] in matches" :key="name" :title="name + '.png'" class="thumbnail"
+        :aria-pressed="isImageField(slot) ? previewKey === name : image === url" @click="useExisting(name, url)">
+        <img loading="lazy" :src="url" :alt="name" />
       </button>
     </div>
     <div class="hint">
@@ -106,7 +101,7 @@ async function load(event: Event) {
 
 <style scoped>
 .picture { display: grid; gap: 7px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--mp-border); font-size: 12px; }
-select, button { min-width: 0; width: 100%; font: inherit; color: inherit; border-radius: 7px; padding: 5px 4px; background-color: var(--mp-bg); border: 1px solid var(--mp-border); }
+input[type=search], select, button { min-width: 0; width: 100%; font: inherit; color: inherit; border-radius: 7px; padding: 5px 4px; background-color: var(--mp-bg); border: 1px solid var(--mp-border); }
 .switch-images { display: flex; gap: 4px; }
 .switch-images [aria-pressed=true] { color: var(--mp-accent); border-color: currentColor; background: var(--mp-accent-soft); }
 .image-row { display: grid; grid-template-columns: 48px 1fr; gap: 8px; align-items: center; }
@@ -116,6 +111,7 @@ select, button { min-width: 0; width: 100%; font: inherit; color: inherit; borde
 .toggle-gallery, .restore { color: var(--mp-accent); padding: 3px 0; background: transparent; border: 0; width: auto; }
 .toggle-gallery { display: block; margin-inline: auto; }
 .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; max-height: 145px; overflow: auto; }
+.gallery > span { grid-column: 1 / -1; }
 .gallery [aria-pressed=true] { border-color: var(--mp-accent); }
 .hint { display: flex; align-items: center; justify-content: space-between; color: var(--mp-dim); overflow-wrap: anywhere; }
 </style>

@@ -262,19 +262,60 @@ internal static class DesktopChecks
               el.dispatchEvent(new Event(type, {bubbles:true}))
             }
             """);
+        void CheckAssetPaths()
+        {
+            var library = new SkinLibrary(Path.Combine(folder, "独立素材测试"));
+            library.Scan("art-1");
+            var data = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(background));
+            string Edit(string key, string original = "") =>
+                System.Text.Json.JsonSerializer.Serialize(new[] { new { Key = key, Original = original, Data = data } });
+            const string key = "assets/knob/指针";
+            const string ini = "[Window]\nWidth=620\nHeight=200\n[Play]\n[Image.hand]\nSource=assets/knob/指针.png";
+            Check(library.SaveLayout("素材", true, "", ini, Edit(key)) == "" &&
+                library.SaveLayout("素材/variants/mini", true, "", ini, Edit(key)) == "", "新建皮肤与子皮肤均可写入分目录 PNG");
+            var skin = library.Scan("art-1").Folders.Single();
+            Check(skin.Assets[key] == skin.Variants.Single().Assets[key] && library.FindImage(skin.Assets[key]) != null,
+                "主副皮肤各自引用素材，重复内容复用图片快照");
+            Check(library.SaveLayout("素材", false, ini, ini, Edit(key)) != "" &&
+                library.SaveLayout("素材", false, ini, ini, Edit(key, skin.Assets[key])) == "", "目录素材保留磁盘变更检查");
+            foreach (var bad in new[] { "assets/../outside", "assets//x", "assets/./x", "assets/NUL", "assets/f:stream",
+                "assets\\escape", "assets/aux/file", "assets/x.png", "C:/outside", "other/image", "assets/" + new string('a', 160) })
+                Check(library.SaveLayout("素材", false, ini, ini, Edit(bad)) != "", $"拒绝非法素材名 {bad[..Math.Min(30, bad.Length)]}");
+            Check(library.SaveLayout("素材", false, ini, new string('中', SkinLibrary.IniLimit / 3 + 1)) != "",
+                "INI 仍按 UTF-8 字节数限制大小");
+            var link = Path.Combine(library.EnsureFolder(), "素材", "assets", "link");
+            try { Directory.CreateSymbolicLink(link, folder); }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+            {
+                Console.WriteLine("SKIP: 无法创建测试链接 " + e.Message);
+                return;
+            }
+            try
+            {
+                Check(!library.Scan("art-1").Folders.Single().Assets.ContainsKey("assets/link/background") &&
+                    library.SaveLayout("素材", false, ini, ini, Edit("assets/link/injected")) != "" &&
+                    !File.Exists(Path.Combine(folder, "injected.png")), "不跟随目录链接读取或写入图片");
+            }
+            finally { Directory.Delete(link); }
+        }
         async Task CheckComponents()
         {
+            CheckAssetPaths();
             await SetUpInputs();
             var library = form.Options.Skins.EnsureFolder();
             var source = Directory.CreateDirectory(Path.Combine(library, "旋钮来源")).FullName;
             var target = Directory.CreateDirectory(Path.Combine(library, "旋钮目标")).FullName;
-            File.Copy(Path.Combine("tools", "ui-check", "component-knob.ini"), Path.Combine(source, "skin.ini"));
-            WritePng(Path.Combine(source, "art-1.png"), 4, 45, Color.MediumSeaGreen);
+            var knob = File.ReadAllText(Path.Combine("tools", "ui-check", "component-knob.ini"))
+                .Replace("art-1.png", "assets/旋钮/needle.png");
+            File.WriteAllText(Path.Combine(source, "skin.ini"), knob);
+            Directory.CreateDirectory(Path.Combine(source, "assets", "旋钮"));
+            WritePng(Path.Combine(source, "assets", "旋钮", "needle.png"), 4, 45, Color.MediumSeaGreen);
             var occupied = Path.Combine(target, "art-1.png");
             WritePng(occupied, 1, 1, Color.RoyalBlue);
+            for (var i = 2; i < 8; i++) File.Copy(occupied, Path.Combine(target, $"art-{i}.png"));
             var before = File.ReadAllBytes(occupied);
             var ini = Path.Combine(target, "skin.ini");
-            File.WriteAllText(ini, "[Window]\nWidth=620\nHeight=200\n[Play]\n[More]\nX=560\n");
+            File.WriteAllText(ini, "[Window]\nWidth=620\nHeight=200\n[Play]\n[More]\nX=560\n;" + new string('字', 6000) + "\n");
             await Click(".refresh-skins");
             await PickSkin("封装");
             await Click(".edit-layout");
@@ -347,10 +388,11 @@ internal static class DesktopChecks
                 "从轴心选回父容器");
             await Click(".layout-editor .undo");
             await Wait("""!document.querySelector('.design [data-part="container.meter"]')""");
-            for (int i = 0; i < 2; ++i)
+            string[] slots = ["art-8.png", "assets/art-9.png"];
+            foreach (var slot in slots)
             {
                 await Js("""inputValue('select.add', 'custom:测试旋钮', 'change')""");
-                await Wait($"document.querySelector('.instance .hint')?.innerText.includes('art-{i + 2}.png')");
+                await Wait($"document.querySelector('.instance .hint')?.innerText.includes('{slot}')");
             }
             // 本机组件库只用于插入，已生成实例的默认图片不能依赖模板仍然存在。
             await Click(".templates summary");
@@ -363,7 +405,7 @@ internal static class DesktopChecks
             await Click(".save-layout");
             await Wait("!document.querySelector('.layout-editor')");
             Check(before.SequenceEqual(File.ReadAllBytes(occupied)), "跨皮肤添加两个实例保留目标皮肤已有的 art-1.png");
-            foreach (var slot in new[] { "art-2.png", "art-3.png" })
+            foreach (var slot in slots)
             {
                 using var image = new Bitmap(Path.Combine(target, slot));
                 Check(image.Size == new Size(4, 45) && image.GetPixel(1, 1).ToArgb() == Color.MediumSeaGreen.ToArgb(),
@@ -377,13 +419,17 @@ internal static class DesktopChecks
                     $"document.querySelector('.instance [aria-label=起始角度]').value === '{angle}' && " +
                     "document.querySelector('.instance .thumbnail img')?.naturalWidth > 0");
             }
-            await Inspect("container.component", "art-2", -135);
+            await Inspect("container.component", "art-8", -135);
             await Inspect("container.component-1", "art-1", -80);
             await Click(".reset-component");
             await Click(".save-layout");
             await Wait("!document.querySelector('.layout-editor')");
             await Click(".edit-layout");
-            await Inspect("container.component-1", "art-3", -135);
+            await Inspect("container.component-1", "assets/art-9", -135);
+            await Click(".instance .toggle-gallery");
+            await Js("""inputValue('.instance [aria-label=搜索已有素材]', 'assets/')""");
+            await Wait("""document.querySelectorAll('.instance .gallery button').length === 1 && !!document.querySelector('.instance .gallery [title="assets/art-9.png"]')""");
+            Check(new FileInfo(ini).Length > 16384, "超过 16 KiB 的皮肤可保存并重开，图库能按目录筛选第九张图");
             Check(await Js("document.querySelector('.instance .thumbnail img')?.src.startsWith('skin://images/')") &&
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
@@ -1850,7 +1896,7 @@ internal static class DesktopChecks
         Check(File.Exists(Path.Combine(form.Options.Skins.EnsureFolder(), "布局测试", "skin.ini")) &&
             form.Options.Skins.SaveLayout("..", true, "", "x") != "" &&
             form.Options.Skins.SaveLayout("布局测试", true, "", "x") != "" &&
-            form.Options.Skins.SaveLayout("布局测试", false, "", new string('中', 5500)) != "",
+            form.Options.Skins.SaveLayout("布局测试", false, "", new string('中', SkinLibrary.IniLimit / 3 + 1)) != "",
             "内置模板另存布局，拒绝目录穿越、同名副本与超长 INI");
         await CheckComponents();
     }

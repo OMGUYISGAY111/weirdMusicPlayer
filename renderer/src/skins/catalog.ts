@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { host } from '@/bridge/host'
-import { ASSET_KEYS, externalSkinId, parseSkinFolders, variantFolder, variantId, variantKey, VARIANT_NAME_ERROR, type SkinAssets } from './external'
+import { ASSET_KEYS, assetKeys, externalSkinId, parseSkinFolders, variantFolder, variantId, variantKey, VARIANT_NAME_ERROR, type SkinAssets } from './external'
 import { DEFAULT_SKIN, isBuiltinSkinId, PLAYER_SKINS } from './registry'
 import type { BuiltinSkin, BuiltinSkinId, ExternalSkin, ExternalSkinDefinition, ExternalSkinId, Skin, SkinId } from './types'
 
@@ -104,7 +104,7 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
     skin?: Skin, images: SkinAssets = {}) {
     const existing = skin?.kind === 'external' ? skin : undefined
     const original = existing?.source?.[key] ?? ''
-    const edits = ASSET_KEYS.filter(k => images[k]).map(k => ({
+    const edits = assetKeys(images).filter(k => images[k]).map(k => ({
       Key: k, Original: existing?.assets?.[k] ?? '', Data: images[k],
     }))
     const error = key === 'ini'

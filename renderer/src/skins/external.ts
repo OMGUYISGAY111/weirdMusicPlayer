@@ -2,7 +2,7 @@ import type { host } from '../bridge/host'
 import { DEFAULT_SKIN, isBuiltinSkinId } from './registry'
 import { MAIN_SKIN } from './types'
 import type { ExternalSkinDefinition, ExternalSkinId, Skin, SkinFamily } from './types'
-import { DECORATIONS, imageFields, layerImage, isHexColor, parseLayout } from './layout'
+import { DECORATIONS, isAssetPath, type AssetPath, imageFields, layerImage, isHexColor, parseLayout } from './layout'
 import { compileSkinCss } from './skinCss'
 import { BUTTON_ASSETS } from './artwork'
 
@@ -10,7 +10,12 @@ export const ASSET_KEYS = [
   ...BUTTON_ASSETS,
   'background', 'cover-mask', 'volume-track', 'volume-thumb', 'progress-track', 'progress-fill', 'progress-thumb', ...DECORATIONS,
 ] as const
-export type SkinAssets = Partial<Record<typeof ASSET_KEYS[number], string>>
+export type SkinAssets = Partial<Record<typeof ASSET_KEYS[number] | AssetPath, string>>
+
+// 固定用途始终可选；assets/ 下只列出这款皮肤实际提供的图片。
+export function assetKeys(assets: Record<string, unknown>): (keyof SkinAssets)[] {
+  return [...ASSET_KEYS, ...Object.keys(assets).filter(isAssetPath).sort()]
+}
 
 type Scan = Awaited<ReturnType<typeof host.listSkins>>
 
@@ -105,7 +110,7 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
       return
     }
     const assets: SkinAssets = {}
-    for (const name of ASSET_KEYS) {
+    for (const name of assetKeys(folder.assets)) {
       const url = folder.assets[name]
       if (/^skin:\/\/images\/[0-9a-f]{64}$/.test(url)) assets[name] = url
     }

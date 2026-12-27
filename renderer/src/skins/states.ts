@@ -3,7 +3,7 @@ import { FONT_FIELDS, readFontField, type TextState } from './typography'
 import type { IniSection } from './external'
 import type { SkinPlayer } from './usePlayer'
 import { conditionNamed, matchesCondition, type Condition } from './interactions'
-import { DECORATIONS, PART_DEFINITIONS, hasTypography, type SkinPart } from './layout'
+import { isDecoration, PART_DEFINITIONS, hasTypography, type SkinPart } from './layout'
 import { isButtonArt } from './artwork'
 
 export const STATE_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8] as const
@@ -67,7 +67,7 @@ export function readStates(kind: SkinPart['kind'], f: Reader, warn?: (message: s
         if (!supportsState(kind, field, inline)) f.invalid(name, '此图层不支持该状态属性')
         if (field === 'Source') {
           const src = section.get(name)!.toLowerCase().replace(/\.png$/, '')
-          values.Source = DECORATIONS.find(asset => asset === src) ?? f.invalid(name, '请使用装饰图素材')
+          values.Source = isDecoration(src) ? src : f.invalid(name, '请使用装饰图素材')
         } else if (field === 'Enabled') values.Enabled = f.flag(name, true)
         else {
           const text = stateFonts.find(t => t.key === field)
