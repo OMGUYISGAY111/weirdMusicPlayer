@@ -20,7 +20,7 @@ async function openScale() {
 </script>
 
 <template>
-  <div class="desktop-bar" data-desktop-surface role="group" aria-label="桌面播放器窗口">
+  <div class="desktop-bar" :class="{ scaling }" data-desktop-surface role="group" aria-label="桌面播放器窗口">
     <div class="grip" title="按住拖动窗口" @mousedown.left.prevent="host.dragDesktopWindow()">
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M5 3h.1M10 3h.1M5 8h.1M10 8h.1M5 13h.1M10 13h.1" stroke-width="2.6" />
@@ -72,6 +72,8 @@ async function openScale() {
   color: var(--mp-dim);
   font-size: 12px;
 }
+/* 保留工具条的测量位置，避免按钮透过缩放面板。 */
+.desktop-bar.scaling { opacity: 0; }
 .grip { display: flex; align-items: center; gap: 6px; width: 142px; min-width: 0; height: 28px; cursor: move; }
 .grip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grip .failed { color: var(--mp-danger); }
@@ -86,8 +88,13 @@ button { width: 28px; height: 28px; flex: none; }
   padding: 0;
   border: 1px solid var(--mp-border);
   border-radius: 16px;
-  background: var(--mp-panel);
+  background: color-mix(in srgb, var(--mp-panel) 66%, transparent);
+  backdrop-filter: blur(2px);
   color: var(--mp-text);
+}
+.scale-panel:has(input[type=range]:active) {
+  background: color-mix(in srgb, var(--mp-panel) 32%, transparent);
+  text-shadow: 0 0 2px var(--mp-panel), 0 0 4px var(--mp-panel);
 }
 .scale-panel::backdrop { background: transparent; }
 .scale-panel .skin-scale { padding: 6px 14px 6px 18px; }

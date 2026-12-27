@@ -758,13 +758,21 @@ internal static class DesktopChecks
             }
             async Task CheckAnchored(Rectangle bar)
             {
-                // 等待宿主完成裁切与移动，避免只检查到输入框刚更新的那一帧。
-                await Task.Delay(250);
-                var panel = await ScreenBox(".scale-panel");
+                // 窗口移动与 CEF 重绘跨进程，检查连续两次稳定的屏幕位置。
                 var area = Screen.FromControl(form).WorkingArea;
-                int x = Math.Clamp(bar.Left + (bar.Width - panel.Width) / 2, area.Left, area.Right - panel.Width);
-                int y = Math.Clamp(bar.Top + (bar.Height - panel.Height) / 2, area.Top, area.Bottom - panel.Height);
-                Check(Math.Abs(panel.Left - x) <= 2 && Math.Abs(panel.Top - y) <= 2,
+                var panel = await ScreenBox(".scale-panel");
+                int x = 0, y = 0;
+                bool aligned = false;
+                for (int i = 0; i < 20 && !aligned; i++)
+                {
+                    await Task.Delay(100);
+                    var previous = panel;
+                    panel = await ScreenBox(".scale-panel");
+                    x = Math.Clamp(bar.Left + (bar.Width - panel.Width) / 2, area.Left, area.Right - panel.Width);
+                    y = Math.Clamp(bar.Top + (bar.Height - panel.Height) / 2, area.Top, area.Bottom - panel.Height);
+                    aligned = panel == previous && Math.Abs(panel.Left - x) <= 2 && Math.Abs(panel.Top - y) <= 2;
+                }
+                Check(aligned,
                     $"长滑杆对齐打开前的工具条，靠边时留在工作区内，工具条 {bar}，滑杆 {panel}，预期 ({x},{y})");
             }
             await Visible(".desktop-bar .grip");
@@ -774,14 +782,26 @@ internal static class DesktopChecks
             await MouseClick(zoomButton);
             await Visible(zoomSlider);
             await Wait("document.querySelector('#desktop-skin-scale').value === '75'");
-            await Capture("desktop-scale", ".scale-panel");
             await CheckAnchored(initialBar);
+            await Capture("desktop-scale", ".scale-panel");
             var previewBounds = form.Bounds;
             Check(await Js("""
                 (() => {
                   const slider = document.querySelector('#desktop-skin-scale')
                   const rect = slider.getBoundingClientRect()
                   window.scaleRect = [rect.left, rect.top, rect.width].join()
+                  const panel = slider.closest('.scale-panel')
+                  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+                  window.panelAlpha = () => {
+                    ctx.clearRect(0, 0, 1, 1)
+                    ctx.fillStyle = getComputedStyle(panel).backgroundColor
+                    ctx.fillRect(0, 0, 1, 1)
+                    return ctx.getImageData(0, 0, 1, 1).data[3]
+                  }
+                  window.restAlpha = panelAlpha()
+                  slider.addEventListener('mousedown', () => { window.dragAlpha = panelAlpha() }, { once: true })
+                  if (getComputedStyle(document.querySelector('.desktop-bar')).opacity !== '0' ||
+                      getComputedStyle(panel).opacity !== '1' || restAlpha <= 0 || restAlpha >= 255) return false
                   return rect.width > 350 && document.activeElement === slider && !document.querySelector('.settings-card')
                 })()
                 """), "单个工具条按钮打开独立长滑杆并获得焦点");
@@ -794,6 +814,9 @@ internal static class DesktopChecks
                     Math.abs(width - Math.min(580 * value / 100, innerWidth)) < 1
                 })()
                 """);
+            Check(await Js("window.dragAlpha > 0 && dragAlpha < restAlpha && panelAlpha() === restAlpha"),
+                "长滑杆仅底板半透明，按住时更透明，松开恢复");
+            await Capture("desktop-scale-overlap", ".scale-panel");
             await MouseClick(".scale-panel .skin-scale button");
             await Wait("document.querySelector('#desktop-skin-scale').value === '100'");
             await Scale(50);
@@ -808,6 +831,8 @@ internal static class DesktopChecks
             await Scale(95);
             await MouseClick(".scale-panel [aria-label=关闭皮肤缩放]");
             await Visible(zoomButton);
+            Check(await Js("getComputedStyle(document.querySelector('.desktop-bar')).opacity === '1'"),
+                "收起滑杆后工具条恢复不透明");
             await Menu("settings");
             await Wait("document.querySelector('#skin-scale').value === '95'");
             await PickSkin("经典简约");
