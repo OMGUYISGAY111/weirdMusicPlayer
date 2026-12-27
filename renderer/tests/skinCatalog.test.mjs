@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createPinia } from 'pinia'
 import { createServer } from 'vite'
-import { effectScope, h, isProxy, nextTick, reactive, ref } from 'vue'
+import { computed, effectScope, h, isProxy, nextTick, reactive, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 // 让 Vite 加载实际注册表及 Vue 组件，测试与客户端共用同一组内置皮肤。
@@ -1046,6 +1046,53 @@ test('条件按播放快照筛选手势，保留原绑定，播放键始终可�
 const key = 'music-player.skin.v1'
 const vinyl = { id: 'external:vinyl', label: '黑胶', desktopWidth: 560, base: 'aqua' }
 const url = 'skin://images/' + 'a'.repeat(64)
+
+test('画布按实际倍率拖动，取消不留历史，连续移动只撤销一次，微调沿用同一文档', async () => {
+  const { useLayoutCanvas } = await vite.ssrLoadModule('/src/skins/editor/useLayoutCanvas.ts')
+  const draft = useLayoutDocument(templateBase + '[Label.a]\nText=A\nX=80\nY=40\nWidth=120')
+  const items = computed(() => draft.layout.value.items)
+  const item = computed(() => items.value.find(p => p.key === 'label.a'))
+  let captured
+  const frame = {
+    getBoundingClientRect: () => ({ width: 320, height: 90, top: 0, left: 0 }),
+    focus() {},
+    setPointerCapture(id) { captured = id },
+    hasPointerCapture(id) { return captured === id },
+    releasePointerCapture() { captured = undefined },
+  }
+  const canvas = useLayoutCanvas(draft, {}, {
+    board: ref(), frame: ref(frame), items, item, extra: ref([]), saving: ref(false),
+    select: key => assert.equal(key, 'label.a'), change: text => draft.apply(text),
+  })
+  const pointer = (clientX, pointerId = 1) => ({
+    button: 0, pointerId, clientX, clientY: 25,
+    target: { dataset: {}, closest: () => ({ dataset: { part: 'label.a' } }) },
+  })
+  canvas.begin(pointer(45))
+  canvas.move(pointer(55))
+  assert.equal(item.value.x, 100)
+  canvas.finish(true, pointer(55, 2))
+  assert.equal(captured, 1)
+  canvas.finish(true, pointer(55))
+  assert.equal(captured, undefined)
+  assert.equal(item.value.x, 80)
+  assert.equal(draft.canUndo.value, false)
+
+  canvas.snap.value = true
+  canvas.begin(pointer(45))
+  canvas.move(pointer(51))
+  canvas.move(pointer(56))
+  canvas.finish(false, pointer(56))
+  assert.equal(item.value.x, 104)
+  assert.equal(canvas.interacting.value, false)
+  canvas.nudge({ key: 'ArrowLeft', shiftKey: true, preventDefault() {} })
+  assert.equal(item.value.x, 94)
+  draft.history(false)
+  assert.equal(item.value.x, 104)
+  draft.history(false)
+  assert.equal(item.value.x, 80)
+  assert.equal(draft.canUndo.value, false)
+})
 
 test('布局草稿把原文与图片一起撤销，非法修改不会清空重做或写入图片', () => {
   const ini = '[Window]\nWidth=200\nHeight=90\n[Play]\nX=2'

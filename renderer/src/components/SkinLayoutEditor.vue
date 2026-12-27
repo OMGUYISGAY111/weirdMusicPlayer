@@ -9,9 +9,9 @@ import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
 import { supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
-import { startLayout, isImageField, type Slot, dragBox, dragCanvas, editSection, layerPlacement, newLayerKey, placePart, reparent, type Handle } from '@/skins/layoutEdit'
-import { DRAG_THRESHOLD } from '@/skins/gestures'
-import { ancestors, canvasBox, parentKey } from '@/skins/layoutGeometry'
+import { startLayout, isImageField, type Slot, editSection, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
+import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
+import { ancestors, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin, SkinFamily } from '@/skins/types'
 import { nextDecoration, reservedImage, type SavedTemplate } from '@/skins/editor/componentTemplates'
@@ -28,7 +28,7 @@ import type { MusicLevels } from '@/playback/music'
 import { TEXT_SOURCES } from '@/skins/textBindings'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import { CONDITIONS, canOpenWhen, groupsFor } from '@/skins/interactions'
-import { canUseStates, resolveState, statePosition } from '@/skins/states'
+import { canUseStates } from '@/skins/states'
 import { canInput } from '@/skins/continuous'
 import { FORM_FIELDS } from '@/skins/forms'
 import { TASKS } from '@/features/tasks'
@@ -48,16 +48,16 @@ const catalog = useSkinCatalog()
 const { player, state, simulate, entries: previewFeatures } = useSkinPreview()
 state.playing = false
 provide(musicFrameKey, shallowRef<MusicLevels>())
-const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const external = skin.kind === 'external' ? skin : undefined
 const folder = ref(external?.source?.folder ?? skin.label + ' · 自由布局')
 const base: ExternalSkin = skin.kind === 'external' ? skin : {
   kind: 'external', label: skin.label, base: skin, id: externalSkinId(folder.value), desktopWidth: skin.desktopWidth,
 }
+const draft = useLayoutDocument(external?.source?.ini ?? '', base.assets, external?.family)
 const {
   doc, layout, edits, assets, imageCount, dirty, hasChanges, message, isStarter, canUndo, canRedo,
-  apply, updateFamily, beginEdit, previewEdit, finishEdit, history: restoreHistory,
-} = useLayoutDocument(external?.source?.ini ?? '', base.assets, external?.family)
+  apply, updateFamily, history: restoreHistory,
+} = draft
 const isVariant = !!external?.family && external.family.root !== external.id
 const selected = ref(isVariant ? doc.value?.layout.items[0]?.key ?? 'window' : 'play')
 const rejected = ref(false)
@@ -71,9 +71,6 @@ type Destination = 'close' | SkinFamily['options'][number]
 const pending = ref<Destination>()
 const saving = ref(false)
 const visibleCss = ref(settings.skinCss)
-const snap = ref(false)
-const zoom = ref(0)
-const zoomSteps = [.25, .5, .75, 1, 1.5, 2, 3, 4, 6, 8]
 const board = ref<HTMLElement>()
 const frame = ref<HTMLElement>()
 const dialog = ref<HTMLElement>()
@@ -186,37 +183,21 @@ const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, se
   const parent = parentKey(section.entries.get('parent')?.value)
   return parent && !items.value.some(p => p.key === parent) ? [] : [key]
 }))
-const hotspotKind = ref<SkinPart['kind'] | ''>('')
-const drawing = ref<{ id: number; x: number; y: number; endX: number; endY: number }>()
-const drawnBox = computed(() => {
-  const d = drawing.value
-  if (!d) return
-  return { x: Math.min(d.x, d.endX), y: Math.min(d.y, d.endY),
-    width: Math.abs(d.endX - d.x), height: Math.abs(d.endY - d.y) }
-})
-const selection = computed(() => {
-  const canvas = layout.value
-  const p = drawnBox.value ?? (item.value && canvasBox(items.value, item.value))
-  if (!p || !canvas) return
-  const shift = item.value && !drawing.value ? resolveState(item.value, player).values : {}
-  const { x, y } = statePosition(p, shift)
-  return boxStyle({ ...p, x, y }, canvas)
-})
-function boxStyle(p: { x: number; y: number; width: number; height: number }, canvas: { width: number; height: number }) {
-  const { x, y } = p
-  return { left: x / canvas.width * 100 + '%', top: y / canvas.height * 100 + '%',
-    width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
-}
-const busy = computed(() => saving.value || reading.value || catalog.scanning || !!drag.value || !!drawing.value)
+const {
+  zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep,
+  handles, selection, secondaryStyle, hotspotKind, drawing, dragging, interacting, begin, move, finish, nudge,
+} = useLayoutCanvas(draft, player, { board, frame, items, item, extra, saving, select, change })
+const busy = computed(() => saving.value || reading.value || catalog.scanning || interacting.value)
 const canSave = computed(() => hasChanges.value && !!folder.value.trim() && host.canSaveSkinLayout && !busy.value)
 onMounted(() => dialog.value?.focus())
 function change(text: string, key = selected.value, pictures = edits.value) {
-  if (saving.value) return
+  if (saving.value) return false
   rejected.value = !apply(text, pictures)
   if (!rejected.value) select(layout.value!.items.some(p => p.key === key) ? key : 'window')
+  return !rejected.value
 }
 function history(redo = false) {
-  if (reading.value || drag.value || drawing.value || saving.value) return
+  if (reading.value || interacting.value || saving.value) return
   imported.value = ''
   extra.value = []
   restoreHistory(redo)
@@ -324,128 +305,6 @@ function hide() {
     change(editSection(doc.value!, item.value.key, { Visible: 0 }), 'window')
 }
 
-type Anchor = { x: number; y: number; clientX: number; clientY: number }
-const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; clickKey?: string; handle: Handle; anchor: Anchor }>()
-// 拖画布时锁定开始时的比例，松手后再恢复适应窗口。
-const viewScale = computed(() => drag.value && !drag.value.part ? 1 / drag.value.factor : zoom.value)
-function keepAnchor(anchor: Anchor) {
-  void nextTick(() => {
-    if (!board.value || !frame.value || !viewScale.value) return
-    const rect = frame.value.getBoundingClientRect()
-    board.value.scrollBy(rect.left + rect.width * anchor.x - anchor.clientX,
-      rect.top + rect.height * anchor.y - anchor.clientY)
-  })
-}
-function zoomAt(event: WheelEvent) {
-  if (!event.deltaY || drag.value || drawing.value || !frame.value || !layout.value) return
-  const rect = frame.value.getBoundingClientRect()
-  const current = rect.width / layout.value.width
-  const ticks = event.deltaY / (event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 : 100)
-  const ratio = 1.2 ** -Math.max(-3, Math.min(3, ticks))
-  const scale = Math.min(Math.max(current, 8), Math.max(Math.min(current, .05), current * ratio))
-  if (scale === current) return
-  zoom.value = Math.round(scale * 1000) / 1000
-  const clientX = Math.max(rect.left, Math.min(rect.right, event.clientX))
-  const clientY = Math.max(rect.top, Math.min(rect.bottom, event.clientY))
-  keepAnchor({ x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height, clientX, clientY })
-}
-function chooseZoom(event: Event) {
-  if (!board.value || drag.value) return
-  zoom.value = Number((event.target as HTMLSelectElement).value)
-  const r = board.value.getBoundingClientRect()
-  keepAnchor({ x: .5, y: .5, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })
-}
-function point(event: PointerEvent) {
-  const rect = frame.value!.getBoundingClientRect()
-  const step = snap.value && !event.altKey ? 8 : 1
-  const limit = (position: number, max: number) => Math.max(0, Math.min(max, Math.round(position * max / step) * step))
-  return { x: limit((event.clientX - rect.left) / rect.width, layout.value!.width),
-    y: limit((event.clientY - rect.top) / rect.height, layout.value!.height) }
-}
-function begin(event: PointerEvent) {
-  if (event.button !== 0 || saving.value || drag.value || drawing.value || !frame.value || !doc.value) return
-  if (hotspotKind.value) {
-    frame.value.focus({ preventScroll: true })
-    frame.value.setPointerCapture(event.pointerId)
-    const { x, y } = point(event)
-    drawing.value = { id: event.pointerId, x, y, endX: x, endY: y }
-    return
-  }
-  const target = event.target as HTMLElement
-  const handle = target.dataset.handle as Handle | undefined
-  let clickKey: string | undefined
-  if (!handle) {
-    const key = target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window'
-    if (event.ctrlKey || event.metaKey || event.shiftKey) return select(key, event)
-    // 子层可能铺满整个容器。先保留选中的容器，确认是单击后再进入子层。
-    const hit = items.value.find(p => p.key === key)
-    if (item.value?.kind === 'container' && !extra.value.length && hit && ancestors(items.value, hit).includes(item.value))
-      clickKey = key
-    else select(key)
-  }
-  frame.value.focus({ preventScroll: true })
-  if (!item.value && !handle) return
-  const rect = frame.value.getBoundingClientRect()
-  const x = handle?.includes('w') ? 1 : 0
-  const y = handle?.includes('n') ? 1 : 0
-  frame.value.setPointerCapture(event.pointerId)
-  beginEdit()
-  drag.value = { id: event.pointerId, x: event.clientX, y: event.clientY, handle: handle ?? 'move',
-    factor: doc.value.layout.width / rect.width, part: item.value, clickKey,
-    anchor: { x, y, clientX: rect.left + x * rect.width, clientY: rect.top + y * rect.height } }
-  if (!item.value) keepAnchor(drag.value.anchor)
-}
-function move(event: PointerEvent) {
-  if (drawing.value?.id === event.pointerId) {
-    const { x, y } = point(event)
-    drawing.value.endX = x
-    drawing.value.endY = y
-    return
-  }
-  const d = drag.value
-  if (!d || d.id !== event.pointerId) return
-  if (d.clickKey) {
-    if (Math.hypot(event.clientX - d.x, event.clientY - d.y) <= DRAG_THRESHOLD) return
-    d.clickKey = undefined
-  }
-  const dx = (event.clientX - d.x) * d.factor, dy = (event.clientY - d.y) * d.factor
-  const step = snap.value && !event.altKey ? 8 : 1
-  previewEdit(start => d.part
-    ? placePart(start, d.part, dragBox(start.layout, d.part, d.handle, dx, dy, step))
-    : dragCanvas(start, d.handle, dx, dy, step))
-  if (!d.part) keepAnchor(d.anchor)
-}
-function finish(cancel = false, event?: PointerEvent) {
-  if (event && event.pointerId !== (drawing.value ?? drag.value)?.id) return
-  if (drawing.value) {
-    if (event && !cancel) move(event)
-    const box = drawnBox.value!, kind = hotspotKind.value, id = drawing.value.id
-    drawing.value = undefined
-    if (frame.value?.hasPointerCapture(id)) frame.value.releasePointerCapture(id)
-    if (cancel || !kind) return
-    if (box.width < 1 || box.height < 1) { message.value = '请拖出有宽高的热区。'; return }
-    const owner = parentKey(doc.value!.sections.get(kind)?.entries.get('parent')?.value)
-    const parent = items.value.find(p => p.key === owner)
-    if (parent) {
-      const origin = canvasBox(items.value, parent)
-      box.x -= origin.x
-      box.y -= origin.y
-    }
-    change(editSection(doc.value!, kind, {
-      X: box.x, Y: box.y, Width: box.width, Height: box.height, Hotspot: 1, Visible: 1, Opacity: 1, Rotation: 0,
-    }), kind)
-    if (!rejected.value) hotspotKind.value = ''
-    return
-  }
-  const d = drag.value
-  if (!d) return
-  if (event && !cancel && d.clickKey) move(event)
-  drag.value = undefined
-  finishEdit(cancel)
-  if (!cancel && d.clickKey) select(d.clickKey)
-  if (!d.part && cancel) keepAnchor(d.anchor)
-  if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
-}
 function keydown(event: KeyboardEvent) {
   if (pending.value || saving.value || adding.value) return
   if (context.value && event.key === 'Escape') {
@@ -468,15 +327,9 @@ function keydown(event: KeyboardEvent) {
     history(key === 'y' || event.shiftKey)
     return
   }
-  const p = item.value
-  if (!p || drag.value || drawing.value) return
+  if (!item.value || interacting.value) return
   if (key === 'delete') { event.preventDefault(); hide(); return }
-  const step = event.shiftKey ? 10 : 1
-  const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0
-  const dy = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0
-  if (!dx && !dy) return
-  event.preventDefault()
-  change(placePart(doc.value!, p, dragBox(layout.value!, p, 'move', dx, dy, 1)))
+  nudge(event)
 }
 async function copyIni() {
   message.value = await copyText(doc.value!.text) ? '已复制 skin.ini' : '复制失败，请重试。'
@@ -545,7 +398,7 @@ function requestClose() {
   if (pending.value) { pending.value = undefined; return }
   if (context.value) { context.value = undefined; return }
   if (hotspotKind.value) { finish(true); hotspotKind.value = ''; return }
-  if (drag.value) return finish(true)
+  if (dragging.value) return finish(true)
   if (dirty.value) pending.value = 'close'
   else emit('close')
 }
@@ -594,8 +447,8 @@ defineExpose({ requestClose })
             <option v-if="zoom && !zoomSteps.includes(zoom)" :value="zoom">{{ Math.round(zoom * 1000) / 10 }}%</option>
             <option v-for="scale in zoomSteps" :key="scale" :value="scale">{{ scale * 100 }}%</option>
           </select>
-          <label><input v-model="snap" type="checkbox" />吸附 8 px</label>
-          <select v-model="hotspotKind" aria-label="框选透明热区" :disabled="!!drag || !!drawing">
+          <label><input v-model="snap" type="checkbox" />吸附 {{ gridStep }} px</label>
+          <select v-model="hotspotKind" aria-label="框选透明热区" :disabled="interacting">
             <option value="">框选热区…</option>
             <option v-for="kind in LAYOUT_PARTS.filter(kind => canHotspot(kind) && kind !== 'toggle')" :key="kind" :value="kind">
               {{ names[kind] }}{{ doc.sections.has(kind) ? ' · 重画' : '' }}
@@ -606,7 +459,7 @@ defineExpose({ requestClose })
         </div>
         <div ref="board" class="artboard" :class="{ free: viewScale }" @wheel.prevent.stop="zoomAt"
           @pointerdown.self="select('window')">
-          <div ref="frame" class="design" :class="{ marking: hotspotKind, positioning: drag }" tabindex="0" aria-label="布局画布"
+          <div ref="frame" class="design" :class="{ marking: hotspotKind, positioning: dragging }" tabindex="0" aria-label="布局画布"
             :style="viewScale ? { width: layout.width * viewScale + 'px', height: layout.height * viewScale + 'px' }
               : { aspectRatio: layout.width / layout.height, width: 'min(100cqw, ' + (100 * layout.width / layout.height) + 'cqh)' }"
             @contextmenu.prevent="menu(($event.target as HTMLElement).closest('.piece')?.getAttribute('data-part') ?? selected, $event)"
@@ -617,9 +470,9 @@ defineExpose({ requestClose })
               <SkinView editing :edit-key="selected" :skin="preview" :player="player" :css-enabled="visibleCss" :draft-css="base.css ?? ''"
                 @artwork-sizes="sizes = $event" />
             </div>
-            <div v-if="snap" class="grid" :style="{ backgroundSize: (800 / layout.width) + '% ' + (800 / layout.height) + '%' }"></div>
+            <div v-if="snap" class="grid" :style="{ backgroundSize: (gridStep * 100 / layout.width) + '% ' + (gridStep * 100 / layout.height) + '%' }"></div>
             <div v-for="p in items.filter(p => extra.includes(p.key))" :key="p.key" class="selection secondary"
-              :style="boxStyle(canvasBox(items, p), layout)" />
+              :style="secondaryStyle(p)" />
             <div v-if="!hotspotKind || drawing" class="selection" :class="{ 'canvas-selection': !item && !drawing }" :style="selection">
               <i v-for="handle in drawing ? [] : handles" :key="handle" :data-handle="handle" :style="{ cursor: handle + '-resize' }"></i>
             </div>

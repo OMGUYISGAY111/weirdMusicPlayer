@@ -1,0 +1,201 @@
+import { computed, nextTick, ref, shallowRef, type Ref } from 'vue'
+import { DRAG_THRESHOLD } from '../gestures'
+import type { SkinPart } from '../layout'
+import { dragBox, dragCanvas, editSection, placePart, type Handle } from '../layoutEdit'
+import { ancestors, canvasBox, parentKey } from '../layoutGeometry'
+import { resolveState, statePosition } from '../states'
+import type { SkinPlayer } from '../usePlayer'
+import type { useLayoutDocument } from './useLayoutDocument'
+
+type Anchor = { x: number; y: number; clientX: number; clientY: number }
+const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+const zoomSteps = [.25, .5, .75, 1, 1.5, 2, 3, 4, 6, 8]
+const gridStep = 8
+
+function boxStyle(p: { x: number; y: number; width: number; height: number }, canvas: { width: number; height: number }) {
+  const { x, y } = p
+  return { left: x / canvas.width * 100 + '%', top: y / canvas.height * 100 + '%',
+    width: p.width / canvas.width * 100 + '%', height: p.height / canvas.height * 100 + '%' }
+}
+
+// 画布只维护本次指针操作和视图倍率。连续预览、取消和单步撤销由同一份编辑文档处理。
+export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, player: SkinPlayer, editor: {
+  board: Ref<HTMLElement | undefined>
+  frame: Ref<HTMLElement | undefined>
+  items: Readonly<Ref<SkinPart[]>>
+  item: Readonly<Ref<SkinPart | undefined>>
+  extra: Readonly<Ref<string[]>>
+  saving: Readonly<Ref<boolean>>
+  select(key: string, event?: MouseEvent): void
+  change(text: string, key?: string): boolean
+}) {
+  const { doc, layout, message, beginEdit, previewEdit, finishEdit } = draft
+  const { board, frame, items, item, extra, saving, select, change } = editor
+  const snap = ref(false)
+  const zoom = ref(0)
+
+  const hotspotKind = ref<SkinPart['kind'] | ''>('')
+  const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; clickKey?: string; handle: Handle; anchor: Anchor }>()
+  const drawing = ref<{ id: number; x: number; y: number; endX: number; endY: number }>()
+  const interacting = computed(() => !!drag.value || !!drawing.value)
+  const drawnBox = computed(() => {
+    const d = drawing.value
+    if (!d) return
+    return { x: Math.min(d.x, d.endX), y: Math.min(d.y, d.endY),
+      width: Math.abs(d.endX - d.x), height: Math.abs(d.endY - d.y) }
+  })
+  const selection = computed(() => {
+    const canvas = layout.value
+    const p = drawnBox.value ?? (item.value && canvasBox(items.value, item.value))
+    if (!p || !canvas) return
+    const shift = item.value && !drawing.value ? resolveState(item.value, player).values : {}
+    const { x, y } = statePosition(p, shift)
+    return boxStyle({ ...p, x, y }, canvas)
+  })
+
+  function secondaryStyle(part: SkinPart) {
+    return boxStyle(canvasBox(items.value, part), layout.value!)
+  }
+
+  // 拖画布时锁定开始时的比例，松手后再恢复适应窗口。
+  const viewScale = computed(() => drag.value && !drag.value.part ? 1 / drag.value.factor : zoom.value)
+  function keepAnchor(anchor: Anchor) {
+    void nextTick(() => {
+      if (!board.value || !frame.value || !viewScale.value) return
+      const rect = frame.value.getBoundingClientRect()
+      board.value.scrollBy(rect.left + rect.width * anchor.x - anchor.clientX,
+        rect.top + rect.height * anchor.y - anchor.clientY)
+    })
+  }
+  function zoomAt(event: WheelEvent) {
+    if (!event.deltaY || interacting.value || !frame.value || !layout.value) return
+    const rect = frame.value.getBoundingClientRect()
+    const current = rect.width / layout.value.width
+    const ticks = event.deltaY / (event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 : 100)
+    const ratio = 1.2 ** -Math.max(-3, Math.min(3, ticks))
+    const scale = Math.min(Math.max(current, 8), Math.max(Math.min(current, .05), current * ratio))
+    if (scale === current) return
+    zoom.value = Math.round(scale * 1000) / 1000
+    const clientX = Math.max(rect.left, Math.min(rect.right, event.clientX))
+    const clientY = Math.max(rect.top, Math.min(rect.bottom, event.clientY))
+    keepAnchor({ x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height, clientX, clientY })
+  }
+  function chooseZoom(event: Event) {
+    if (!board.value || drag.value) return
+    zoom.value = Number((event.target as HTMLSelectElement).value)
+    const r = board.value.getBoundingClientRect()
+    keepAnchor({ x: .5, y: .5, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })
+  }
+  function stepFor(event: PointerEvent) {
+    return snap.value && !event.altKey ? gridStep : 1
+  }
+  function point(event: PointerEvent) {
+    const rect = frame.value!.getBoundingClientRect()
+    const step = stepFor(event)
+    const limit = (position: number, max: number) => Math.max(0, Math.min(max, Math.round(position * max / step) * step))
+    return { x: limit((event.clientX - rect.left) / rect.width, layout.value!.width),
+      y: limit((event.clientY - rect.top) / rect.height, layout.value!.height) }
+  }
+  function begin(event: PointerEvent) {
+    if (event.button !== 0 || saving.value || interacting.value || !frame.value || !doc.value) return
+    if (hotspotKind.value) {
+      frame.value.focus({ preventScroll: true })
+      frame.value.setPointerCapture(event.pointerId)
+      const { x, y } = point(event)
+      drawing.value = { id: event.pointerId, x, y, endX: x, endY: y }
+      return
+    }
+    const target = event.target as HTMLElement
+    const handle = target.dataset.handle as Handle | undefined
+    let clickKey: string | undefined
+    if (!handle) {
+      const key = target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window'
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return select(key, event)
+      // 子层可能铺满整个容器。先保留选中的容器，确认是单击后再进入子层。
+      const hit = items.value.find(p => p.key === key)
+      if (item.value?.kind === 'container' && !extra.value.length && hit && ancestors(items.value, hit).includes(item.value))
+        clickKey = key
+      else select(key)
+    }
+    frame.value.focus({ preventScroll: true })
+    if (!item.value && !handle) return
+    const rect = frame.value.getBoundingClientRect()
+    const x = handle?.includes('w') ? 1 : 0
+    const y = handle?.includes('n') ? 1 : 0
+    frame.value.setPointerCapture(event.pointerId)
+    beginEdit()
+    drag.value = { id: event.pointerId, x: event.clientX, y: event.clientY, handle: handle ?? 'move',
+      factor: doc.value.layout.width / rect.width, part: item.value, clickKey,
+      anchor: { x, y, clientX: rect.left + x * rect.width, clientY: rect.top + y * rect.height } }
+    if (!item.value) keepAnchor(drag.value.anchor)
+  }
+  function move(event: PointerEvent) {
+    if (drawing.value?.id === event.pointerId) {
+      const { x, y } = point(event)
+      drawing.value.endX = x
+      drawing.value.endY = y
+      return
+    }
+    const d = drag.value
+    if (!d || d.id !== event.pointerId) return
+    if (d.clickKey) {
+      if (Math.hypot(event.clientX - d.x, event.clientY - d.y) <= DRAG_THRESHOLD) return
+      d.clickKey = undefined
+    }
+    const dx = (event.clientX - d.x) * d.factor, dy = (event.clientY - d.y) * d.factor
+    const step = stepFor(event)
+    previewEdit(start => d.part
+      ? placePart(start, d.part, dragBox(start.layout, d.part, d.handle, dx, dy, step))
+      : dragCanvas(start, d.handle, dx, dy, step))
+    if (!d.part) keepAnchor(d.anchor)
+  }
+  function finish(cancel = false, event?: PointerEvent) {
+    if (event && event.pointerId !== (drawing.value ?? drag.value)?.id) return
+    if (drawing.value) {
+      if (event && !cancel) move(event)
+      const box = drawnBox.value!, kind = hotspotKind.value, id = drawing.value.id
+      drawing.value = undefined
+      if (frame.value?.hasPointerCapture(id)) frame.value.releasePointerCapture(id)
+      if (cancel || !kind) return
+      if (box.width < 1 || box.height < 1) { message.value = '请拖出有宽高的热区。'; return }
+      const owner = parentKey(doc.value!.sections.get(kind)?.entries.get('parent')?.value)
+      const parent = items.value.find(p => p.key === owner)
+      if (parent) {
+        const origin = canvasBox(items.value, parent)
+        box.x -= origin.x
+        box.y -= origin.y
+      }
+      const applied = change(editSection(doc.value!, kind, {
+        X: box.x, Y: box.y, Width: box.width, Height: box.height, Hotspot: 1, Visible: 1, Opacity: 1, Rotation: 0,
+      }), kind)
+      if (applied) hotspotKind.value = ''
+      return
+    }
+    const d = drag.value
+    if (!d) return
+    if (event && !cancel && d.clickKey) move(event)
+    drag.value = undefined
+    finishEdit(cancel)
+    if (!cancel && d.clickKey) select(d.clickKey)
+    if (!d.part && cancel) keepAnchor(d.anchor)
+    if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
+  }
+
+  function nudge(event: KeyboardEvent) {
+    const p = item.value
+    if (!p || interacting.value) return
+    const key = event.key.toLowerCase()
+    const step = event.shiftKey ? 10 : 1
+    const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0
+    const dy = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0
+    if (!dx && !dy) return
+    event.preventDefault()
+    change(placePart(doc.value!, p, dragBox(layout.value!, p, 'move', dx, dy, 1)))
+  }
+
+  return {
+    zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep,
+    handles, selection, secondaryStyle, hotspotKind, begin, move, finish, nudge,
+    interacting, drawing: computed(() => !!drawing.value), dragging: computed(() => !!drag.value),
+  }
+}

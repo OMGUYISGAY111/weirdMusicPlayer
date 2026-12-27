@@ -144,6 +144,8 @@ OverlayOpacity = 30
 | 按钮点击补偿和嵌套容器裁切 | `useLayoutTargets.ts` 读取显示尺寸和浏览器裁切结果 |
 | 「更多」去重 | `useLayoutSupply.ts` 根据可用图层、祖先容器与裁切结果申请占位，失效或卸载时释放 |
 
+编辑器的缩放比例与播放器的实际显示倍率相互独立。`SkinLayoutEditor.vue` 管理选择、属性面板和保存，`skins/editor/useLayoutCanvas.ts` 将指针位置转换为设计坐标，处理吸附、缩放、拖动、框选热区和方向键微调。画布和属性面板使用同一个 `useLayoutDocument`。拖动时以按下前的文档为起点，松手只写入一步历史，取消则恢复原文。
+
 ### 增加内置皮肤
 
 1. 在 [skins](../renderer/src/skins) 下新建 Vue 组件，接收 `player: SkinPlayer`。通过 [usePlayer](../renderer/src/skins/usePlayer.ts) 提供的只读状态和操作绘制界面，可复用 `PlayerTransport.vue` 的切歌和播放按键。用 `FeatureSlot` 选择要直接放在皮肤上的功能，可按需保留 `mode` 和 `actions` 两个兼容插槽。
