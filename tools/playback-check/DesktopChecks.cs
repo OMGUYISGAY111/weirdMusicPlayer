@@ -312,6 +312,7 @@ internal static class DesktopChecks
             }
             finally { Directory.Delete(link); }
         }
+        using var devTools = browser.GetDevToolsClient();
         async Task CheckComponents()
         {
             CheckAssetPaths();
@@ -334,6 +335,18 @@ internal static class DesktopChecks
             await PickSkin("封装");
             await Click(".edit-layout");
             await Click("[data-layer=\"label.sample\"]");
+            await Js("""inputValue('.inspect [name=zindex]', 0, 'change')""");
+            await Wait("""!!document.querySelector('.level-filter option[value="0"]')""");
+            await Click("[data-layer=play]");
+            await Js("""inputValue('.level-filter', 0, 'change')""");
+            await Wait("""
+                document.querySelectorAll('.layers .layer-row').length === 1 &&
+                document.querySelector('[data-layer="window"]').ariaPressed === 'true' &&
+                getComputedStyle(document.querySelector('.design [data-part=play]')).visibility === 'hidden'
+                """);
+            Check(await Js("""!!document.querySelector('.layers [data-layer="label.sample"]') && !document.querySelector('.layers [data-layer=play]')"""),
+                "筛选层级 0 同步画布和列表，移除不匹配的选择");
+            await Click("[data-layer=\"label.sample\"]");
             await Click(".typography .pick-font");
             await Wait("!!document.querySelector('.fonts[open] [data-family]')");
             await Js("""inputValue('.fonts[open] input[type=search]', 'arial')""");
@@ -352,13 +365,25 @@ internal static class DesktopChecks
                 })()
                 """;
             await Wait(textStyle);
+            await Capture("layout-level-filter", ".layout-editor");
             await Click(".save-layout");
             await Wait("!document.querySelector('.layout-editor')");
             await Click(".edit-layout");
             await Wait(textStyle);
+            Check(await Js("""
+                document.querySelector('.level-filter').value === '' && !!document.querySelector('.layers [data-layer=play]') &&
+                getComputedStyle(document.querySelector('.design [data-part=play]')).visibility === 'visible'
+                """), "筛选中保存仍保留其他层级，重开默认显示全部");
             Check(File.ReadAllText(Path.Combine(source, "skin.ini")).Contains("FontFamily=Arial"),
                 "读取 Windows 字体、搜索并应用，保存重开后字重、斜体、字间距和行高仍生效");
             await Click("[data-layer=\"shape.base\"]");
+            await Js("""inputValue('.level-filter', 1, 'change')""");
+            await Wait("document.querySelectorAll('.layers .layer-row').length === 5");
+            Check(await Js("""
+                document.querySelector('.layout-editor .undo').disabled && document.querySelector('.save-layout').disabled &&
+                document.querySelector('[data-layer="shape.base"]').ariaPressed === 'true'
+                """), "筛选不写入草稿和撤销历史，保留匹配的选择");
+            await Js("""inputValue('.level-filter', '', 'change')""");
             await Js("""document.querySelector('[data-layer="shape.pad"]').dispatchEvent(new MouseEvent('click',{shiftKey:true,bubbles:true}))""");
             await Click(".layers .combine");
             await Js("""inputValue('.package [name=componentName]', '测试旋钮')""");
@@ -393,6 +418,14 @@ internal static class DesktopChecks
             await MouseClick(hub, 1);
             Check(await Js("""!!document.querySelector('[data-layer="shape.hub"][aria-pressed=true]')"""),
                 "单击时轻微抖动仍可选中轴心");
+            await Js("""inputValue('.inspect [name=zindex]', 8, 'change')""");
+            await Js("""inputValue('.level-filter', 8, 'change')""");
+            await Wait($$"""
+                document.querySelectorAll('.layers .layer-row').length === 1 &&
+                getComputedStyle(document.querySelector('{{meter}}')).visibility === 'hidden' &&
+                getComputedStyle(document.querySelector('{{hub}}')).visibility === 'visible'
+                """);
+            Check(await Js("Math.abs(hubOffset() - startHub) < 1"), "只看轴心时父层隐藏，容器局部坐标不变");
             await MouseClick(hub, 12);
             Check(await Js("Math.abs(meterLeft() - startMeter) < 1 && hubOffset() > startHub + 8"),
                 "选中轴心后可单独拖动，不移动容器");
@@ -400,6 +433,11 @@ internal static class DesktopChecks
             await Click(".inspect .select-parent");
             Check(await Js("""!!document.querySelector('[data-layer="container.meter"][aria-pressed=true]')"""),
                 "从轴心选回父容器");
+            Check(await Js("document.querySelector('.level-filter').value === document.querySelector('.inspect [name=zindex]').value"),
+                "选父层后跟随父层的层级");
+            await Js("""inputValue('.level-filter', '', 'change')""");
+            await Wait("""!!document.querySelector('.layers [data-layer="shape.hub"]')""");
+            await Click(".layout-editor .undo");
             await Click(".layout-editor .undo");
             await Wait("""!document.querySelector('.design [data-part="container.meter"]')""");
             string[] slots = ["art-8.png", "assets/art-9.png"];
@@ -453,7 +491,6 @@ internal static class DesktopChecks
             await CheckComponents();
             return;
         }
-        using var devTools = browser.GetDevToolsClient();
         if (Environment.GetEnvironmentVariable("MP_CHECK_CLASSROOM") == "1")
         {
             await Click(".settings-close");

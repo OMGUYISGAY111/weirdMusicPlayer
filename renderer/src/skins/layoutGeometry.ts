@@ -1,4 +1,8 @@
+import type { ComputedRef, InjectionKey } from 'vue'
 import type { SkinPart } from './layout'
+
+// 编辑器只筛选可见外观和命中，容器及局部坐标始终使用完整布局。
+export const editLayerKeys: InjectionKey<ComputedRef<ReadonlySet<string> | undefined>> = Symbol('edit-layer-keys')
 
 export function parentKey(name?: string) {
   return name ? 'container.' + name.toLowerCase() : undefined

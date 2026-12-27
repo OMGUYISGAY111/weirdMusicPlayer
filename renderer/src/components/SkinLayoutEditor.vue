@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, provide, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { host } from '@/bridge/host'
 import { FONT_FIELDS, fontValue } from '@/skins/typography'
 import SkinPropertyInput from './skin-editor/SkinPropertyInput.vue'
@@ -11,7 +11,7 @@ import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
 import { supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
 import { startLayout, isImageField, type Slot, editSection, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
 import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
-import { ancestors, parentKey } from '@/skins/layoutGeometry'
+import { ancestors, editLayerKeys, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
 import type { Skin, ExternalSkin, SkinFamily } from '@/skins/types'
 import { nextDecoration, reservedImage, type SavedTemplate } from '@/skins/editor/componentTemplates'
@@ -83,6 +83,24 @@ const library = shallowRef<SavedTemplate[]>([])
 const extra = ref<string[]>([])
 const chosen = computed(() => item.value ? [...extra.value, item.value.key] : [])
 const context = ref<{ left: string; top: string }>()
+const level = ref<number | ''>('')
+const levels = computed(() => [...new Set(items.value.map(p => p.zIndex))])
+const shown = computed(() => level.value === '' ? items.value : items.value.filter(p => p.zIndex === level.value))
+const shownKeys = computed(() => level.value === '' ? undefined : new Set(shown.value.map(p => p.key)))
+provide(editLayerKeys, shownKeys)
+function filterLevel(value: number | '') {
+  level.value = value
+  const keys = shownKeys.value
+  if (!keys) return
+  if (!keys.has(selected.value)) select('window')
+  else extra.value = extra.value.filter(key => keys.has(key))
+}
+// 改层级、选父层、插入或撤销后，跟随当前图层，不让键盘继续操作看不见的对象。
+watch([item, items], ([current]) => {
+  if (level.value === '') return
+  if (current) level.value = current.zIndex
+  else if (!shown.value.length) level.value = ''
+})
 function select(key: string, event?: MouseEvent, order?: string[]) {
   context.value = undefined
   const keys = new Set(chosen.value)
@@ -425,7 +443,8 @@ defineExpose({ requestClose })
       <button class="back" @click="requestClose">返回设置</button>
     </header>
     <div v-if="layout && doc" class="body" :inert="saving || !!pending || adding || reading">
-      <SkinLayerTree :items="items" :item="item" :available="available" :hidden="hidden"
+      <SkinLayerTree :items="shown" :level="level" :levels="levels" @filter="filterLevel"
+        :item="item" :available="available" :hidden="hidden"
          :layout="layout" :sizes="sizes" :library="library" :selection="chosen"
         @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
         <SkinTemplatePicker ref="picker" :doc="doc" :item="item" :assets="assets" :css="base.css"
@@ -714,7 +733,7 @@ header { border-bottom: 1px solid var(--mp-border); }
 .body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--layer-width, 156px) minmax(0, 1fr) var(--inspect-width, 210px); }
 .group, .readout { justify-content: space-between; }
 .body:has(.states[open]) { --inspect-width: clamp(210px, 25vw, 292px); }
-.body:has(.disclosure) { --layer-width: clamp(160px, 21vw, 182px); }
+.body:has(.layers.nested) { --layer-width: clamp(160px, 21vw, 182px); }
 aside { min-width: 0; padding: 14px; overflow: auto; overscroll-behavior: contain; }
 .hot-toggle { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
 main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--mp-page); }
@@ -733,6 +752,8 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
 .drawing :deep(.layout-player) { width: 100%; height: 100%; transform: none !important; scale: none !important; rotate: none !important; translate: none !important; }
 .drawing :deep(.piece) { pointer-events: auto; cursor: move; }
 .positioning :deep(.piece[data-states]) { transition: none !important; }
+.drawing :deep(.piece.off-level) { visibility: hidden !important; pointer-events: none !important; }
+.drawing :deep(.piece.off-level > .piece:not(.off-level)) { visibility: visible; }
 .drawing :deep(.piece:hover:not(:has(.piece:hover))) { outline: 1px dashed var(--mp-accent); }
 .drawing :deep(.piece.hotspot), .marking .selection {
   outline: 1px dashed var(--mp-accent); background: color-mix(in srgb, var(--mp-accent) 15%, transparent);

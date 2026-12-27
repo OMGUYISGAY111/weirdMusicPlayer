@@ -7,8 +7,10 @@ import { ancestors, groupLayers } from '@/skins/layoutGeometry'
 import { checkArtwork } from '@/skins/layoutEdit'
 import type { ArtworkSizes } from '@/skins/artwork'
 
-const { items, item, available, hidden, layout, sizes, library, selection } = defineProps<{
+const { items, item, level, levels, available, hidden, layout, sizes, library, selection } = defineProps<{
   items: SkinPart[]
+  level: number | ''
+  levels: number[]
   item?: SkinPart
   available: SkinPart['kind'][]
   hidden: string[]
@@ -17,8 +19,12 @@ const { items, item, available, hidden, layout, sizes, library, selection } = de
   library: SavedTemplate[]
   selection: string[]
 }>()
-const emit = defineEmits<{ select: [key: string, event?: MouseEvent, order?: string[]]; add: [key: string]; menu: [key: string, event: MouseEvent]; pack: []; insert: [name: string] }>()
+const emit = defineEmits<{ filter: [level: number | '']; select: [key: string, event?: MouseEvent, order?: string[]]; add: [key: string]; menu: [key: string, event: MouseEvent]; pack: []; insert: [name: string] }>()
 const selected = computed(() => item?.key ?? 'window')
+function filter(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  emit('filter', value === '' ? '' : Number(value))
+}
 function add(event: Event) {
   const select = event.target as HTMLSelectElement
   const key = select.value
@@ -45,13 +51,18 @@ function toggleLayer(key: string) {
   collapsedLayers.value.add(key)
 }
 // 直接点画布、添加图层或更换父级时，让选中项在列表中可见。
-watch(() => item, current => {
-  if (!current || !collapsedLayers.value.size) return
-  for (const parent of ancestors(items, current)) collapsedLayers.value.delete(parent.key)
+watch([() => item, () => level], ([current]) => {
+  if (!current || level !== '' || !collapsedLayers.value.size) return
+  for (const parent of ancestors(layout.items, current)) collapsedLayers.value.delete(parent.key)
 })
 const rows = computed(() => {
-  const children = groupLayers(items, p => p)
   const result: { p: SkinPart; depth: number; expanded?: boolean }[] = []
+  // 匹配项可能没有同层级的父节点，筛选时平铺展示，不改写折叠状态。
+  if (level !== '') {
+    for (const p of items) result.push({ p, depth: 0 })
+    return result
+  }
+  const children = groupLayers(items, p => p)
   function visit(parent?: string, depth = 0) {
     for (const p of children.get(parent) ?? []) {
       const expanded = children.has(p.key) ? !collapsedLayers.value.has(p.key) : undefined
@@ -69,13 +80,19 @@ const check2x = ref(false)
 function updateDpr() { dpr.value = window.devicePixelRatio }
 onMounted(() => window.addEventListener('resize', updateDpr))
 onUnmounted(() => window.removeEventListener('resize', updateDpr))
-const quality = computed(() => checkArtwork(layout, sizes, settings.skinFactor, check2x.value ? 2 : dpr.value))
+const quality = computed(() => checkArtwork(layout, sizes, settings.skinFactor, check2x.value ? 2 : dpr.value)
+  .filter(q => level === '' || items.some(p => p.key === q.layer)))
 const lowCount = computed(() => quality.value.filter(q => q.low).length)
 </script>
 
 <template>
-  <aside class="layers">
-    <div class="group"><strong>图层</strong><span>{{ items.length }}</span></div>
+  <aside class="layers" :class="{ nested: layout.items.some(p => p.parent) }">
+    <div class="group"><strong>图层</strong><span>{{ items.length }}<template v-if="level !== ''"> / {{ layout.items.length }}</template></span></div>
+    <select class="level-filter" :class="{ active: level !== '' }" :value="level" aria-label="按层级筛选图层"
+      title="只在图层列表和画布显示指定层级，不影响保存" @change="filter">
+      <option value="">全部层级</option>
+      <option v-for="z in levels" :key="z" :value="z">层级 {{ z }}</option>
+    </select>
     <select class="add" aria-label="添加图层" @change="add">
       <option value="">＋ 添加组件</option>
       <optgroup v-if="hidden.length" label="恢复隐藏图层">
@@ -124,7 +141,7 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
 .group { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .layers button { display: flex; justify-content: space-between; align-items: center; text-align: left; width: 100%; border: none; gap: 4px; }
 .layers button:not(:hover):not([aria-pressed=true]) { background: transparent; }
-.layers:has(.disclosure) { scrollbar-gutter: stable; scrollbar-width: thin; }
+.layers.nested { scrollbar-gutter: stable; scrollbar-width: thin; }
 .layers:has(.disclosure) .layer-row [data-layer]:first-child { padding-left: 22px; }
 .layer-row { display: flex; align-items: center; padding-left: min(var(--indent), 36%); border-radius: 8px; }
 .layer-row:has([aria-pressed=true]) { background: var(--mp-accent-soft); color: var(--mp-accent); }
@@ -139,6 +156,8 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
 .disclosure[aria-expanded=true]::before { transform: translateY(-1px) rotate(45deg); }
 .layers b { font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .layers button[aria-pressed=true] b { font-weight: 600; }
+.level-filter { width: 100%; margin-top: 10px; }
+.level-filter.active { border-color: var(--mp-accent); color: var(--mp-accent); }
 .add { background: var(--mp-accent-soft); color: var(--mp-accent); width: 100%; margin: 12px 0 6px; }
 .quality { margin-top: 12px; border-top: 1px solid var(--mp-border); padding-top: 12px; font-size: 12px; }
 .quality summary { cursor: pointer; font-weight: 600; }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ContinuousInput, { type InputControl } from './ContinuousInput.vue'
-import type { CSSProperties } from 'vue'
+import { inject, type CSSProperties } from 'vue'
+import { editLayerKeys } from './layoutGeometry'
 import { DRAWER_PROGRESS, type SkinPart } from './layout'
 import type { Bindings } from './interactions'
 import type { gestureDirective } from './gestures'
@@ -32,6 +33,7 @@ const props = defineProps<{
 defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle' | 'fill' | 'disabled'>): unknown }>()
 const vGestures = props.gestures
 const art = useArtwork()
+const shownKeys = props.editing ? inject(editLayerKeys, null) : null
 </script>
 
 <template>
@@ -46,7 +48,7 @@ const art = useArtwork()
         :data-group="item.group" :data-slide="item.closed ? style[DRAWER_PROGRESS] : undefined"
         :data-drawer-content="!item.closed && item.group && drawerGroups.has(item.group) ? '' : undefined"
         :data-pulling="pulling && pulling === item.group ? '' : undefined"
-        :class="{ 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation, clipped: item.clip }"
+        :class="{ 'off-level': shownKeys && !shownKeys.has(item.key), 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation, clipped: item.clip }"
         v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
         :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
         :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
