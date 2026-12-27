@@ -20,7 +20,13 @@ export async function checkSkinComponents(page, check) {
   const assets = { 'art-1': url + 'a'.repeat(64), 'art-2': url + 'b'.repeat(64) }
   await run(setupEditor, ini, '封装', 'external:pack', { images, assets })
   await run(() => {
-    const { folder } = window.meter
+    const { folder, get, tick } = window.meter
+    window.meter.change = async (selector, value, type = 'change') => {
+      const el = get(selector)
+      el.value = value
+      el.dispatchEvent(new Event(type, { bubbles: true }))
+      await tick()
+    }
     window.hostApi.saveSkinLayoutWithImages = async (name, create, previous, text, edits) => {
       const changes = JSON.parse(edits)
       if (changes.length !== 1 || changes[0].Key !== 'art-3' || changes[0].Data !== folder.images['art-1'])
@@ -49,12 +55,6 @@ export async function checkSkinComponents(page, check) {
   }))
   check('多选、右键封装、声明音量能力、暴露输入和外观', await run(async () => {
     const { get, click, tick } = window.meter
-    window.meter.change = async (selector, value, type = 'change') => {
-      const el = get(selector)
-      el.value = value
-      el.dispatchEvent(new Event(type, { bubbles: true }))
-      await tick()
-    }
     await click('[data-layer="shape.base"]')
     for (const part of ['hand', 'pad']) {
       get('[data-layer="shape.' + part + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
@@ -140,5 +140,37 @@ export async function checkSkinComponents(page, check) {
     await tick()
     await click('.queue-dock .more-btn')
     return !!get('.more-panel .mp-volume')
+  }))
+  check('文字对齐和字号按条件覆盖，退出后恢复，封装后可单独重设对齐', await run(async () => {
+    const { get, click, tick, settings, change } = window.meter
+    await click('.queue-dock .more-btn')
+    settings.open = true
+    await tick()
+    await click('.edit-layout')
+    await click('[data-layer="label.sample"]')
+    const style = () => getComputedStyle(get('.design [data-part="label.sample"] .caption'))
+    await change('.typography [name=align]', 'center')
+    // 展开面板后自适应画布倍率会变化，按图层设计宽度换算字号。
+    const size = () => Math.round(parseFloat(style().fontSize) * 170 /
+      parseFloat(getComputedStyle(get('.design [data-part="label.sample"]')).width))
+    await click('.states summary')
+    await change('.states [name=addState]', 'Muted')
+    await change('.states [name=stateAlign]', 'right')
+    await change('.states [name=stateFontSize]', '24')
+    await click('.states [aria-label=模拟静音]')
+    if (style().textAlign !== 'right' || size() !== 24) throw Error('条件文字没有生效')
+    await click('.states [aria-label=模拟静音]')
+    if (style().textAlign !== 'center' || size() !== 13) throw Error('文字没有恢复')
+    get('[data-layer="label.sample"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 160 }))
+    await tick()
+    await click('.pack-menu')
+    await change('.package [name=componentName]', '标题样式', 'input')
+    await click('[data-expose="label.sample:Align"]')
+    await click('.package .pack')
+    const align = '.instance select[aria-label="对齐"]'
+    await change(align, 'left')
+    if (style().textAlign !== 'left') throw Error('实例未覆盖对齐')
+    await click('.reset-component')
+    return get(align).value === 'center' && style().textAlign === 'center'
   }))
 }

@@ -5,6 +5,7 @@ import { fontStack, validFont } from '@/skins/typography'
 const { value, label, load } = defineProps<{
   value: string
   label: string
+  inherit?: boolean
   load: () => Promise<[string, string][]>
 }>()
 const emit = defineEmits<{ choose: [family: string] }>()
@@ -33,7 +34,7 @@ function choose(name: string) {
 <template>
   <div class="font-picker">
     <button class="pick-font" :aria-label="label" :title="value || '跟随默认字体'" @click="open">
-      <span :style="{ fontFamily: fontStack(value) }">{{ value || '默认字体' }}</span> ▾
+      <span :style="{ fontFamily: fontStack(value) }">{{ value || (inherit ? '继承字体' : '默认字体') }}</span> ▾
     </button>
     <dialog class="fonts" ref="dialog" :aria-label="'选择' + label" @keydown.stop>
       <div class="bar"><strong>选择{{ label }}</strong><button @click="dialog?.close()">取消</button></div>
@@ -41,7 +42,7 @@ function choose(name: string) {
         @keydown.enter.prevent="!$event.isComposing && candidate && choose(candidate)" />
       <input class="sample" v-model="sample" aria-label="预览文字" :style="{ fontFamily: fontStack(candidate || value) }" />
       <div class="bar">
-        <button @click="choose('')">跟随默认字体</button>
+        <button @click="choose('')">{{ inherit ? '继承字体' : '跟随默认字体' }}</button>
         <button class="apply" :disabled="!validFont(candidate)" @click="choose(candidate)">使用此名称</button>
       </div>
       <small v-if="!families">正在读取系统字体…</small>

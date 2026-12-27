@@ -1,8 +1,9 @@
+import { colorField, type FieldControl } from '../propertyFields'
 import { FONT_FIELDS, fontValue } from '../typography'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys } from '../bindings'
 import { INPUT_MODES } from '../continuous'
 import { EVENTS, numericOutputs, type Gesture } from '../interactions'
-import { PART_DEFINITIONS, PART_NAMES, hasTypography, imageFields, layerImage, textPart, type ImageField, type SkinPart } from '../layout'
+import { PART_DEFINITIONS, PART_NAMES, hasTypography, appearanceFields, partColorFields, imageFields, layerImage, type ImageField, type SkinPart } from '../layout'
 import { editSection, layoutDocument, newLayerKey, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
 import { exposures, providedBy, type Entry } from '../components'
@@ -57,12 +58,9 @@ export function capabilities(items: SkinPart[]) {
   return { provides, dependencies: [...dependencies] }
 }
 
-export interface Property {
+export interface Property extends FieldControl {
   item: SkinPart
   field: string
-  label: string
-  type: 'number' | 'text' | 'color' | 'select' | 'image' | 'font'
-  options?: Record<string, string>
   value: string
   initial: string
   checked: boolean
@@ -72,26 +70,30 @@ export interface Property {
 export function properties(doc: LayoutDocument, item: SkinPart) {
   const fields: Property[] = []
   const section = doc.sections.get(item.key)!
-  function add(field: string, label: string, type: Property['type'], value?: string | number, options?: Record<string, string>) {
+  function register(field: string, control: FieldControl, value?: string | number) {
     const initial = section.entries.get(field.toLowerCase())?.value ?? ''
-    fields.push({ item, field, label, type, value: String(value ?? initial), initial, checked: false, options })
+    fields.push({ ...control, item, field, value: String(value ?? initial), initial, checked: false })
+  }
+  function add(field: string, label: string, type: FieldControl['type'], value?: string | number, options?: Record<string, string>) {
+    register(field, { label, type, options }, value)
   }
   const defaults = exposures(section)
   for (const field of imageFields()) {
     const image = layerImage(item, field)
     if (image || imageDefault(defaults, field)) add(field, field === 'source' ? '图片' : field, 'image', image)
   }
-  add('Background', '背景色', 'color', item.background)
-  if (item.color || textPart(item.kind) || item.field || item.submit || item.kind === 'visualizer' || item.rows)
-    add('Color', '颜色', 'color', item.color)
-  for (const f of PART_DEFINITIONS[item.kind].colors ?? []) add(f.key, f.label, 'color', item.colors?.[f.key])
-  add('Opacity', '不透明度', 'number', item.opacity)
-  add('Radius', '圆角', 'number', item.radius)
-  if (item.kind !== 'container') add('Rotation', '旋转角度', 'number', item.rotation)
+  const appearance = appearanceFields(item, doc.layout)
+  for (const f of appearance) register(f.key, f, item[f.name])
+  // 旧组件可能已暴露后来被热区、独立静音键等隐藏的颜色，保留这些实例参数。
+  const exposed = (key: string) => defaults.some(([field]) => field === key)
+  if (exposed('Color') && !appearance.some(f => f.key === 'Color')) register('Color', colorField, item.color)
+  const colors = partColorFields(item)
+  for (const f of PART_DEFINITIONS[item.kind].colors ?? []) {
+    if (colors.includes(f) || exposed(f.key)) add(f.key, f.label, 'color', item.colors?.[f.key])
+  }
   if (item.kind === 'label' || item.field || item.submit) add('Text', '文字', 'text')
   if (hasTypography(item)) {
-    add('FontSize', '字号', 'number', item.fontSize)
-    for (const field of FONT_FIELDS) add(field.key, field.label, field.type, fontValue(item, field), field.options)
+    for (const field of FONT_FIELDS) register(field.key, field, fontValue(item, field))
   }
   for (const target of BIND_TARGETS) {
     const binding = item.motion?.bindings[target.name]
@@ -148,7 +150,7 @@ export function overrideFields(doc: LayoutDocument, fields: Property[], value?: 
   const edits = new Map<string, Record<string, string | null>>()
   for (const p of fields) {
     const patch = edits.get(p.item.key) ?? {}
-    patch[p.field] = value ?? (p.initial || null)
+    patch[p.field] = value === '' && p.optional ? null : value ?? (p.initial || null)
     edits.set(p.item.key, patch)
   }
   let text = doc.text

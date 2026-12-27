@@ -1,3 +1,4 @@
+import { BASE_FIELDS, NUMERIC_FIELDS, SLIDER_COLORS } from './propertyFields'
 import { readTypography, type Typography } from './typography'
 import { exposures, readComponent, type ComponentInfo } from './components'
 import { readForm, type FormField, type Submission } from './forms'
@@ -23,10 +24,7 @@ export const DRAWER_PROGRESS = '--mp-drawer'
 
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
 
-export const SLIDER_COLORS = [
-  { key: 'FillColor', label: '填充颜色', variable: '--mp-accent' },
-  { key: 'TrackColor', label: '轨道颜色', variable: '--mp-track' },
-] as const
+export { SLIDER_COLORS }
 type ColorField = typeof SLIDER_COLORS[number] | typeof ROW_COLORS[number]
 type PartColors = Partial<Record<ColorField['key'], string>>
 
@@ -115,8 +113,24 @@ export function supportsPositionMap(kind: Part) {
 }
 export function repeatablePart(kind: Part) { return !!PART_DEFINITIONS[kind].repeatable }
 export function textPart(kind: Part) { return !!PART_DEFINITIONS[kind].text }
-export function hasTypography(item: SkinPart) {
-  return textPart(item.kind) || item.inline || !!item.field || !!item.submit || item.kind === 'toggle'
+export function hasTypography({ kind, inline }: Pick<SkinPart, 'kind' | 'inline'>) {
+  return textPart(kind) || !!inline || kind === 'field' || kind === 'submit' || kind === 'toggle'
+}
+
+// 普通图层和组件封装使用同一份可编辑性规则。滑杆的图层底色与填充/轨道分开。
+export function appearanceFields(item: SkinPart, layout: SkinLayout) {
+  return BASE_FIELDS.filter(f => {
+    if (f.key === 'Rotation') return item.kind !== 'surface' && item.kind !== 'container'
+    if (f.key === 'SpinRPM') return canAnimate(item.kind)
+    if (f.key === 'Color') return !PART_DEFINITIONS[item.kind].requiresImage && (!supportsPositionMap(item.kind) ||
+      (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))
+    return true
+  })
+}
+export function partColorFields(part: SkinPart) {
+  const fields = PART_DEFINITIONS[part.kind].colors
+  if (!fields || part.hotspot || (part.kind === 'queue' && (!part.inline || !part.rows))) return []
+  return fields.filter(field => !('doubleOnly' in field) || part.rows?.action === 'double' || part.kind === 'list')
 }
 export function canAnimate(kind: Part) { return !!PART_DEFINITIONS[kind].animate }
 export function canHotspot(kind: Part) { return !!PART_DEFINITIONS[kind].hotspot || isButtonArt(kind) }
@@ -178,9 +192,7 @@ export interface SkinPart extends Box, Typography {
   motion?: Motion
   zIndex: number
   color?: string
-  fontSize: number
   bold: boolean
-  align: 'left' | 'center' | 'right'
   text?: string
   textBind?: TextSource
   positionMap?: Decoration
@@ -219,6 +231,9 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       const n = Number(raw)
       return n >= min && n <= max ? n : invalid(key, `应在 ${min} 到 ${max} 之间`)
     }
+    function numeric(field: { key: string; min: number; max: number; initial: number }) {
+      return number(field.key.toLowerCase(), field.min, field.max, field.initial)
+    }
     function flag(key: string, fallback: boolean) {
       const raw = values.get(key)?.toLowerCase()
       if (raw === undefined) return fallback
@@ -234,7 +249,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       return {
         width: number('width', 1, MAX_LAYOUT_SIZE, defaultWidth),
         height: number('height', 1, MAX_LAYOUT_SIZE, defaultHeight),
-        radius: values.get('radius') !== undefined ? number('radius', 0, 4096) : undefined,
+        radius: values.get('radius') !== undefined ? number('radius', NUMERIC_FIELDS.Radius.min, NUMERIC_FIELDS.Radius.max) : undefined,
         background: color('background'),
       }
     }
@@ -253,8 +268,8 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       }
       const originX = optional('originx', -4096, 4096) ?? size.width / 2
       const originY = optional('originy', -4096, 4096) ?? size.height / 2
-      const playingRotation = optional('playingrotation', -360, 360)
-      const playingOpacity = optional('playingopacity', 0, 1)
+      const playingRotation = optional('playingrotation', NUMERIC_FIELDS.Rotation.min, NUMERIC_FIELDS.Rotation.max)
+      const playingOpacity = optional('playingopacity', NUMERIC_FIELDS.Opacity.min, NUMERIC_FIELDS.Opacity.max)
       const transition = optional('transition', 0, 60000) ?? 0
       const raw = read('easing')?.toLowerCase() ?? 'ease'
       const bindings: MotionBindings = {}
@@ -289,7 +304,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (!easing) return invalid('easing', `请使用 ${EASINGS.join('、')}`)
       return { originX, originY, playingRotation, playingOpacity, transition, easing, bindings }
     }
-    return { values, invalid, number, flag, color, box, motion }
+    return { values, invalid, number, numeric, flag, color, box, motion }
   }
 
   const frame = fields('window')
@@ -333,20 +348,18 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const area = container ?? canvas
     const crop = allowsOverflow(container, kind)
     const clip = kind === 'container' ? f.flag('clip', false) : undefined
-    const fontSize = f.number('fontsize', 1, 256, kind === 'title' ? 18 : 13)
+    const typography = readTypography(f, kind === 'title', warn)
     const text = textPart(kind)
     const width = kind === 'play' ? 48 : kind === 'volume' ? 140 : 36
     const x = f.number('x', crop ? -MAX_LAYOUT_SIZE : 0, area.width, 0)
     const y = f.number('y', crop ? -MAX_LAYOUT_SIZE : 0, area.height, 0)
     const box = kind === 'container' ? f.box() : f.box(text || kind === 'progress' ? area.width - x : width,
-      text ? Math.ceil(fontSize * 1.4) : kind === 'progress' ? 6 : kind === 'play' ? width : 36)
+      text ? Math.ceil(typography.fontSize * 1.4) : kind === 'progress' ? 6 : kind === 'play' ? width : 36)
     const boundary = parent ? '父容器' : '画布'
     if (box.width <= 0 || (!crop && x + box.width > area.width))
       f.invalid('x', '与宽度超出' + boundary + '，右边界 ' + (x + box.width) + '，' + boundary + '宽 ' + area.width)
     if (!crop && y + box.height > area.height)
       f.invalid('y', '与高度超出' + boundary + '，下边界 ' + (y + box.height) + '，' + boundary + '高 ' + area.height)
-    const align = f.values.get('align')?.toLowerCase() ?? 'left'
-    if (align !== 'left' && align !== 'right' && align !== 'center') return f.invalid('align')
     const colors: PartColors = {}
     const configured = PART_DEFINITIONS[kind].colors?.filter(({ key }) => f.values.get(key.toLowerCase()))
     let rows: QueueRows | undefined
@@ -387,15 +400,16 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
     const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : DECORATIONS.find(asset => asset === src)
     if (PART_DEFINITIONS[kind].requiresImage && !source) f.invalid('source')
-    const rotation = f.number('rotation', -360, 360, 0)
+    const rotation = f.numeric(NUMERIC_FIELDS.Rotation)
     if ((kind === 'surface' || kind === 'container') && rotation) f.invalid('rotation')
-    const spinRPM = f.number('spinrpm', -120, 120, 0)
+    const spinRPM = f.numeric(NUMERIC_FIELDS.SpinRPM)
     if (spinRPM && (!canAnimate(kind) || Math.abs(spinRPM) < 0.1)) {
       f.invalid('spinrpm', '仅支持 Image、Cover 和 Shape，转速应为 ±0.1–120 或 0')
     }
-    const opacity = f.number('opacity', 0, 1, 1)
+    const opacity = f.numeric(NUMERIC_FIELDS.Opacity)
     const motion = f.motion(kind, box)
-    const states = readStates(kind, f, warn)
+    const inline = kind === 'list' || (kind === 'queue' && f.flag('inline', false))
+    const states = readStates(kind, f, warn, inline)
     const hiddenByOpacity = !opacity && !motion?.playingOpacity && !motion?.bindings.Opacity && (kind === 'play' || !states?.some(r => r.values.Opacity))
     // 保留暴露属性的零透明度图层供编辑器恢复。播放时仍按隐藏处理。
     const exposed = exposures(f.values, warn)
@@ -438,14 +452,14 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (!canHide(kind) && (page || detailWhen)) f.invalid(page ? 'page' : 'detailwhen', '此图层必须始终可见')
     return {
       ...form,
-      ...readTypography(f, warn),
+      ...typography,
       parent, clip, states, input, hiddenByOpacity,
       scope: container?.local ? container.key : container?.scope ?? 'window',
       local, page, detailWhen, component: local ? readComponent(f.values) : undefined,
-      rows, inline: kind === 'list' || (kind === 'queue' && f.flag('inline', false)),
+      rows, inline,
       group, target, closed, closedSource, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
-      key: name, kind, ...box, x, y, fontSize, align, rotation, spinRPM, opacity, motion, source, hotspot,
+      key: name, kind, ...box, x, y, rotation, spinRPM, opacity, motion, source, hotspot,
       textBind, text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),
       zIndex: Math.trunc(f.number('zindex', 0, 999, kind === 'surface' ? 0 : 1)),
     }

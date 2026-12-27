@@ -1,31 +1,28 @@
+import { STATE_STYLE_FIELDS } from './propertyFields'
+import { FONT_FIELDS, readFontField, type TextState } from './typography'
 import type { IniSection } from './external'
 import type { SkinPlayer } from './usePlayer'
 import { conditionNamed, matchesCondition, type Condition } from './interactions'
-import { DECORATIONS, PART_DEFINITIONS, type SkinPart } from './layout'
+import { DECORATIONS, PART_DEFINITIONS, hasTypography, type SkinPart } from './layout'
 import { isButtonArt } from './artwork'
 
 export const STATE_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8] as const
 export type StateIndex = typeof STATE_SLOTS[number]
 export const stateKey = <K extends 'When' | StateField>(index: StateIndex, field: K) => `State${index}${field}` as const
 
-export const STATE_FIELDS = {
-  Source: '图片', Color: '前景色', Background: '背景色', FillColor: '填充色', TrackColor: '轨道色',
-  Opacity: '不透明度', Rotation: '旋转角度', OffsetX: '水平位移', OffsetY: '垂直位移', Enabled: '交互',
-} satisfies Record<keyof StateValues, string>
-export type StateField = keyof typeof STATE_FIELDS
-export const stateFields = Object.keys(STATE_FIELDS) as StateField[]
-export interface StateValues {
-  Source?: SkinPart['source']
-  Color?: string
-  Background?: string
-  FillColor?: string
-  TrackColor?: string
-  Opacity?: number
-  Rotation?: number
-  OffsetX?: number
-  OffsetY?: number
-  Enabled?: boolean
-}
+export const stateNumbers = STATE_STYLE_FIELDS.filter(f => f.type === 'number')
+export const stateColors = STATE_STYLE_FIELDS.filter(f => f.type === 'color')
+export const stateFonts = FONT_FIELDS.filter(f => f.state)
+const stateDefinitions = [{ key: 'Source', label: '图片' } as const, ...STATE_STYLE_FIELDS, ...stateFonts,
+  { key: 'Enabled', label: '交互' } as const]
+export type StateField = typeof stateDefinitions[number]['key']
+export const STATE_FIELDS = Object.fromEntries(stateDefinitions.map(f => [f.key, f.label])) as Record<StateField, string>
+export const stateFields = stateDefinitions.map(f => f.key)
+export type StateValues = TextState & Partial<Record<typeof stateNumbers[number]['key'], number>> &
+  Partial<Record<typeof stateColors[number]['key'], string>> & {
+    Source?: SkinPart['source']
+    Enabled?: boolean
+  }
 export interface StateRule {
   index: StateIndex
   when: Condition
@@ -36,8 +33,9 @@ export function canUseStates(kind: SkinPart['kind']) {
   return kind !== 'surface' && kind !== 'container'
 }
 
-export function supportsState(kind: SkinPart['kind'], field: StateField) {
+export function supportsState(kind: SkinPart['kind'], field: StateField, inline = false) {
   if (!canUseStates(kind)) return false
+  if (stateFonts.some(f => f.key === field)) return hasTypography({ kind, inline })
   if (field === 'Source') return isButtonArt(kind) || !!PART_DEFINITIONS[kind].images?.some(([slot]) => slot === 'source')
   if (field === 'FillColor' || field === 'TrackColor') return PART_DEFINITIONS[kind].colors?.some(c => c.key === field) ?? false
   return kind !== 'play' || !['Enabled', 'OffsetX', 'OffsetY'].includes(field)
@@ -51,7 +49,7 @@ interface Reader {
   invalid(key: string, reason?: string): never
 }
 
-export function readStates(kind: SkinPart['kind'], f: Reader, warn?: (message: string) => void) {
+export function readStates(kind: SkinPart['kind'], f: Reader, warn?: (message: string) => void, inline = false) {
   const rules: StateRule[] = []
   const section = f.values
   if (![...section.entries.keys()].some(key => /^state\d/.test(key))) return
@@ -66,24 +64,17 @@ export function readStates(kind: SkinPart['kind'], f: Reader, warn?: (message: s
       const values: StateValues = {}
       for (const field of fields) {
         const name = stateKey(index, field).toLowerCase()
-        if (!supportsState(kind, field)) f.invalid(name, '此图层不支持该状态属性')
-        switch (field) {
-          case 'Source': {
-            const src = section.get(name)!.toLowerCase().replace(/\.png$/, '')
-            values.Source = DECORATIONS.find(asset => asset === src) ?? f.invalid(name, '请使用装饰图素材')
-            break
-          }
-          case 'Color': case 'Background': case 'FillColor': case 'TrackColor':
-            values[field] = f.color(name)
-            break
-          case 'Enabled': values.Enabled = f.flag(name, true); break
-          case 'Rotation': values.Rotation = f.number(name, -360, 360); break
-          case 'Opacity':
-            values.Opacity = f.number(name, 0, 1)
-            if (kind === 'play' && !values.Opacity) f.invalid(name, '播放必须始终可见')
-            break
-          case 'OffsetX': case 'OffsetY': values[field] = f.number(name, -4096, 4096); break
-          default: { const unknown: never = field; return unknown }
+        if (!supportsState(kind, field, inline)) f.invalid(name, '此图层不支持该状态属性')
+        if (field === 'Source') {
+          const src = section.get(name)!.toLowerCase().replace(/\.png$/, '')
+          values.Source = DECORATIONS.find(asset => asset === src) ?? f.invalid(name, '请使用装饰图素材')
+        } else if (field === 'Enabled') values.Enabled = f.flag(name, true)
+        else {
+          const text = stateFonts.find(t => t.key === field)
+          const number = stateNumbers.find(t => t.key === field)
+          const value = text ? readFontField(f, text, name) : number ? f.number(name, number.min, number.max) : f.color(name)
+          if (kind === 'play' && field === 'Opacity' && value === 0) f.invalid(name, '播放必须始终可见')
+          Object.assign(values, { [field]: value })
         }
       }
       rules.push({ index, when, values })

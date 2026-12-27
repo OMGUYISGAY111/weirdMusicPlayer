@@ -225,6 +225,82 @@ X=450
   assert.ok(invalid.definitions[0].layout)
 })
 
+test('统一属性按字段叠加文字条件，撤销条件后恢复原始排版，非法设置不影响其他规则', async () => {
+  const { FONT_FIELDS, resolvedTypography } = await vite.ssrLoadModule('/src/skins/typography.ts')
+  const { resolveState, stateFields, supportsState } = await vite.ssrLoadModule('/src/skins/states.ts')
+  const base = templateBase + `[Label.sample]
+Text=晴天
+Align=center
+FontSize=18
+Italic=1
+State1When=Muted
+State1Align=right
+State1FontSize=22
+State1Italic=0
+State2When=Playing
+State2Align=left
+State2LetterSpacing=2`
+  const item = layoutDocument(base).layout.items.at(-1)
+  const render = player => resolvedTypography(item, resolveState(item, player).values)
+  const both = render({ muted: true, playing: true })
+  assert.deepEqual([both.align, both.fontSize, both.italic, both.letterSpacing], ['right', 22, false, 2])
+  assert.equal(render({ playing: true }).align, 'left')
+  assert.deepEqual(render({}), item)
+  assert.deepEqual([item.align, item.fontSize, item.italic], ['center', 18, true])
+  for (const f of FONT_FIELDS) {
+    assert.ok(stateFields.includes(f.key))
+    assert.equal(supportsState('label', f.key), true)
+    assert.equal(supportsState('shape', f.key), false)
+  }
+  for (const bad of ['FontSize=0', 'Align=bottom', 'FontFamily=Foo, Bar', 'FontWeight=450']) {
+    const invalid = base.replace('State1FontSize=22', 'State1' + bad)
+    assert.throws(() => layoutDocument(invalid))
+    const result = readLayout(invalid)
+    assert.equal(result.issues.length, 1)
+    assert.deepEqual(result.definitions[0].layout.items.at(-1).states.map(r => r.index), [2])
+  }
+})
+
+test('统一属性的条件和数值绑定共用范围，文字对齐可暴露并恢复默认', async () => {
+  const { BIND_TARGETS } = await vite.ssrLoadModule('/src/skins/bindings.ts')
+  const { stateNumbers } = await vite.ssrLoadModule('/src/skins/states.ts')
+  const { groupSelection, properties, defineComponent, instanceFields, overrideFields } =
+    await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  for (const target of BIND_TARGETS) {
+    const field = stateNumbers.find(f => f.key === target.name)
+    assert.deepEqual([target.min, target.max], [field.min, field.max])
+  }
+  const doc = layoutDocument(templateBase + '[Label.sample]\nText=晴天\nAlign=center')
+  const { referenceSections, referenceText } = await vite.ssrLoadModule('/src/skins/reference.ts')
+  const sections = referenceSections(doc.layout.items, [], {}, 'label.sample')
+  for (const format of ['md', 'txt']) {
+    const text = referenceText(sections, format)
+    assert.ok(text.includes('State1Align=') && text.includes('State1FontSize='))
+    assert.ok(text.includes('可作为组件参数') && text.includes('可绑定数值'))
+  }
+  const grouped = groupSelection(doc, ['label.sample'])
+  const align = properties(grouped.doc, grouped.members[0]).find(f => f.field === 'Align')
+  assert.equal(align.options.center, '居中')
+  const packed = defineComponent(grouped, '标题', '文本', [], [{ ...align, checked: true }])
+  const root = packed.layout.items.find(p => p.key === grouped.key)
+  const changed = layoutDocument(overrideFields(packed, instanceFields(packed, root).fields, 'right'))
+  assert.equal(changed.layout.items.find(p => p.key === 'label.sample').align, 'right')
+  assert.equal(overrideFields(changed, instanceFields(changed, root).fields), packed.text)
+})
+
+test('滑杆封装优先显示实际配色，保留旧组件已经暴露的前景色', async () => {
+  const { properties } = await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  const base = templateBase + '[Progress]\nColor=#339944'
+  const fields = text => {
+    const doc = layoutDocument(text)
+    return properties(doc, doc.layout.items.at(-1)).map(f => f.field)
+  }
+  assert.ok(fields(base).includes('FillColor'))
+  assert.ok(fields(base).includes('TrackColor'))
+  assert.ok(!fields(base).includes('Color'))
+  assert.ok(fields(base + '\nExpose=[["Color","旧颜色","#339944"]]').includes('Color'))
+})
+
 test('文字样式沿用旧 Bold，按字段检查范围，缺失字体保留，实例恢复原值', async () => {
   const { groupSelection, properties, defineComponent, instanceFields, overrideFields } =
     await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')

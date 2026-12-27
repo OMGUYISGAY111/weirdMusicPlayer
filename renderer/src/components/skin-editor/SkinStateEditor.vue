@@ -7,11 +7,13 @@ import { EASINGS, hasSeparateMute, type SkinLayout, type SkinPart } from '@/skin
 import type { Slot } from '@/skins/layoutEdit'
 import type { SkinPlayer } from '@/skins/usePlayer'
 import { CONDITIONS, type Condition } from '@/skins/interactions'
-import { STATE_FIELDS, STATE_SLOTS, resolveState, stateChanges, stateKey, supportsState, type StateField } from '@/skins/states'
+import { stateColors, stateNumbers, stateFonts, STATE_SLOTS, resolveState, stateChanges, stateKey, supportsState, type StateField } from '@/skins/states'
 import SkinImagePicker from '../SkinImagePicker.vue'
+import SkinPropertyInput from './SkinPropertyInput.vue'
 import SkinStateResult from './SkinStateResult.vue'
 
-const { item, layout, player, assets, edits, preview } = defineProps<{
+const { item, layout, player, assets, edits, preview, loadFonts } = defineProps<{
+  loadFonts: () => Promise<[string, string][]>
   item: SkinPart; layout: SkinLayout; player: SkinPlayer; assets: SkinAssets; edits: SkinAssets; preview?: HTMLElement
 }>()
 const emit = defineEmits<{
@@ -22,15 +24,12 @@ const emit = defineEmits<{
   reading: [value: boolean]
 }>()
 const modes = ['paused', 'playing', 'resolving', 'loading', 'buffering', 'error'] as const
-const scale = (field: StateField) => field === 'Opacity' ? 100 : 1
-const numbers = ['Opacity', 'Rotation', 'OffsetX', 'OffsetY'] as const
-const colors = ['Color', 'Background', 'FillColor', 'TrackColor'] as const
 const rules = computed(() => item.states ?? [])
 const current = ref(0)
 const selected = computed(() => rules.value[Math.min(current.value, rules.value.length - 1)])
 const resolved = computed(() => resolveState(item, player))
 const opened = ref(false)
-const supported = (key: StateField) => supportsState(item.kind, key) && (key !== 'Source' ||
+const supported = (key: StateField) => supportsState(item.kind, key, item.inline) && (key !== 'Source' ||
   (!item.hotspot && !item.inline && !(item.kind === 'volume' && hasSeparateMute(layout))))
 const input = (e: Event) => (e.target as HTMLInputElement).value
 function add(event: Event) {
@@ -51,13 +50,6 @@ function move(delta?: number) {
 }
 function patch(field: StateField | 'When', value: string) {
   emit('patch', { [stateKey(selected.value.index, field)]: value })
-}
-function numberEdit(field: typeof numbers[number], event: Event) {
-  const el = event.target as HTMLInputElement
-  const previous = selected.value.values[field]
-  const value = el.value
-  el.value = previous === undefined ? '' : String(Number((previous * scale(field)).toFixed(10)))
-  patch(field, value ? String(Number((Number(value) / scale(field)).toFixed(12))) : '')
 }
 function transition(event: Event) {
   const el = event.target as HTMLInputElement
@@ -105,20 +97,28 @@ function transition(event: Event) {
         <SkinImagePicker v-if="supported('Source')" :key="selected.index" :item="item" :layout="layout" :assets="assets" :edits="edits"
           :single="[stateKey(selected.index, 'Source'), '状态图片']" @choose="(slot, data, existing) => emit('choose', slot, data, existing)"
           @error="emit('error', $event)" @reading="emit('reading', $event)" />
-        <template v-for="key of colors" :key="key">
-          <div v-if="supported(key)" class="row">
-            <label class="color">{{ STATE_FIELDS[key] }}
-              <input type="color" :name="'state' + key" :value="selected.values[key] ?? '#000000'" @change="patch(key, input($event))" />
+        <template v-for="f in stateColors" :key="f.key">
+          <div v-if="supported(f.key)" class="row">
+            <label class="color">{{ f.label }}
+              <SkinPropertyInput :field="f" :name="'state' + f.key" :value="selected.values[f.key]" fallback="#000000"
+                :load-fonts="loadFonts" @change="patch(f.key, $event)" />
             </label>
-            <button v-if="selected.values[key]" type="button" @click="patch(key, '')">清除</button><span v-else>继承</span>
+            <button v-if="selected.values[f.key]" type="button" @click="patch(f.key, '')">清除</button><span v-else>继承</span>
           </div>
         </template>
         <div class="pair">
-          <template v-for="key of numbers" :key="key">
-            <label v-if="supported(key)">{{ STATE_FIELDS[key] }} {{ key === 'Opacity' ? '%' : key === 'Rotation' ? '°' : 'px' }}
-              <input type="number" :name="'state' + key" step="any" placeholder="继承"
-                :value="selected.values[key] === undefined ? '' : Number((selected.values[key]! * scale(key)).toFixed(10))" @change="numberEdit(key, $event)" />
+          <template v-for="f in stateNumbers" :key="f.key">
+            <label v-if="supported(f.key)">{{ f.label }} {{ f.key === 'Opacity' ? '%' : f.unit }}
+              <SkinPropertyInput :field="f" :name="'state' + f.key" :value="selected.values[f.key]" inherited
+                :scale="f.key === 'Opacity' ? 100 : 1" :load-fonts="loadFonts" @change="patch(f.key, $event)" />
             </label>
+          </template>
+          <template v-for="f in stateFonts" :key="f.key">
+            <div v-if="supported(f.key)" :class="{ full: f.type === 'font' }" :title="f.hint">
+              {{ f.label }}
+              <SkinPropertyInput :field="f" :name="'state' + f.key" :value="selected.values[f.key]" inherited
+                :load-fonts="loadFonts" @change="patch(f.key, $event)" />
+            </div>
           </template>
         </div>
         <label v-if="supported('Enabled')">交互
@@ -149,7 +149,8 @@ summary span, b { float: right; }
 .row > :first-child { flex: 1; }
 .row button { padding-inline: 6px; }
 .color input { width: 48px; padding: 2px; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pair .full { grid-column: 1 / -1; }
+.pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
 .rule { text-align: left; height: auto; }
 b { color: var(--mp-accent); }
 p { margin: 0; }

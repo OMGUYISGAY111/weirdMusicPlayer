@@ -1,3 +1,4 @@
+import { MOTION_FIELDS } from './propertyFields.ts'
 import type { StateValues } from './states'
 import type { InjectionKey, Ref, ShallowRef } from 'vue'
 import { MUSIC_CHANNEL_NAMES, MUSIC_CHANNELS, type MusicLevels } from '../playback/music.ts'
@@ -23,12 +24,8 @@ export const BIND_SOURCES = {
 export type BindSource = keyof typeof BIND_SOURCES
 export const sourceNames = Object.keys(BIND_SOURCES) as BindSource[]
 
-export const BIND_TARGETS = [
-  { name: 'Rotation', label: '旋转', unit: '°', min: -360, max: 360, from: -30, to: 30 },
-  { name: 'OffsetX', label: '水平偏移', unit: 'px', min: -4096, max: 4096, from: 0, to: 50 },
-  { name: 'OffsetY', label: '垂直偏移', unit: 'px', min: -4096, max: 4096, from: 0, to: -50 },
-  { name: 'Opacity', label: '不透明度', unit: '', min: 0, max: 1, from: 0, to: 1 },
-] as const
+export const BIND_TARGETS = MOTION_FIELDS.map(({ key, label, unit, min, max, from, to }) =>
+  ({ name: key, label, unit, min, max, from, to }))
 export type BindTarget = typeof BIND_TARGETS[number]['name']
 export function bindingKeys(name: BindTarget) {
   return {

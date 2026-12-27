@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type CSSProperties } from 'vue'
-import { fontStack } from './typography'
+import { fontStack, resolvedTypography } from './typography'
 import { providedBy } from './components'
 import FormControl from './FormControl.vue'
 import type { MediaSearchSource } from '@/bridge/host'
@@ -261,6 +261,7 @@ const canvasStyle = computed(() => ({
 function placement(item: SkinPart, state: StateValues): CSSProperties {
   const motion = item.motion
   const { x, y } = statePosition(item, state)
+  const textStyle = item.states ? resolvedTypography(item, state) : item
   const palette: CSSProperties = {}
   for (const field of PART_DEFINITIONS[item.kind].colors ?? []) {
     const override = field.key === 'FillColor' || field.key === 'TrackColor' ? state[field.key] : undefined
@@ -277,15 +278,15 @@ function placement(item: SkinPart, state: StateValues): CSSProperties {
     left: units(x), top: units(y), width: units(item.width), height: units(item.height),
     borderRadius: item.radius === undefined ? undefined : units(item.radius),
     '--mp-piece-bg': (item.kind === 'play' ? undefined : state.Background ?? item.background) ?? 'transparent', color: state.Color ?? item.color,
-    fontSize: `max(${Math.min(11, item.fontSize)}px, ${units(item.fontSize)})`,
-    fontFamily: fontStack(item.fontFamily),
-    fontWeight: item.fontWeight ?? (item.bold ? 700 : 400), textAlign: item.align,
-    fontStyle: item.italic === undefined ? undefined : item.italic ? 'italic' : 'normal',
-    fontSynthesis: item.italic || item.fontWeight ? 'weight style' : undefined,
-    letterSpacing: item.letterSpacing === undefined ? undefined : units(item.letterSpacing),
-    lineHeight: item.lineHeight,
-    '--mp-text-leading': item.lineHeight,
-    '--mp-text-weight': item.fontWeight,
+    fontSize: `max(${Math.min(11, textStyle.fontSize)}px, ${units(textStyle.fontSize)})`,
+    fontFamily: fontStack(textStyle.fontFamily),
+    fontWeight: textStyle.fontWeight ?? (item.bold ? 700 : 400), textAlign: textStyle.align,
+    fontStyle: textStyle.italic === undefined ? undefined : textStyle.italic ? 'italic' : 'normal',
+    fontSynthesis: textStyle.italic || textStyle.fontWeight ? 'weight style' : undefined,
+    letterSpacing: textStyle.letterSpacing === undefined ? undefined : units(textStyle.letterSpacing),
+    lineHeight: textStyle.lineHeight,
+    '--mp-text-leading': textStyle.lineHeight,
+    '--mp-text-weight': textStyle.fontWeight,
     zIndex: item.zIndex,
     transformOrigin: motion ? `${units(motion.originX)} ${units(motion.originY)}` : undefined,
     '--mp-transition-duration': motion?.transition ? `${motion.transition}ms` : undefined,
