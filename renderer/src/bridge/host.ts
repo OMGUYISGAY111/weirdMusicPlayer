@@ -50,6 +50,12 @@ export interface CefHostApi {
   setZoomLevel(level: number): Promise<void>
   openUserDataFolder(): Promise<void>
   listFontFamilies(): Promise<string>
+  listComponents(): Promise<string>
+  readComponent(id: string): Promise<string>
+  saveComponent(json: string, revision: string): Promise<string>
+  deleteComponent(id: string, revision: string): Promise<string>
+  importComponent(): Promise<string>
+  exportComponent(json: string): Promise<string>
   listSkins(assetKeys: string): Promise<string>
   saveSkinCss(folder: string, template: string, original: string, css: string): Promise<string>
   saveSkinLayout(folder: string, create: boolean, original: string, ini: string): Promise<string>
@@ -421,12 +427,50 @@ async function exportText(save: (api: CefHostApi) => Promise<string>, error: str
   }
 }
 
+export interface ComponentManifest {
+  formatVersion: number
+  id: string
+  version: string
+  name: string
+  category: string
+  author: string
+  description: string
+  license: string
+  requires: string[]
+  provides: string[]
+}
+export interface ComponentPackage {
+  manifest: ComponentManifest
+  ini: string
+  pictures: Record<string, string> | null
+  preview?: string | null
+  revision?: string
+}
+
+async function componentResult<T>(call: (api: CefHostApi) => Promise<string>): Promise<T> {
+  const raw = await invoke(call, '')
+  if (!raw) throw Error('无法访问组件库，请检查客户端版本。')
+  const result = JSON.parse(raw)
+  if (result.error || !Object.hasOwn(result, 'value')) throw Error(result.error || '组件包无效')
+  return result.value
+}
+
 type SkinFolder = { name: string; ini: string; css?: string; assets: Record<string, string> }
 
 export const host = {
   get skinsAvailable(): boolean {
     return hostBridge.ready && typeof window.hostApi?.listSkins === 'function'
   },
+  get componentsAvailable(): boolean {
+    return hostBridge.ready && typeof window.hostApi?.listComponents === 'function'
+  },
+  listComponents: () => componentResult<{ items: ComponentPackage[]; warnings: string[] }>(api => api.listComponents()),
+  readComponent: (id: string) => componentResult<ComponentPackage>(api => api.readComponent(id)),
+  saveComponent: (pack: ComponentPackage, revision = '') =>
+    componentResult<ComponentPackage>(api => api.saveComponent(JSON.stringify(pack), revision)),
+  deleteComponent: (id: string, revision: string) => componentResult<boolean>(api => api.deleteComponent(id, revision)),
+  importComponent: () => componentResult<ComponentPackage | null>(api => api.importComponent()),
+  exportComponent: (pack: ComponentPackage) => componentResult<string | null>(api => api.exportComponent(JSON.stringify(pack))),
   get canSaveSkinCss(): boolean {
     return host.skinsAvailable && typeof window.hostApi?.saveSkinCss === 'function'
   },

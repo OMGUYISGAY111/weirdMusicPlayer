@@ -19,8 +19,8 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     private const int CssLimit = 64 * 1024;
     private const string IniName = "skin.ini";
     internal const int IniLimit = 256 * 1024;
-    private const int PngLimit = 8 * 1024 * 1024;
-    private const int AssetBudget = 64 * 1024 * 1024;
+    internal const int PngLimit = 8 * 1024 * 1024;
+    internal const int AssetBudget = 64 * 1024 * 1024;
     private HashSet<string> _pngNames = [];
 
     internal string EnsureFolder()
@@ -48,9 +48,10 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         && stem.ToLowerInvariant() is not ("con" or "prn" or "aux" or "nul")
         && !(stem.Length == 4 && stem[3] is >= '1' and <= '9' && stem[..3].ToLowerInvariant() is "com" or "lpt");
 
-    private bool AcceptImage(string name)
+    private bool AcceptImage(string name) => _pngNames.Contains(name) || IsAssetFile(name);
+
+    internal static bool IsAssetFile(string name)
     {
-        if (_pngNames.Contains(name)) return true;
         if (name.Length > AssetKeyLimit + 4 || !name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return false;
         var parts = name[..^4].Split('/');
         return parts.Length is >= 2 and <= AssetDepth + 2 && parts[0].Equals(AssetDir, StringComparison.OrdinalIgnoreCase)
@@ -331,7 +332,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         }
     }
 
-    private static bool ValidPngHeader(ReadOnlySpan<byte> bytes) =>
+    internal static bool ValidPngHeader(ReadOnlySpan<byte> bytes) =>
         bytes.Length >= 33 && bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
         && bytes[12..16].SequenceEqual("IHDR"u8)
         && BinaryPrimitives.ReadUInt32BigEndian(bytes[16..]) is > 0 and <= 4096

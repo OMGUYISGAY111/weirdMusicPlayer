@@ -108,7 +108,7 @@
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
 | 64 | 分组伸缩画布 | `skins/layout.ts` 的 `parseLayout` 校验 `SkinLayout.fold`，`skins/layoutGeometry.ts` 的 `partExtent` 计算控件边界，`LayoutPlayer.vue` 的 `canvasSize` 从 `groupProgress` 派生可见尺寸 | 共用分组行程与展开坐标系 | ✅ 已收编 |
 | 65 | 皮肤容器与局部坐标 | `skins/layout.ts` 的 `parseLayout` 校验父级和裁切，`skins/layoutGeometry.ts` 的 `groupLayers`、`ancestors` 和 `canvasBox` 供 `LayoutLayer.vue` 递归绘制与编辑器换算，`layoutEdit.ts` 的 `reparent` 回写父级 | 编辑与播放共用层级和坐标 | ✅ 已收编 |
-| 66 | 布局组件模板 | `skins/editor/componentTemplates.ts` 登记 `COMPONENT_TEMPLATES`、本机存档键、模板提取与插入，`SkinTemplatePicker.vue` 负责选择和本机读写。`layoutEdit.ts` 的 `newLayerKey`、`layerPlacement`、`appendSection` 与普通添加共用 | 普通模板保存 INI，自定义组件另存装饰图 PNG，共用解析和撤销 | ✅ 已收编 |
+| 66 | 布局组件模板 | `skins/editor/componentTemplates.ts` 登记 `COMPONENT_TEMPLATES`、本机存档键、模板提取与插入，`SkinTemplatePicker.vue` 负责选择与组合，第 81 项管理组件资源库。`layoutEdit.ts` 的 `newLayerKey`、`layerPlacement`、`appendSection` 与普通添加共用 | 模板和组件共用 INI、图片重映射与撤销 | ✅ 已收编 |
 | 67 | 自由布局文本来源 | `skins/textBindings.ts` 的 `TEXT_SOURCES` 和 `caption` 根据当前播放器与功能上下文读取文本，`features/queueFeatures.ts` 暴露来源歌单名 | 常规图层、Label、编辑器和速查表共用 | ✅ 已收编 |
 | 68 | 内嵌歌单和队列行 | `skins/queueRows.ts` 的 `ROW_FIELDS`、`ROW_ACTIONS`、`ROW_COLORS`、`ROW_PRESETS` 和 `readQueueRows` 定义字段取值与配置，`features/QueueRows.vue` 管理当前视图的临时选中 | 编辑器与速查表共用，沿用 `QueuePanel.vue` 的 `onPick` | ✅ 已收编 |
 | 69 | 动作参数来源 | `skins/interactions.ts` 的 `actionSources` 复用 `PLAYBACK_VARIABLES` 和当前实例的 `groupProgress`，`useProgress.ts` 的 `pointerPosition` 提供手势坐标，`QueuePanel.vue` 的 `activateRow` 向歌曲行事件传入当前项和选曲操作 | 由动作描述限制单位，编辑器、速查表与运行时共用 | ✅ 已收编 |
@@ -123,6 +123,7 @@
 | 78 | 皮肤文字样式与本机字体 | `skins/typography.ts` 的 `FONT_FIELDS`、`readTypography` 和 `fontStack` 定义属性、校验与回退，`host/HostApi.cs` 的 `ListFontFamilies` 读取 Windows 字体清单 | 图层和组件共用 `SkinFontPicker.vue`，速查表复用属性定义 | ✅ 已收编 |
 | 79 | 图层外观与公共属性输入 | `skins/propertyFields.ts` 的 `BASE_FIELDS`、`MOTION_FIELDS`、`SLIDER_COLORS` 和 `STATE_STYLE_FIELDS` 提供样式字段与数值范围，`skins/layout.ts` 的 `appearanceFields`、`partColorFields` 筛选图层可用项，`components/skin-editor/SkinPropertyInput.vue` 渲染通用输入 | 图层、组件、条件、绑定与速查表复用定义 | ✅ 已收编 |
 | 80 | 动态素材目录和图片分配 | `skins/layout.ts` 的 `isAssetPath`、`isDecoration` 校验目录键与旧装饰图，`skins/editor/componentTemplates.ts` 的 `nextDecoration` 和 `reservedImage` 分配独立图片。宿主在 `host/SkinLibrary.cs` 的 `AcceptImage` 和 `ImagePath` 复核文件和目录 | 扫描与写入共用约束，换图和组件插入共用分配 | ✅ 已收编 |
+| 81 | 组件资源库与离线分享 | `skins/editor/useComponentLibrary.ts` 管理本机索引、迁移和安装，`skins/editor/componentPackage.ts` 复用第 66、76 项检查布局、图片和能力，`host/ComponentLibrary.cs` 校验和读写归档 | `SkinComponentLibrary.vue` 共用模板插入，库与导出共用包格式 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -244,6 +245,9 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function groupLayers<','function ancestors\(','function canvasBox\(','function reparent\(','const MAX_CONTAINERS =','class="piece"'
 # 66 布局组件模板及普通添加
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COMPONENT_TEMPLATES =','music-player\.component-templates','function parseTemplate\(','function captureTemplate\(','function insertTemplate\(','function newLayerKey\(','function layerPlacement\(','function appendSection\(','function parentName\(','<SkinTemplatePicker'
+# 81 组件资源库与离线分享
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function useComponentLibrary','function inspectPackage','function makePackage','<SkinComponentLibrary'
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class ComponentLibrary','public string (ListComponents|ImportComponent|ExportComponent|SaveComponent|ReadComponent|DeleteComponent)'
 # 67 文本来源和队列数据
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const TEXT_SOURCES =','function caption\(','get sourcePlaylist\(','const queueSource ='
 # 68 内嵌歌单和队列行

@@ -24,11 +24,13 @@ internal sealed class HostApi
     };
 
     private readonly MainForm _form;
+    private readonly ComponentLibrary _components;
     private readonly MediaSourceRegistry _sources;
 
     public HostApi(MainForm form)
     {
         _form = form;
+        _components = new ComponentLibrary(form.Options.UserDataDir);
         _sources = MediaSourceRegistry.CreateDefault(form.Options.Proxy);
     }
 
@@ -1001,6 +1003,48 @@ internal sealed class HostApi
         }
         return JsonSerializer.Serialize(families, JsonOptions);
     }
+
+    private static string ComponentResult(Func<object?> action)
+    {
+        try { return JsonSerializer.Serialize(new { value = action() }, JsonOptions); }
+        catch (Exception e) { return JsonSerializer.Serialize(new { error = e.Message }, JsonOptions); }
+    }
+
+    public string ListComponents() => ComponentResult(_components.List);
+    public string ReadComponent(string id) => ComponentResult(() => _components.Load(id));
+    public string SaveComponent(string json, string revision) =>
+        ComponentResult(() => _components.Save(ComponentLibrary.Parse(json), revision));
+    public string DeleteComponent(string id, string revision) => ComponentResult(() =>
+    {
+        _components.Delete(id, revision);
+        return true;
+    });
+
+    // 路径只从本机对话框取得，组件和网页都不能指定任意读写位置。
+    private string? ComponentFile(bool save) => (string?)_form.Invoke(() =>
+    {
+        using FileDialog dialog = save ? new SaveFileDialog { FileName = "组件", OverwritePrompt = true }
+            : new OpenFileDialog { CheckFileExists = true, DereferenceLinks = false };
+        dialog.Title = save ? "导出组件包" : "导入组件包";
+        dialog.Filter = $"播放器组件包|*{ComponentLibrary.Extension}";
+        dialog.DefaultExt = ComponentLibrary.Extension.TrimStart('.');
+        dialog.RestoreDirectory = true;
+        return dialog.ShowDialog(_form) == DialogResult.OK ? dialog.FileName : null;
+    });
+
+    public string ImportComponent() => ComponentResult(() =>
+    {
+        var path = ComponentFile(false);
+        return path == null ? null : ComponentLibrary.Read(path);
+    });
+    public string ExportComponent(string json) => ComponentResult(() =>
+    {
+        var package = ComponentLibrary.Parse(json);
+        var path = ComponentFile(true);
+        if (path == null) return null;
+        _components.Export(path, package);
+        return path;
+    });
 
     public string ListSkins(string assetKeys) => JsonSerializer.Serialize(_form.Options.Skins.Scan(assetKeys), JsonOptions);
 

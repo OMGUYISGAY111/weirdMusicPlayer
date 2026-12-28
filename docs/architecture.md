@@ -75,6 +75,12 @@ app端/
 
 [组件模板](../renderer/src/skins/editor/componentTemplates.ts) 复用图层区块。以前要复用一个音量表，需要手抄多段 INI、检查重名并重写父级。现在内置片段和本机保存的片段都用 `parseLayout` 在临时画布上检查，按有效键保留图层属性。插入时先为每个图层分配名称，再重写内部父级，允许子层在原文件中排在父级之前。最终文本通过现有草稿一次提交和校验。播放器加载时不依赖模板库。普通添加与模板共用图层命名和居中放置。模板按原尺寸放置，以保持内部几何与动画参数一致。
 
+[组件资源库](../renderer/src/skins/editor/useComponentLibrary.ts) 管理旧模板迁移、本机索引和安装。以前仅靠浏览器存档，分享时无法保证接收方拥有同名图片和兼容能力。[组件包检查](../renderer/src/skins/editor/componentPackage.ts) 在模板解析基础上拒绝未知或重复的字段、失效的图层关系、无效的默认值、缺失或多余的图片和不支持的能力。所需能力从实际图层和包声明合并得到，临时禁用不等于能力缺失。预览使用模拟播放器，导入经确认后才写入库。
+
+[宿主组件库](../host/ComponentLibrary.cs) 将每份组件保存在当前数据目录的 `Components/pkg-<id>.mpcomponent`。格式 1 是 ZIP，只读取 UTF-8 的 `manifest.json`、`component.ini`、可选 `preview.png` 和 `assets/<完整素材键>.png`。保留完整键以区分 `assets/art-1.png` 和 `assets/assets/art-1.png`。宿主按白名单读取流，不按包内路径解压，不接受链接、脚本或附加文件。列表先读描述、布局和缩略图，打开时校验并解码完整素材。更新与删除会核对磁盘版本，保存经同目录临时文件复读后再替换。
+
+单包上限 32 MiB，最多 256 个条目，解压合计 64 MiB。描述上限 16 KiB，布局 256 KiB，缩略图 512 KiB，单张 PNG 8 MiB、宽高各不超过 4096，含缩略图合计不超过 33,554,432 像素。
+
 [SkinBindingEditor](../renderer/src/components/skin-editor/SkinBindingEditor.vue) 按组件的动画资格显示。数据来源、目标、配置键与最终值均取自 [bindings.ts](../renderer/src/skins/bindings.ts)，正式播放器和编辑器共用同一套映射。调整来源、反向或解绑时，相关字段作为一次修改提交。预览滑杆只操作 `useSkinPreview` 的播放器。新增归一化信号时，在来源表提供读法、补齐模拟操作并检查 CSS 变量和速查表。列表和指令保留各自的交互语义。
 
 [SkinInteractionEditor](../renderer/src/components/skin-editor/SkinInteractionEditor.vue) 根据 `interactions.ts` 提供的手势、动作和条件生成编辑项。等待标记跟随前一个分组动作移动。重排、删除动作和清除关联条件产生的字段变化一次提交，统一校验和撤销。

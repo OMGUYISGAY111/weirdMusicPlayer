@@ -5,7 +5,8 @@ import { decodeArtwork } from '../artwork'
 import { DECORATIONS, isDecoration, type Decoration, imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
 import { appendSection, layerPlacement, newLayerKey, sectionsFor, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
-import type { IniSections, SkinAssets } from '../external'
+import { readSections, type IniSections, type SkinAssets } from '../external'
+import type { ComponentPackage } from '@/bridge/host'
 import meter from './templates/meter.ini?raw'
 import cursor from './templates/cursor.ini?raw'
 import track from './templates/track.ini?raw'
@@ -33,26 +34,33 @@ export const COMPONENT_TEMPLATES = [
   { name: '节拍灯', ini: pulse, tip: '点模拟播放，观察频段和节拍推动灯光。' },
   { name: '分段音量灯', ini: lights, tip: '每段对应 20% 音量。' },
 ]
-export type SavedTemplate = { name: string; ini: string; category?: string; pictures?: SkinAssets }
+export type SavedTemplate = { name: string; ini: string; category?: string; pictures?: SkinAssets; pack?: ComponentPackage }
 export const TEMPLATE_STORAGE = 'music-player.component-templates'
 
 export function readTemplates(raw: string | null): SavedTemplate[] {
   if (raw === null) return []
   const saved = JSON.parse(raw)
-  if (!Array.isArray(saved) || !saved.every(t => typeof t?.name === 'string' && t.name.trim() && typeof t.ini === 'string'))
+  // 本机旧存档只允许内嵌的图片，迁移时不能加载外部 URL 或信任伪造的磁盘记录。
+  if (!Array.isArray(saved) || !saved.every(t => typeof t?.name === 'string' && t.name.trim() &&
+    typeof t.ini === 'string' && !Object.hasOwn(t, 'pack') &&
+    (t.category === undefined || typeof t.category === 'string') &&
+    (t.pictures === undefined || (t.pictures && typeof t.pictures === 'object' && !Array.isArray(t.pictures) &&
+      Object.values(t.pictures).every(url => typeof url === 'string' && url.startsWith('data:image/png;base64,'))))))
     throw new Error('本机组件模板格式错误')
   return saved
 }
 
 // 在临时画布上走正式校验。模板只有一个根，不能声明画布、替换播放键或控制其他抽屉。
-export function parseTemplate(ini: string) {
-  const sections = sectionsFor(ini)
+export function parseTemplate(ini: string, strict = false) {
+  const reject = (message: string): never => { throw Error(message) }
+  const sections = strict ? readSections(ini, reject, true) : sectionsFor(ini)
   const frame = sectionsFor(`[Window]\nWidth=${MAX_LAYOUT_SIZE}\nHeight=${MAX_LAYOUT_SIZE}\n[Play]`)
   for (const [key, section] of sections) {
     if (frame.has(key) || key === 'skin' || key === 'colors') throw new Error('组件不能包含 [' + key + ']')
     frame.set(key, section)
   }
-  const items = parseLayout(frame)!.items.filter(p => p.kind !== 'play')
+  const layout = parseLayout(frame, strict ? reject : undefined)!
+  const items = layout.items.filter(p => p.kind !== 'play')
   const roots = items.filter(p => !p.parent)
   if (items.length !== sections.size || roots.length !== 1) throw new Error('组件需要一个可见的根图层')
   if (items.some(p => p.group || p.target || p.kind === 'surface')) throw new Error('组件暂不支持抽屉和独立表面')
@@ -65,7 +73,13 @@ export function parseTemplate(ini: string) {
       if (isDecoration(initial)) images.add(initial)
     }
   }
-  return { sections, items, root: roots[0], images }
+  if (strict) {
+    for (const section of sections.values()) {
+      for (const [key, field] of section.unknown()) reject(section.at(key) + ' 不兼容属性 ' + field.key)
+    }
+  }
+  const root = roots[0]
+  return { sections, items, root, images, layout: { ...layout, width: root.width, height: root.height, items } }
 }
 
 type Template = ReturnType<typeof parseTemplate>

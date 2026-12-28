@@ -15,6 +15,7 @@
 | [播放](docs/playback.md) | AudioPlayer、播放分层、`stream://`、B站 / YouTube、封面缓存、播放器布局、[桌面半透明缩放滑杆与持久置顶](docs/playback.md#桌面模式)及下载 |
 | [搜索](docs/search.md) | 搜索流程、搜索模式圆点、UI 诊断、站点注册表 |
 | [歌单](docs/playlists.md) | 多播放列表、独立播放队列、导入导出 |
+| [组件资源库与离线分享](docs/skin-layout.md#组件资源库与离线分享) | 搜索、分类、收藏、预览，导出和导入 `.mpcomponent`，按 ID 管理更新、降级和独立副本 |
 | [进度与音量配色](docs/skin-layout.md#滑杆配色) | 布局编辑器显示继承颜色，可独立调整填充和轨道，恢复继承或查看灰度位置图 |
 | [分组开关状态图](docs/skin-layout.md#给组件换图) | 展开图与收起图可以分别选择、检查尺寸和还原。省略收起图时沿用展开图 |
 | [Headspace 皮肤](docs/wmp.md#headspace) | 左右抽屉可独立拖动，开关图片随拨片缩放并跟随目标组切换，固定位置的控件只在抽屉展开后显示 |

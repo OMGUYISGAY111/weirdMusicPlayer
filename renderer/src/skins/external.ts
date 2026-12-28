@@ -45,7 +45,7 @@ export class IniSection {
 export type IniSections = Map<string, IniSection>
 
 /** 段名和键忽略大小写，重复段按出现顺序合并。 */
-export function readSections(text: string, warn: (message: string) => void): IniSections {
+export function readSections(text: string, warn: (message: string) => void, strict = false): IniSections {
   const sections: IniSections = new Map()
   let section: IniSection | undefined
   for (const [index, raw] of text.split(/\r?\n/).entries()) {
@@ -60,6 +60,7 @@ export function readSections(text: string, warn: (message: string) => void): Ini
         continue
       }
       const name = header.toLowerCase()
+      if (strict && sections.has(name)) warn('重复区块 [' + header + ']')
       section = sections.get(name) ?? new IniSection(header, lineNo)
       sections.set(name, section)
       continue
@@ -70,6 +71,7 @@ export function readSections(text: string, warn: (message: string) => void): Ini
       continue
     }
     const key = line.slice(0, split).trim()
+    if (strict && section.entries.has(key.toLowerCase())) warn(section.at() + ' 重复属性 ' + key)
     section.entries.set(key.toLowerCase(), { key, value: line.slice(split + 1).trim(), line: lineNo })
   }
   return sections

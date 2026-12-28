@@ -2,7 +2,7 @@ import { MAIN_SKIN, type SkinFamily } from './types'
 import { directoryScope, pagesFor, selectLocalRow, type LocalState } from './localState'
 import { supportsRows } from './queueRows'
 import { BADGES } from '@/playlist/presentation'
-import { MODE_VIEWS, PANEL_LABELS, type PanelId } from '@/features/registry'
+import { MODE_VIEWS, PANEL_LABELS, type FeatureId, type PanelId } from '@/features/registry'
 import { DEFAULT_PLAYBACK_MODE, PLAYBACK_MODES, type PlaybackMode } from '@/playlist/modes'
 import { DEFAULT_VOLUME, SEEK_SECONDS, VOLUME_STEP } from '@/playback/levels'
 import type { IniSections } from './external'
@@ -130,6 +130,7 @@ function validAmount(param: NumericParameter, value: number, percent: boolean) {
 
 interface ActionDescription {
   label: string
+  requires?: FeatureId | ((argument: string) => FeatureId)
   parameter?: Parameter
   run(ctx: Controls, value: string): void
 }
@@ -172,7 +173,7 @@ const actions = {
   },
   Previous: { label: '上一首', run: ({ player }) => { if (player.transport && player.canPrevious) player.previous() } },
   Next: { label: '下一首', run: ({ player }) => { if (player.transport && player.canNext) player.next() } },
-  ToggleMute: { label: '切换静音', run: ({ player }) => player.toggleMute() },
+  ToggleMute: { requires: 'volume', label: '切换静音', run: ({ player }) => player.toggleMute() },
   SetVolume: {
     label: '设置音量', parameter: { kind: 'number', feedback: 'volume', label: '目标音量', unit: 'percent', initial: DEFAULT_VOLUME * 100 + '%' },
     run: ({ player }, value) => player.setVolume(percent(value)),
@@ -199,16 +200,16 @@ const actions = {
       if (player.hasDuration) player.seekTo(value.endsWith('%') ? player.duration * percent(value) : Number(value))
     },
   },
-  NextMode: { label: '切换播放模式', run: ctx => ctx.nextMode() },
+  NextMode: { requires: 'mode', label: '切换播放模式', run: ctx => ctx.nextMode() },
   SetMode: {
-    label: '设置播放模式',
+    requires: 'mode', label: '设置播放模式',
     parameter: { kind: 'choice', label: '模式', initial: DEFAULT_PLAYBACK_MODE,
       options: PLAYBACK_MODES.map(value => ({ value, label: MODE_VIEWS[value].label })) },
     run: (ctx, value) => ctx.nextMode(value as PlaybackMode),
   },
-  RunSearch: { label: '提交搜索', run: ctx => ctx.search() },
+  RunSearch: { requires: 'search', label: '提交搜索', run: ctx => ctx.search() },
   OpenPanel: {
-    label: '打开功能面板',
+    requires: value => value as PanelId, label: '打开功能面板',
     parameter: { kind: 'choice', label: '功能', initial: panels[0].value, options: panels },
     run: (ctx, value) => ctx.openPanel(value as PanelId),
   },
@@ -246,6 +247,14 @@ type Action = ActionName | `${ActionName}:${string}` | `${GroupPrefix}${string}`
 export const WAIT_DRAWER = 'WaitDrawer'
 type Step = Action | typeof WAIT_DRAWER
 const prefixes = Object.keys(groupActions) as GroupPrefix[]
+
+// 仅检查已解析的动作。可用性随播放状态改变，不作为安装条件。
+export function actionFeature(step: Step) {
+  const [name, argument] = step.split(':')
+  const action = descriptions[name as ActionName]
+  if (action?.parameter?.kind === 'number' && action.parameter.feedback === 'volume') return 'volume'
+  return typeof action?.requires === 'function' ? action.requires(argument) : action?.requires
+}
 
 export function groupPrefix(action: string) {
   return prefixes.find(key => action.startsWith(key))

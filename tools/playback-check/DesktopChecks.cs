@@ -4,7 +4,7 @@ using CefSharp;
 using CefSharp.WinForms;
 using MusicPlayer.Host;
 
-internal static class DesktopChecks
+internal static partial class DesktopChecks
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint GetWindow(nint window, uint command);
@@ -317,6 +317,12 @@ internal static class DesktopChecks
         {
             CheckAssetPaths();
             await SetUpInputs();
+            await Js("""
+                localStorage.setItem('music-player.component-templates', JSON.stringify([
+                  {name:'旧组件',ini:'[Shape.legacy]\nWidth=12\nHeight=20\nBackground=#ffaacc'},
+                  {name:'旧引用',ini:'[Image.ref]\nWidth=12\nHeight=20\nSource=art-7.png'}
+                ]))
+                """);
             var library = form.Options.Skins.EnsureFolder();
             var source = Directory.CreateDirectory(Path.Combine(library, "旋钮来源")).FullName;
             var target = Directory.CreateDirectory(Path.Combine(library, "旋钮目标")).FullName;
@@ -334,6 +340,12 @@ internal static class DesktopChecks
             await Click(".refresh-skins");
             await PickSkin("封装");
             await Click(".edit-layout");
+            await Wait("""
+                !!document.querySelector('select.add option[value="custom:旧组件"]') &&
+                JSON.parse(localStorage.getItem('music-player.component-templates')).length === 1
+                """);
+            Check(await Js("""!!document.querySelector('select.add option[value="custom:旧引用"]')"""),
+                "旧组件自动迁移，缺少原图的模板在原存档保留");
             await Click("[data-layer=\"label.sample\"]");
             await Js("""inputValue('.inspect [name=zindex]', 0, 'change')""");
             await Wait("""!!document.querySelector('.level-filter option[value="0"]')""");
@@ -393,6 +405,82 @@ internal static class DesktopChecks
             await Wait("!document.querySelector('.package[open]') || !!document.querySelector('.package [role=alert]')");
             if (await Js("!!document.querySelector('.package[open]')"))
                 throw new Exception((await browser.EvaluateScriptAsync("document.querySelector('.package [role=alert]').innerText")).Result?.ToString());
+            await Click(".library-open");
+            await Wait("!!document.querySelector('.component-library .preview .layout-player')");
+            await Js("""
+                window.hostApi.exportComponent = async json => { window.shared = json; return JSON.stringify({value:'demo.mpcomponent'}) }
+                window.hostApi.importComponent = async () => JSON.stringify({value:window.incoming})
+                """);
+            await Capture("component-library", ".component-library");
+            await Click(".component-library .title button");
+            await Js("""inputValue('.component-library .filters select', 'star', 'change')""");
+            await Wait("document.querySelectorAll('.component-library .record').length === 1");
+            await Js("""inputValue('.component-library .filters select', '', 'change')""");
+            await Js("""inputValue('.component-library input[type=search]', '测试旋钮')""");
+            await Wait("document.querySelectorAll('.component-library .record').length === 1");
+            await Js("""inputValue('.component-library input[type=search]', '')""");
+            Check(true, "收藏和搜索只显示匹配项");
+            await Click(".component-library .export-pack");
+            await Js("""inputValue('.component-library form .filters label:last-child input', '回归测试')""");
+            await Click(".component-library .save-file");
+            await Wait("!!window.shared && !document.querySelector('.component-library form')");
+            var shared = (string)(await browser.EvaluateScriptAsync("window.shared")).Result;
+            var checkedJson = CheckComponentArchive(form.Options.UserDataDir, shared);
+            await Js("window.archives = " + checkedJson + "; window.originalPack = archives.pack");
+            async Task TryImport(string change)
+            {
+                await Js("window.incoming = structuredClone(window.originalPack); " + change);
+                await Click(".component-library .import-pack");
+                await Wait("document.querySelector('.component-library .columns').ariaBusy === 'false'");
+            }
+            foreach (var invalid in new[] {
+                "incoming.pictures = {}",
+                "incoming.ini += '\\nUnknownProperty=1'",
+                "incoming.ini = '[Container.loop]\\nWidth=16\\nHeight=16\\nParent=loop'",
+                "incoming.manifest.requires = ['not-installed']",
+                "incoming.manifest.provides = ['not-provided']",
+                "incoming.ini += '\\nOnClick=RunScript:demo.js'",
+            })
+            {
+                await TryImport(invalid);
+                Check(await Js("!!document.querySelector('.component-library [role=alert]') && !document.querySelector('.component-library .install')"),
+                    "未写入不兼容组件 " + invalid);
+            }
+            await TryImport("");
+            Check(await Js("!!document.querySelector('.component-library .copy') && !document.querySelector('.component-library .install')"),
+                "相同版本仅允许另存副本");
+            await Click(".component-library .copy");
+            await Wait("""!!document.querySelector('select.add option[value="custom:测试旋钮 (2)"]')""");
+            await TryImport("incoming.manifest.version = '2.0.0'");
+            await Wait("document.querySelector('.component-library .install')?.innerText === '确认更新'");
+            await Click(".component-library .install");
+            await Wait("!document.querySelector('.component-library .install') && !document.querySelector('.component-library .import-pack').disabled");
+            await TryImport("");
+            await Wait("document.querySelector('.component-library .install')?.innerText === '确认降级'");
+            await Capture("component-import", ".component-library");
+            await Click(".component-library .install");
+            await Wait("!document.querySelector('.component-library .install')");
+            Check(true, "独立副本、同 ID 更新和降级都经过确认");
+            await TryImport("window.incoming = archives.fresh");
+            Check(await Js("""
+                document.querySelector('.component-library .install')?.innerText === '导入资源库' &&
+                !document.querySelector('select.add option[value="custom:机械音量旋钮"]') &&
+                document.querySelector('.component-library .preview').inert
+                """), "首次导入先展示不可操作的预览，确认前未写入");
+            await Click(".component-library .install");
+            await Wait("""!!document.querySelector('select.add option[value="custom:机械音量旋钮"]')""");
+            await Js("""inputValue('.component-library .filters select', 'builtin', 'change')""");
+            await Wait("document.querySelectorAll('.component-library .record').length > 1");
+            var count = (int)(await browser.EvaluateScriptAsync("document.querySelectorAll('.component-library .record').length")).Result;
+            for (int i = 0; i < count; i++)
+            {
+                await Js($"document.querySelectorAll('.component-library .record')[{i}].click()");
+                await Wait("document.querySelector('.component-library .columns').ariaBusy === 'false'");
+                if (await Js("!!document.querySelector('.component-library [role=alert]')"))
+                    throw new Exception((await browser.EvaluateScriptAsync("document.querySelector('.component-library main h3').innerText + document.querySelector('.component-library [role=alert]').innerText")).Result.ToString());
+            }
+            Check(true, $"内置组件均通过严格校验和模拟预览，共 {count} 份");
+            await Click(".component-library [aria-label=关闭资源库]");
             await Click(".save-layout");
             await Wait("!document.querySelector('.layout-editor')");
             await PickSkin("旋钮目标");

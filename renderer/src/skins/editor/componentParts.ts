@@ -2,9 +2,9 @@ import { colorField, type FieldControl } from '../propertyFields'
 import { FONT_FIELDS, fontValue } from '../typography'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys } from '../bindings'
 import { INPUT_MODES } from '../continuous'
-import { EVENTS, numericOutputs, type Gesture } from '../interactions'
+import { actionFeature, EVENTS, numericOutputs, type Gesture } from '../interactions'
 import type { FeatureMap } from '@/features/registry'
-import { PART_DEFINITIONS, hasTypography, appearanceFields, partColorFields, imageFields, layerImage, type ImageField, type SkinPart } from '../layout'
+import { isLayoutFeature, PART_DEFINITIONS, hasTypography, appearanceFields, partColorFields, imageFields, layerImage, type ImageField, type SkinPart } from '../layout'
 import { editSection, layoutDocument, newLayerKey, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
 import { exposures, componentProviders, providedBy, type Entry } from '../components'
@@ -42,8 +42,15 @@ export function capabilities(items: SkinPart[], entries: FeatureMap) {
   const providers = componentProviders(entries)
   const provides = new Map<string, string>()
   const dependencies = new Set<string>()
+  const requires = new Set<string>()
   for (const p of items) {
     for (const { key, label } of providedBy(p, providers)) provides.set(key, label)
+    if (isLayoutFeature(p.kind) && p.kind !== 'more') requires.add(p.kind)
+    if (p.kind === 'list' || p.submit || (p.field && p.field !== 'volume' && p.field !== 'mute')) requires.add('queue')
+    if (p.rows?.collection?.source === 'search' || (p.field && !['volume', 'mute'].includes(p.field))) requires.add('search')
+    if (p.submit) requires.add(['import', 'export'].includes(p.submit.task) ? 'library' : p.submit.task)
+    if (p.field === 'mute' || p.field === 'volume' || p.kind === 'mute' || p.input?.output.feedback === 'volume')
+      requires.add('volume')
     if (p.input) dependencies.add(INPUT_MODES[p.input.mode] + ' → ' + p.input.output.label)
     if (p.rows?.collection) dependencies.add(COLLECTIONS[p.rows.collection.source])
     if (p.submit) dependencies.add(TASKS[p.submit.task])
@@ -51,12 +58,18 @@ export function capabilities(items: SkinPart[], entries: FeatureMap) {
     if (imageFields().some(field => layerImage(p, field))) dependencies.add('装饰图 PNG')
     for (const target of BIND_TARGETS) {
       const binding = p.motion?.bindings[target.name]
+      if (binding?.source === 'volume') requires.add('volume')
       if (binding) dependencies.add(BIND_SOURCES[binding.source].label + ' → ' + target.label)
     }
-    for (const [event, steps] of Object.entries(p.bindings ?? {}))
+    for (const [event, steps] of Object.entries(p.bindings ?? {})) {
       dependencies.add(EVENTS[event as Gesture] + ' → ' + steps.join(' → '))
+      for (const step of steps) {
+        const feature = actionFeature(step)
+        if (feature) requires.add(feature)
+      }
+    }
   }
-  return { provides, dependencies: [...dependencies] }
+  return { provides, dependencies: [...dependencies], requires: [...new Set([...requires, ...provides.keys()])] }
 }
 
 export interface Property extends FieldControl {
