@@ -1058,13 +1058,18 @@ const key = 'music-player.skin.v1'
 const vinyl = { id: 'external:vinyl', label: '黑胶', desktopWidth: 560, base: 'aqua' }
 const url = 'skin://images/' + 'a'.repeat(64)
 
-test('画布按实际倍率拖动，取消不留历史，连续移动只撤销一次，微调沿用同一文档', async () => {
+test('画布按实际倍率拖动，取消不留历史，连续移动只撤销一次，微调沿用同一文档', async t => {
   const { useLayoutCanvas } = await vite.ssrLoadModule('/src/skins/editor/useLayoutCanvas.ts')
   const draft = useLayoutDocument(templateBase + '[Label.a]\nText=A\nX=80\nY=40\nWidth=120')
   const items = computed(() => draft.layout.value.items)
   const item = computed(() => items.value.find(p => p.key === 'label.a'))
+  const layer = { dataset: { part: 'label.a' }, matches: () => true, closest: () => layer, getClientRects: () => [{}] }
+  globalThis.document = { elementsFromPoint: () => [layer] }
+  t.after(() => { delete globalThis.document })
   let captured
   const frame = {
+    contains: element => element === layer,
+    querySelectorAll: () => [layer],
     getBoundingClientRect: () => ({ width: 320, height: 90, top: 0, left: 0 }),
     focus() {},
     setPointerCapture(id) { captured = id },
@@ -1077,7 +1082,7 @@ test('画布按实际倍率拖动，取消不留历史，连续移动只撤销�
   })
   const pointer = (clientX, pointerId = 1) => ({
     button: 0, pointerId, clientX, clientY: 25,
-    target: { dataset: {}, closest: () => ({ dataset: { part: 'label.a' } }) },
+    target: layer,
   })
   canvas.begin(pointer(45))
   canvas.move(pointer(55))
