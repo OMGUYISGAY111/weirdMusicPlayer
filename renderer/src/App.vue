@@ -11,6 +11,7 @@ import { useSkinCatalog } from '@/skins/catalog'
 
 // 设置按钮在任意页面都能打开同一个对话框，对话框只挂一次
 const settings = useSettingsStore()
+void settings.initUpdates()
 void useSkinCatalog().scan()
 const search = useSearchStore()
 const route = useRoute()

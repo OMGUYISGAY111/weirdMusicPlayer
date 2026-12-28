@@ -26,13 +26,18 @@ internal sealed class HostApi
     private readonly MainForm _form;
     private readonly ComponentLibrary _components;
     private readonly MediaSourceRegistry _sources;
+    private readonly PlayerUpdates? _updates;
 
     public HostApi(MainForm form)
     {
         _form = form;
         _components = new ComponentLibrary(form.Options.UserDataDir);
         _sources = MediaSourceRegistry.CreateDefault(form.Options.Proxy);
+        if (DataLocation.Packaged && !form.Options.Dev && form.Options.Url == null && form.Options.WebRoot == null)
+            _updates = new PlayerUpdates(new Velopack.UpdateManager(PlayerUpdates.Feed), CloseWindow);
     }
+
+    public string PlayerUpdate(string action) => JsonSerializer.Serialize(_updates?.Run(action), JsonOptions);
 
     /// <summary>返回 JSON 字符串，前端负责解析（避免跨进程类型映射问题）</summary>
     public string GetHostInfo()

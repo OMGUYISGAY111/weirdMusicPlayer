@@ -39,6 +39,7 @@ export interface HostInfo {
 
 /** 与 C# `HostApi` 一一对应（方法名由 PascalCase 转 camelCase） */
 export interface CefHostApi {
+  playerUpdate?(action: UpdateAction): Promise<string>
   getHostInfo(): Promise<string>
   echo(text: string): Promise<string>
   minimize(): Promise<void>
@@ -328,6 +329,18 @@ declare global {
 }
 
 /** 桥接状态，供 UI 响应式使用 */
+export type UpdateAction = 'status' | 'check' | 'download' | 'restart'
+export interface UpdateStatus {
+  version: string
+  portable: boolean
+  phase: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'restarting'
+  target: string | null
+  size: number
+  notes: string | null
+  percent: number
+  error: string | null
+}
+
 export const hostBridge = reactive({
   ready: false,
   error: '' as string,
@@ -523,6 +536,11 @@ export const host = {
   },
   dragDesktopWindow(): Promise<void> {
     return invoke(api => api.dragDesktopWindow(), undefined)
+  },
+  async playerUpdate(action: UpdateAction): Promise<UpdateStatus | null> {
+    if (!hostBridge.ready || !window.hostApi?.playerUpdate) return null
+    const raw = await invoke(api => api.playerUpdate!(action), 'null')
+    return JSON.parse(raw)
   },
   /** 读取宿主/内核版本等运行环境信息 */
   async info(): Promise<HostInfo> {

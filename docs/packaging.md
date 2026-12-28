@@ -29,3 +29,13 @@ pwsh -File tools/check-portable.ps1 -Zip artifacts\releases\WeirdMusic-win-Porta
 脚本优先使用 `MUSICPLAYER_FFMPEG` 和 `MUSICPLAYER_YTDLP`，也会检查 PATH。可用 `-FfmpegPath` 指定精简构建。省略 FFmpeg（`-NoFfmpeg`）会影响 AAC 转码。yt-dlp 只打包独立 exe，缺少时部分 YouTube 功能不可用。自行添加的外部工具请放在更新目录外，通过环境变量或 PATH 指向，避免升级时被覆盖。
 
 打包命令只生成本地文件。对外分发前检查依赖许可、代码签名与目标机运行效果。
+
+## 发布更新
+
+安装版默认启动后异步检查，便携版默认手动检查。「设置 → 软件更新」可切换自动检查，查看版本、完整包大小与更新说明。用户点击下载后，Velopack 优先尝试增量，有需要时回退到完整包。首次便携更新通常需要完整包。下载完成可立即重启，或正常退出，等下次启动自动安装。网络故障和下载校验失败不影响当前版本的使用。开发模式及自定义前端不提供更新入口。
+
+1. 修改 `host/MusicPlayer.Host.csproj` 的 `Version`。在原发布目录保留上一正式版的完整 nupkg 与索引，执行 `pnpm package -ReleaseNotes 更新说明.md`。首版无需旧包。
+2. 在 [GitHub Releases](https://github.com/OMGUYISGAY111/weirdMusicPlayer/releases) 创建对应版本的草稿，附上安装包、便携 ZIP、`releases.win.json`、本版完整 nupkg 和本版生成的 delta nupkg。保留原文件名。完整包必须始终可下载。
+3. 核对产物后发布为最新正式版。客户端通过 `releases/latest/download/` 获取清单和包，不需要仓库令牌。未发布清单时会显示暂时无法读取。请保护仓库发布权限并使用受信任的签名流程，包校验本身不能证明发布者身份。
+
+离线回归可运行 `pwsh -File tools/check-update.ps1 -TempRoot D:\DevTemp`。脚本使用小型测试程序和本地源，验证损坏包拒绝、增量升级、重启和数据保留。界面回归在 Vite 开发服务上运行 `node tools/ui-check/searchBar.mjs --updates --chrome "<Chrome 路径>"`，使用模拟宿主。

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { host, type SettingsSnapshot } from '@/bridge/host'
+import { host, type SettingsSnapshot, type UpdateStatus, type UpdateAction } from '@/bridge/host'
 import { isSkinId, useSkinCatalog } from '@/skins/catalog'
 import { DEFAULT_SKIN } from '@/skins/registry'
 import { variantId } from '@/skins/external'
@@ -60,6 +60,39 @@ function savedSkin(): SkinId {
  * 以后要加更多设置分区时只需要复用 refresh()。
  */
 export const useSettingsStore = defineStore('settings', () => {
+  const update = ref<UpdateStatus | null>(null)
+  const autoCheck = ref(false)
+  const updateNotice = computed(() => !!update.value?.target && update.value.phase !== 'downloading')
+  const checkKey = 'music-player.auto-check.v1'
+  let timer: number | undefined
+  let querying = false
+  async function playerUpdate(action: UpdateAction = 'status') {
+    if (querying) return
+    querying = true
+    window.clearTimeout(timer)
+    try {
+      const next = await host.playerUpdate(action)
+      if (!next) return
+      update.value = next
+      if (next.phase === 'checking' || next.phase === 'downloading')
+        timer = window.setTimeout(() => void playerUpdate(), 500)
+    } finally { querying = false }
+  }
+  async function initUpdates() {
+    await playerUpdate()
+    if (!update.value) return
+    autoCheck.value = !update.value.portable
+    try {
+      const saved = window.localStorage.getItem(checkKey)
+      if (saved !== null) autoCheck.value = saved === '1'
+    } catch { /* 使用版本默认值 */ }
+    if (autoCheck.value && update.value.phase === 'idle') await playerUpdate('check')
+  }
+  function toggleAutoCheck() {
+    autoCheck.value = !autoCheck.value
+    try { window.localStorage.setItem(checkKey, autoCheck.value ? '1' : '0') }
+    catch { /* 仅当前会话生效 */ }
+  }
   const open = ref(false)
   const snapshot = ref<SettingsSnapshot | null>(null)
   const loading = ref(false)
@@ -188,5 +221,6 @@ export const useSettingsStore = defineStore('settings', () => {
   return { skinCss, toggleSkinCss, selectedSkinId, mainSkin, activeSkin, selectSkin, switchSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
     desktopScaleLimit, scaleMin, scaleMax, skinScale, skinFactor, setSkinScale, scaleSaveFailed,
     desktop, pinned, setDesktop, restoreDesktop,
+    update, updateNotice, autoCheck, toggleAutoCheck, playerUpdate, initUpdates,
     open, snapshot, loading, error, show, hide, refresh }
 })

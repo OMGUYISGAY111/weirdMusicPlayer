@@ -33,6 +33,7 @@ const MODES = [
 const BROWSERS = ['edge', 'chrome', 'firefox', 'brave', 'vivaldi', 'opera', 'chromium']
 
 const settings = useSettingsStore()
+const update = computed(() => settings.update)
 const catalog = useSkinCatalog()
 const editing = shallowRef<Skin>()
 const editor = ref<{ requestClose(): void }>()
@@ -324,6 +325,32 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="settings-body">
+          <section v-if="update" class="settings-section player-update">
+            <div class="version-line">
+              <h3>软件更新 · v{{ update.version }} {{ update.portable ? '便携版' : '安装版' }}</h3>
+              <label><input type="checkbox" :checked="settings.autoCheck" @change="settings.toggleAutoCheck" /> 启动时检查更新</label>
+            </div>
+            <div class="version-line">
+              <p class="settings-hint" role="status">
+                <template v-if="update.phase === 'checking'">正在检查新版本…</template>
+                <template v-else-if="update.phase === 'current'">已是最新版本</template>
+                <template v-else-if="update.phase === 'available'">发现 v{{ update.target }} · 完整包 {{ (update.size / 1048576).toFixed(1) }} MiB，优先增量下载</template>
+                <template v-else-if="update.phase === 'downloading'">正在下载并校验 v{{ update.target }} · {{ update.percent }}%</template>
+                <template v-else-if="update.phase === 'ready'">v{{ update.target }} 已就绪，下次启动时自动安装。</template>
+                <template v-else-if="update.phase === 'restarting'">正在重启…</template>
+                <template v-else>检查更新不会打断播放</template>
+              </p>
+              <button v-if="update.phase === 'available'" @click="settings.playerUpdate('download')">下载更新</button>
+              <template v-else-if="update.phase === 'ready'">
+                <button @click="close">下次启动更新</button>
+                <button @click="settings.playerUpdate('restart')">立即重启更新</button>
+              </template>
+              <button v-else-if="update.phase === 'idle' || update.phase === 'current'" @click="settings.playerUpdate('check')">检查更新</button>
+            </div>
+            <progress v-if="update.phase === 'downloading'" :value="update.percent" max="100" aria-label="更新进度"></progress>
+            <details v-if="update.notes"><summary>更新内容</summary><p class="settings-hint">{{ update.notes }}</p></details>
+            <p v-if="update.error" class="settings-hint" role="status">{{ update.error }}</p>
+          </section>
           <section class="settings-section">
             <SkinCarousel />
             <label v-if="settings.activeSkin.kind === 'external' && settings.activeSkin.family && settings.activeSkin.family.options.length > 1"
@@ -676,6 +703,13 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--mp-track) 45%, transparent);
 }
 
+.version-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.version-line p { flex: 1 1 160px; }
+.version-line label { display: flex; align-items: center; gap: 5px; color: var(--mp-dim); }
+.player-update progress { width: 100%; accent-color: var(--mp-accent); }
+.player-update details { font-size: 12px; color: var(--mp-accent); }
+.player-update summary { cursor: pointer; }
+.player-update details p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 150px; overflow: auto; }
 .settings-section h3 {
   margin: 0;
   font-size: 13.5px;
