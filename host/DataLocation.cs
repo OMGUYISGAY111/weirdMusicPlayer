@@ -10,8 +10,8 @@ namespace MusicPlayer.Host;
 /// 优先级从高到低：
 ///   1. 命令行 <c>--user-data &lt;dir&gt;</c>
 ///   2. 环境变量 <c>MUSICPLAYER_USER_DATA</c>
-///   3. 用户自己选过的目录（exe 同目录的 userdata.txt，设置面板 / 首次启动写入）
-///   4. 便携模式：exe 同目录有 <c>portable.txt</c> -> <c>exe\data</c>
+///   3. 用户自己选过的目录（稳定配置目录的 userdata.txt）
+///   4. 便携包或有 portable.txt 的旧版使用启动器旁的 data
 ///   5. 默认 <c>D:\MusicPlayerData</c>；真·首次启动时弹框让用户选，选了就写进 userdata.txt
 ///   6. 兜底 <c>%LOCALAPPDATA%\MusicPlayer\ver2</c>（D 盘不存在 / 不可写时）
 ///
@@ -22,18 +22,22 @@ internal static class DataLocation
     /// <summary>默认数据目录</summary>
     public const string DefaultPath = @"D:\MusicPlayerData";
 
-    /// <summary>用户选择的目录记在这个文件里（和 exe 同目录，方便整个文件夹拷走）</summary>
+    /// <summary>用户选择的目录记在这个文件里。</summary>
     public const string ConfigFileName = "userdata.txt";
 
     /// <summary>存在这个文件就走便携模式，数据放 exe\data</summary>
     public const string PortableMarkerName = "portable.txt";
 
-    public static string ConfigPath => Path.Combine(AppContext.BaseDirectory, ConfigFileName);
+    private static readonly Velopack.Locators.IVelopackLocator Locator = Velopack.Locators.VelopackLocator.Current;
+    public static bool Packaged => Locator.CurrentlyInstalledVersion != null;
+    public static string LaunchRoot => Packaged ? Locator.RootAppDir! : AppContext.BaseDirectory;
+    private static string ConfigRoot => Packaged && !Locator.IsPortable ? FallbackPath : LaunchRoot;
+    public static string ConfigPath => Path.Combine(ConfigRoot, ConfigFileName);
 
-    public static string PortableDataPath => Path.Combine(AppContext.BaseDirectory, "data");
+    public static string PortableDataPath => Path.Combine(LaunchRoot, "data");
 
     public static bool PortableEnabled =>
-        File.Exists(Path.Combine(AppContext.BaseDirectory, PortableMarkerName));
+        (Packaged && Locator.IsPortable) || File.Exists(Path.Combine(LaunchRoot, PortableMarkerName));
 
     /// <summary>默认位置和用户选择都不可用时的兜底（系统盘用户目录，CEF 写缓存没问题）</summary>
     public static string FallbackPath => Path.Combine(
@@ -88,6 +92,7 @@ internal static class DataLocation
                 string.Empty,
             });
 
+            Directory.CreateDirectory(ConfigRoot);
             File.WriteAllText(ConfigPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             return true;
         }
@@ -104,7 +109,7 @@ internal static class DataLocation
         var expanded = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
         var absolute = Path.IsPathRooted(expanded)
             ? expanded
-            : Path.Combine(AppContext.BaseDirectory, expanded);
+            : Path.Combine(LaunchRoot, expanded);
 
         return Path.GetFullPath(absolute);
     }
@@ -112,6 +117,15 @@ internal static class DataLocation
     /// <summary>建目录并做一次写测试，失败时给出带路径的清晰错误（比 CEF 内部的报错好懂）</summary>
     public static string Prepare(string path)
     {
+        if (Packaged)
+        {
+            var relative = Path.GetRelativePath(LaunchRoot, path);
+            var first = relative.Split(Path.DirectorySeparatorChar)[0];
+            if (relative == "." || first.Equals("current", StringComparison.OrdinalIgnoreCase)
+                || first.Equals("packages", StringComparison.OrdinalIgnoreCase)
+                || (!Locator.IsPortable && first != ".." && !Path.IsPathRooted(relative)))
+                throw new InvalidOperationException("请把数据放到程序安装目录和更新缓存之外，避免更新或卸载时丢失。");
+        }
         try
         {
             Directory.CreateDirectory(path);

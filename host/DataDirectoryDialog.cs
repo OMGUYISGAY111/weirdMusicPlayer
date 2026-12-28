@@ -91,7 +91,7 @@ internal sealed class DataDirectoryDialog : Form
         {
             Text = "播放列表、CEF 缓存、诊断日志和设置都存在这个目录里。\n" +
                    "以后想换地方可以用播放器里的「设置 → 数据目录」，改完重启生效；\n" +
-                   "把选择结果写进 exe 同目录的 userdata.txt，删掉它就回到默认位置。",
+                   "选择结果会记在 userdata.txt，具体位置可在播放器设置中查看。",
             AutoSize = true,
             MaximumSize = new Size(520, 0),
             Margin = new Padding(0, 12, 0, 0),

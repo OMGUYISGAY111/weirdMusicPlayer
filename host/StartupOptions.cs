@@ -169,7 +169,7 @@ internal sealed class StartupOptions
         // 4. 便携模式：exe 旁边的 portable.txt（内容随意，只要文件存在）
         if (!forcePick && DataLocation.PortableEnabled)
         {
-            return (DataLocation.Prepare(DataLocation.PortableDataPath), "便携模式 portable.txt");
+            return (DataLocation.Prepare(DataLocation.PortableDataPath), "便携模式");
         }
 
         // 5. 默认位置已经存在且可写：老用户直接沿用，不弹框打扰

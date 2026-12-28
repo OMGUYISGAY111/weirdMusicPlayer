@@ -10,6 +10,8 @@
     <AssemblyName>MusicPlayer.Host</AssemblyName>
     <RootNamespace>MusicPlayer.Host</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>WeirdMusic.ico</ApplicationIcon>
+    <ReleaseName>WeirdMusic</ReleaseName>
     <Version>0.1.0</Version>
     <Product>音乐播放器</Product>
 
@@ -30,6 +32,7 @@
     <InternalsVisibleTo Include="Playback.Check" />
     <InternalsVisibleTo Include="MediaSearch.Check" />
     <PackageReference Include="CefSharp.WinForms.NETCore" Version="154.0.340" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
   <!-- 把 renderer/dist 一起拷到输出目录的 web/ 下，宿主优先加载它（单文件分发就够用） -->

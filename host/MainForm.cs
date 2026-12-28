@@ -17,6 +17,7 @@ internal sealed class MainForm : Form
         Options = options;
 
         Text = options.Dev ? "音乐播放器 [dev]" : "音乐播放器";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(14, 15, 19);
         Font = new Font("Microsoft YaHei UI", 9F);

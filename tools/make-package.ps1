@@ -1,47 +1,39 @@
-﻿<#
-.SYNOPSIS
-  产出可直接拷到别的 Windows x64 电脑上运行的便携包（自包含运行时）。
-
-.DESCRIPTION
-  1. 构建前端（renderer/dist）
-  2. 自包含发布宿主（win-x64，不需要目标机器装 .NET 8 桌面运行时）
-  3. 把 ffmpeg.exe 拷进 dist\bin（B站 AAC 音轨必须靠它实时转码；找不到就跳过并提示）
-  4. 写一份《使用说明.txt》
-  5. 打成 artifacts\music-player-<版本>-win-x64.zip
-
-.EXAMPLE
-  pwsh -NoProfile -File tools/make-package.ps1
-
-.EXAMPLE
-  # 只发布不压缩，方便本地先跑一遍
-  pwsh -NoProfile -File tools/make-package.ps1 -NoZip
-#>
+﻿# 发布目录只放可分发产物。用全新的暂存目录，避免打入旧版 DLL、用户数据和凭据。
 [CmdletBinding()]
 param(
-    [ValidateSet('Release', 'Debug')]
-    [string]$Configuration = 'Release',
-
-    [string]$Runtime = 'win-x64',
-
-    # 跳过前端构建（已经 pnpm build:web 过时可省时间）
+    [ValidateSet('Release','Debug')][string]$Configuration = 'Release',
+    [ValidateSet('win-x64')][string]$Runtime = 'win-x64',
     [switch]$NoWebBuild,
-
-    # 只产出 dist\ 目录，不压缩
-    [switch]$NoZip,
-
-    # 不把 ffmpeg.exe 打进包里
     [switch]$NoFfmpeg,
-
-    # 指定要内置的 ffmpeg.exe（默认自动找；想减体积可指向精简构建）
-    [string]$FfmpegPath
+    [string]$FfmpegPath,
+    [switch]$PortableOnly,
+    [string]$ReleaseDir,
+    [string]$ReleaseNotes,
+    [string]$VpkPath
 )
-
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'host\MusicPlayer.Host.csproj'
-$dist = Join-Path $repo 'dist'
 $artifacts = Join-Path $repo 'artifacts'
-
+if (!$ReleaseDir) { $ReleaseDir = Join-Path $artifacts 'releases' }
+$ReleaseDir = [IO.Path]::GetFullPath($ReleaseDir)
+$proj = ([xml](Get-Content -LiteralPath $project -Raw -Encoding UTF8)).Project
+$name = $proj.PropertyGroup.ReleaseName
+$version = $proj.PropertyGroup.Version
+$toolVersion = ($proj.ItemGroup.PackageReference | Where-Object Include -eq Velopack).Version
+$icon = Join-Path $repo "host\$name.ico"
+if (!$name -or !$version -or !$toolVersion) { throw '项目缺少发布名、版本或 Velopack 依赖。' }
+if (Test-Path (Join-Path $ReleaseDir "$name-$version-full.nupkg")) {
+    throw "此目录已有 $version，请提升项目版本或用 -ReleaseDir 指向新的测试目录。"
+}
+if ($ReleaseNotes) { $ReleaseNotes = (Resolve-Path -LiteralPath $ReleaseNotes).Path }
+foreach ($drive in @('C:\', $artifacts, $ReleaseDir) | ForEach-Object { [IO.Path]::GetPathRoot($_) } | Sort-Object -Unique) {
+    $free = [IO.DriveInfo]::new($drive).AvailableFreeSpace
+    Write-Host "$drive 剩余 $([Math]::Round($free / 1GB, 1)) GiB"
+    if ($free -lt 5GB -and $drive -in @([IO.Path]::GetPathRoot($artifacts),[IO.Path]::GetPathRoot($ReleaseDir))) {
+        throw '打包盘可用空间不足 5 GiB，已停止。'
+    }
+}
 function Write-Step($text) {
     Write-Host ''
     Write-Host "==> $text" -ForegroundColor Cyan
@@ -91,200 +83,116 @@ function Get-YtDlpPath {
     return $null
 }
 
-# ---------- 版本号 ----------
-$version = (Select-String -LiteralPath $project -Pattern '<Version>\s*([^<]+?)\s*</Version>').Matches[0].Groups[1].Value
-if (-not $version) { $version = '0.0.0' }
-Write-Host "音乐播放器 便携包  $version  ($Runtime, $Configuration)" -ForegroundColor Green
 
-# ---------- 1. 前端 ----------
-if ($NoWebBuild) {
-    Write-Step '跳过前端构建（-NoWebBuild）'
-    if (-not (Test-Path -LiteralPath (Join-Path $repo 'renderer\dist\index.html'))) {
-        throw 'renderer/dist/index.html 不存在，不能跳过前端构建。'
-    }
-}
-else {
-    Write-Step '构建前端（renderer → dist）'
-    & pnpm --filter renderer build
-    if ($LASTEXITCODE -ne 0) { throw "前端构建失败（exit $LASTEXITCODE）" }
-}
-
-# ---------- 2. 自包含发布 ----------
-Write-Step "发布宿主到 dist\（自包含 $Runtime，目标机器无需安装 .NET）"
-if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
-
-& dotnet publish $project `
-    -c $Configuration `
-    -r $Runtime `
-    --self-contained true `
-    -p:SelfContained=true `
-    -p:PublishSingleFile=false `
-    -p:DebugType=none `
-    -o $dist
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败（exit $LASTEXITCODE）" }
-
-# ---------- 3. 随包命令行工具 ----------
-$binDir = Join-Path $dist 'bin'
-$bundled = @()
-
-if (-not $NoFfmpeg) {
-    Write-Step '放入 ffmpeg（B站 AAC 音轨实时转码需要）'
-    $ffmpeg = if ($FfmpegPath) { $FfmpegPath } else { Get-FfmpegPath }
-    if ($ffmpeg -and (Test-Path -LiteralPath $ffmpeg)) {
-        New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-        Copy-Item -LiteralPath $ffmpeg -Destination (Join-Path $binDir 'ffmpeg.exe') -Force
-        $sizeMb = [math]::Round((Get-Item -LiteralPath (Join-Path $binDir 'ffmpeg.exe')).Length / 1MB, 1)
-        Write-Host "    已内置 ffmpeg.exe（$sizeMb MB）← $ffmpeg" -ForegroundColor DarkGray
-        if ($sizeMb -gt 150) {
-            Write-Host '    提示：这是 ffmpeg full build，占了包体大头。想瘦身可换精简构建（只需 AAC 解码 + WAV 输出），' -ForegroundColor DarkGray
-            Write-Host '          先下载 ffmpeg-release-essentials 一类的 exe，再用 -FfmpegPath <路径> 指定。' -ForegroundColor DarkGray
+$stage = Join-Path $artifacts ('stage-' + [guid]::NewGuid())
+$dist = Join-Path $stage 'payload'
+$null = New-Item -ItemType Directory -Path $stage
+$oldTemp = $env:TEMP
+$oldTmp = $env:TMP
+Push-Location $repo
+try {
+    $env:TEMP = $env:TMP = $stage
+    if (!$VpkPath) {
+        $toolDir = Join-Path $artifacts "tools\vpk-$toolVersion"
+        $VpkPath = Join-Path $toolDir 'vpk.exe'
+        if (!(Test-Path -LiteralPath $VpkPath)) {
+            & dotnet tool install vpk --version $toolVersion --tool-path $toolDir
+            if ($LASTEXITCODE) { throw '无法安装 Velopack CLI' }
         }
-        $bundled += 'ffmpeg'
+    }
+    # ---------- 1. 前端 ----------
+    if ($NoWebBuild) {
+        Write-Step '跳过前端构建（-NoWebBuild）'
+        if (-not (Test-Path -LiteralPath (Join-Path $repo 'renderer\dist\index.html'))) {
+            throw 'renderer/dist/index.html 不存在，不能跳过前端构建。'
+        }
     }
     else {
-        Write-Warning ' 没找到 ffmpeg.exe，本包将无法播放 B站（AAC）音轨；装好 ffmpeg 后重跑本脚本即可。'
+        Write-Step '构建前端（renderer → dist）'
+        & pnpm --filter renderer build
+        if ($LASTEXITCODE -ne 0) { throw "前端构建失败（exit $LASTEXITCODE）" }
     }
-}
 
-Write-Step '检查 yt-dlp（YouTube 搜索 / 播放需要，可选）'
-$ytdlp = Get-YtDlpPath
-if ($ytdlp) {
-    New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-    Copy-Item -LiteralPath $ytdlp -Destination (Join-Path $binDir 'yt-dlp.exe') -Force
-    Write-Host "    已内置 yt-dlp.exe ← $ytdlp" -ForegroundColor DarkGray
-    $bundled += 'yt-dlp'
-}
-else {
-    Write-Host '    本包不含 yt-dlp（pip 版只是 0.1MB 启动垫片，换台没装 Python 的机器跑不起来，不能随包）。' -ForegroundColor DarkGray
-    Write-Host '    要支持 YouTube：把独立 exe 下载到 dist\bin\ 再重跑脚本，或让使用者自己放：' -ForegroundColor DarkGray
-    Write-Host '    https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -ForegroundColor DarkGray
-}
+    # ---------- 2. 自包含发布 ----------
+    Write-Step "发布宿主到 临时发布目录\（自包含 $Runtime，目标机器无需安装 .NET）"
 
-# ---------- 4. 使用说明 ----------
-Write-Step '写入《使用说明.txt》'
-$guide = Join-Path $dist '使用说明.txt'
+    & dotnet publish $project `
+        "-p:AssemblyName=$name" `
+        -c $Configuration `
+        -r $Runtime `
+        --self-contained true `
+        -p:SelfContained=true `
+        -p:PublishSingleFile=false `
+        -p:DebugType=none `
+        -o $dist
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败（exit $LASTEXITCODE）" }
 
-if ($bundled -contains 'ffmpeg') {
-    $ffmpegNote = '  - ffmpeg：本包已内置（bin\ffmpeg.exe），开箱即用。'
-}
-else {
-    $ffmpegNote = @'
-  - ffmpeg：本包未内置。B站音轨是 AAC，CEF 不能直接解码，必须靠 ffmpeg 实时转码；
-    装好后放到本目录的 bin\ffmpeg.exe，或设环境变量 MUSICPLAYER_FFMPEG。
-'@
-}
+    # ---------- 3. 随包命令行工具 ----------
+    $binDir = Join-Path $dist 'bin'
+    $bundled = @()
 
-if ($bundled -contains 'yt-dlp') {
-    $ytdlpNote = '  - yt-dlp：本包已内置（bin\yt-dlp.exe），YouTube 搜索 / 播放开箱即用。'
-}
-else {
-    $ytdlpNote = @'
-  - yt-dlp：本包未内置，影响 YouTube 搜索和播放（B站不受影响）。任选一种装法：
-      1) 下载 yt-dlp.exe 放到本目录的 bin\ 下
-         https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
-      2) 已装 Python 时执行：python -m pip install --user -U "yt-dlp[default]"
-'@
-}
-
-$guideText = @"
-音乐播放器 $version（Windows 10/11 x64 便携版）
-==================================================
-
-一、怎么用
-  1. 把整个文件夹解压到任意可写位置（例如 D:\MusicPlayer，不要放 C:\Program Files，
-     那里的程序目录没有写权限）。
-  2. 双击 MusicPlayer.Host.exe 启动。
-  3. 第一次启动会让你选数据目录（默认 D:\MusicPlayerData），缓存 / 播放列表 / 设置 / 日志都放这里。
-     选择记在 exe 同目录的 userdata.txt；以后想换可以在播放器「设置 → 数据目录」里改（改完重启生效），
-     也可以删掉 userdata.txt 回到默认位置。没有 D 盘或目录不可写时自动改用
-     %LOCALAPPDATA%\MusicPlayer\ver2，页面上会显示实际用的位置。
-
-本包已自带 .NET 运行时，目标机器不需要安装 .NET 8，也不需要 Visual Studio。
-
-二、系统要求
-  - Windows 10 / 11 x64
-  - 「Microsoft Visual C++ 2015–2022 可再发行组件 (x64)」——CefSharp 依赖它。
-    绝大多数机器已自带；若双击后闪退并提示缺少 vcruntime140.dll，装一次即可：
-    https://aka.ms/vs/17/release/vc_redist.x64.exe
-
-三、在线播放需要的外部工具
-$ffmpegNote
-$ytdlpNote
-  - 装好后把 yt-dlp.exe 放在 exe 同目录或 bin\ 子目录都能被自动找到，不需要改 PATH。
-  - 便携模式（可选）：在本目录放一个空的 portable.txt，数据和缓存就落在本目录的 data\，
-    整个文件夹可以拷进 U 盘带走。
-
-四、常见问题
-  - 双击没反应 / 闪退：先在命令行里运行 MusicPlayer.Host.exe 看报错；
-    多半是数据目录不可写，用 --user-data <目录> 换一个位置。
-  - 想重新选数据目录：执行 MusicPlayer.Host.exe --pick-user-data，或删掉 userdata.txt 再启动，
-    也可以在播放器「设置 → 数据目录」里点「更改…」。
-  - 界面空白：本目录必须保留 web\ 子目录（前端产物），不要把 exe 单独拷走。
-  - 播放 B站/YouTube 报错：见「三」，缺 ffmpeg 或 yt-dlp。
-  - 只播本地文件 / https 直链：不需要任何外部工具。
-
-五、卸载
-  删除本文件夹，再删除数据目录（默认 D:\MusicPlayerData，或 portable.txt 模式下的 data\）。
-"@
-Set-Content -LiteralPath $guide -Value $guideText -Encoding utf8
-
-# ---------- 5. 自检 ----------
-Write-Step '产物自检'
-$required = @(
-    'MusicPlayer.Host.exe',
-    'CefSharp.Core.dll',
-    'libcef.dll',
-    'CefSharp.BrowserSubprocess.exe',
-    'web\index.html'
-)
-$missing = @()
-foreach ($item in $required) {
-    if (-not (Test-Path -LiteralPath (Join-Path $dist $item))) { $missing += $item }
-}
-if ($missing.Count -gt 0) {
-    throw "产物缺少关键文件：$($missing -join ', ')"
-}
-
-$distBytes = (Get-ChildItem -LiteralPath $dist -Recurse -File | Measure-Object -Property Length -Sum).Sum
-$distMb = [math]::Round($distBytes / 1MB, 1)
-Write-Host "    目录结构 OK，dist\ 共 $distMb MB" -ForegroundColor DarkGray
-Get-ChildItem -LiteralPath $dist | Sort-Object Name |
-    Format-Table @{ n = '名称'; e = { $_.Name } }, @{ n = '类型'; e = { if ($_.PSIsContainer) { '目录' } else { '文件' } } } -AutoSize | Out-String | Write-Host
-
-# ---------- 6. 压缩 ----------
-if ($NoZip) {
-    Write-Step '跳过压缩（-NoZip）'
-}
-else {
-    Write-Step '打包 ZIP'
-    New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
-    $zipPath = Join-Path $artifacts "music-player-$version-$Runtime.zip"
-    if (Test-Path -LiteralPath $zipPath) {
-        try {
-            Remove-Item -LiteralPath $zipPath -Force -ErrorAction Stop
+    if (-not $NoFfmpeg) {
+        Write-Step '放入 ffmpeg（B站 AAC 音轨实时转码需要）'
+        $ffmpeg = if ($FfmpegPath) { $FfmpegPath } else { Get-FfmpegPath }
+        if ($ffmpeg -and (Test-Path -LiteralPath $ffmpeg)) {
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            Copy-Item -LiteralPath $ffmpeg -Destination (Join-Path $binDir 'ffmpeg.exe') -Force
+            $sizeMb = [math]::Round((Get-Item -LiteralPath (Join-Path $binDir 'ffmpeg.exe')).Length / 1MB, 1)
+            Write-Host "    已内置 ffmpeg.exe（$sizeMb MB）← $ffmpeg" -ForegroundColor DarkGray
+            if ($sizeMb -gt 150) {
+                Write-Host '    提示：这是 ffmpeg full build，占了包体大头。想瘦身可换精简构建（只需 AAC 解码 + WAV 输出），' -ForegroundColor DarkGray
+                Write-Host '          先下载 ffmpeg-release-essentials 一类的 exe，再用 -FfmpegPath <路径> 指定。' -ForegroundColor DarkGray
+            }
+            $bundled += 'ffmpeg'
         }
-        catch {
-            # 上一次的 zip 可能正被资源管理器预览 / 打开着，换个带时间戳的名字，别让整个打包白跑
-            $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-            $zipPath = Join-Path $artifacts "music-player-$version-$Runtime-$stamp.zip"
-            Write-Warning "  旧 zip 被占用，本次写到 $zipPath"
+        else {
+            Write-Warning ' 没找到 ffmpeg.exe，本包将无法播放 B站（AAC）音轨；装好 ffmpeg 后重跑本脚本即可。'
         }
     }
 
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    # includeBaseDirectory = $false：资源管理器「全部解压缩」会自动按 zip 名建一层文件夹
-    [System.IO.Compression.ZipFile]::CreateFromDirectory(
-        $dist,
-        $zipPath,
-        [System.IO.Compression.CompressionLevel]::Optimal,
-        $false)
+    Write-Step '检查 yt-dlp（YouTube 搜索 / 播放需要，可选）'
+    $ytdlp = Get-YtDlpPath
+    if ($ytdlp) {
+        New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+        Copy-Item -LiteralPath $ytdlp -Destination (Join-Path $binDir 'yt-dlp.exe') -Force
+        Write-Host "    已内置 yt-dlp.exe ← $ytdlp" -ForegroundColor DarkGray
+        $bundled += 'yt-dlp'
+    }
+    else {
+        Write-Host '    本包不含 yt-dlp（pip 版只是 0.1MB 启动垫片，换台没装 Python 的机器跑不起来，不能随包）。' -ForegroundColor DarkGray
+        Write-Host '    要支持 YouTube：将独立 exe 加入 PATH 后重新打包：' -ForegroundColor DarkGray
+        Write-Host '    https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -ForegroundColor DarkGray
+    }
+    foreach ($file in @("$name.exe",'CefSharp.Core.dll','libcef.dll','CefSharp.BrowserSubprocess.exe','web\index.html')) {
+        if (!(Test-Path -LiteralPath (Join-Path $dist $file))) { throw "缺少发布文件 $file" }
+    }
+    $options = @('pack','--skip-updates','--packId',$name,'--packVersion',$version,'--runtime',$Runtime,
+        '--packTitle',$name,'--mainExe',"$name.exe",'--icon',$icon,'--outputDir',$ReleaseDir,
+        '--packDir',$dist,'--shortcuts','Desktop,StartMenuRoot','--framework','vcredist143-x64')
+    if ($ReleaseNotes) { $options += @('--releaseNotes',$ReleaseNotes) }
+    if ($PortableOnly) { $options += '--noInst' }
+    & $VpkPath @options
+    if ($LASTEXITCODE) { throw "Velopack 打包失败，退出码 $LASTEXITCODE" }
 
-    $zipMb = [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)
-    Write-Host "    $zipPath （$zipMb MB）" -ForegroundColor Green
-}
-
-Write-Step '完成'
-Write-Host "  可分发内容：$dist" -ForegroundColor Green
-if (-not $NoZip) {
-    Write-Host "  拷给别人：  $zipPath" -ForegroundColor Green
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $portable = Join-Path $ReleaseDir "$name-win-Portable.zip"
+    $zip = [IO.Compression.ZipFile]::Open($portable, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        foreach ($file in @("$name.exe",'.portable','Update.exe',"current/$name.exe",'current/web/index.html')) {
+            if (!$zip.GetEntry($file)) { throw "便携包缺少 $file" }
+        }
+        # Explorer 默认隐藏升级工具，启动器始终可见。解压软件忽略属性也不影响升级。
+        foreach ($file in 'Update.exe','.portable') {
+            $entry = $zip.GetEntry($file)
+            $entry.ExternalAttributes = $entry.ExternalAttributes -bor 2
+        }
+    } finally { $zip.Dispose() }
+    Write-Step "发布完成 $ReleaseDir"
+} finally {
+    Pop-Location
+    $env:TEMP = $oldTemp
+    $env:TMP = $oldTmp
+    if ((Split-Path -Parent $stage) -eq $artifacts -and (Split-Path -Leaf $stage) -match '^stage-[0-9a-f-]{36}$') {
+        Remove-Item -LiteralPath $stage -Recurse -Force
+    }
 }

@@ -124,6 +124,7 @@
 | 79 | 图层外观与公共属性输入 | `skins/propertyFields.ts` 的 `BASE_FIELDS`、`MOTION_FIELDS`、`SLIDER_COLORS` 和 `STATE_STYLE_FIELDS` 提供样式字段与数值范围，`skins/layout.ts` 的 `appearanceFields`、`partColorFields` 筛选图层可用项，`components/skin-editor/SkinPropertyInput.vue` 渲染通用输入 | 图层、组件、条件、绑定与速查表复用定义 | ✅ 已收编 |
 | 80 | 动态素材目录和图片分配 | `skins/layout.ts` 的 `isAssetPath`、`isDecoration` 校验目录键与旧装饰图，`skins/editor/componentTemplates.ts` 的 `nextDecoration` 和 `reservedImage` 分配独立图片。宿主在 `host/SkinLibrary.cs` 的 `AcceptImage` 和 `ImagePath` 复核文件和目录 | 扫描与写入共用约束，换图和组件插入共用分配 | ✅ 已收编 |
 | 81 | 组件资源库与离线分享 | `skins/editor/useComponentLibrary.ts` 管理本机索引、迁移和安装，`skins/editor/componentPackage.ts` 复用第 66、76 项检查布局、图片和能力，`host/ComponentLibrary.cs` 校验和读写归档 | `SkinComponentLibrary.vue` 共用模板插入，库与导出共用包格式 | ✅ 已收编 |
+| 82 | Windows 发布与数据路径 | `host/MusicPlayer.Host.csproj` 声明发布名、版本和 Velopack 版本，`tools/make-package.ps1` 打包，`host/DataLocation.cs` 管理启动器根目录、路径存档与便携数据 | 1 处发布配置和路径解析 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -275,6 +276,8 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'InstalledFontCollection','string ListFontFamilies\('
 # 79 图层外观与公共属性输入
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const BASE_FIELDS','const MOTION_FIELDS','const STATE_STYLE_FIELDS','function appearanceFields\(','function partColorFields\(','<SkinPropertyInput'
+# 82 发布入口与数据路径
+rg -n 'ReleaseName>|VelopackApp.Build|static string (ConfigPath|LaunchRoot|PortableDataPath)|--packId' host tools/make-package.ps1
 # 80 动态素材和目录
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function isAssetPath\(','function isDecoration\(','function assetKeys\(','function nextDecoration\(','function reservedImage\(','function readPng\(','const DECORATIONS ='
 Get-Content host/SkinLibrary.cs | Select-String -Pattern 'bool AcceptImage\(','string ImagePath\(','bool SafeStem\(','const int IniLimit'

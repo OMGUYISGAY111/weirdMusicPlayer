@@ -14,6 +14,8 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        Velopack.VelopackApp.Build().Run();
+
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);

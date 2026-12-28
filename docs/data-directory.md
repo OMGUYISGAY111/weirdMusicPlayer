@@ -4,14 +4,14 @@
 
 ## 数据目录（CEF profile / 缓存 / localStorage）
 
-默认在 **`D:\MusicPlayerData`**，但**用户自己可以改**：第一次启动会弹框让你选位置，之后随时能在「设置 → 数据目录」里换。优先级从高到低：
+安装版优先使用 **`D:\MusicPlayerData`**，便携版默认使用启动器旁的 **`data`**。随时可在「设置 → 数据目录」里更改。优先级从高到低如下。
 
 | 优先级 | 方式 | 例子 |
 | --- | --- | --- |
 | 1 | 命令行 `--user-data <dir>` | `MusicPlayer.Host.exe --user-data E:\MusicPlayerData` |
 | 2 | 环境变量 `MUSICPLAYER_USER_DATA` | `$env:MUSICPLAYER_USER_DATA='E:\MusicPlayerData'` |
-| 3 | 用户在设置面板 / 首次启动时选过的目录（记在 exe 同目录 `userdata.txt`） | 双击启动的正常路径 |
-| 4 | 便携模式：exe 同目录放一个 `portable.txt`（空文件也行） | 数据落在 `exe目录\data` |
+| 3 | 用户在设置面板 / 首次启动时选过的目录（`userdata.txt`） | 双击启动的正常路径 |
+| 4 | 便携包，或旧版程序旁有 `portable.txt` | 数据落在 `启动器目录\data` |
 | 5 | 默认 `D:\MusicPlayerData` | 已存在且可写时静默沿用，不弹框 |
 | 6 | 兜底 `%LOCALAPPDATA%\MusicPlayer\ver2` | 没有 D 盘 / 默认目录不可写时 |
 
@@ -21,7 +21,7 @@
 
 - 弹框只在**真正需要**时出现：默认目录已存在且可写、或者已经记住过选择，都直接启动，不打扰。
 - 想主动再选一次：`MusicPlayer.Host.exe --pick-user-data`；或者在「设置 → 数据目录」点「更改…」。
-- 记住的选择存在 **exe 同目录的 `userdata.txt`**（带注释头，删掉它就回到默认位置）。相对路径、`%USERPROFILE%` 这类环境变量都支持。
+- 安装版把 `userdata.txt` 记在 `%LOCALAPPDATA%\MusicPlayer\ver2`，便携版记在启动器旁，开发版仍在宿主旁。支持相对启动器的路径和 `%USERPROFILE%` 等环境变量。请勿把数据存入会被替换的 `current` 或 `packages`。
 - 改完要**重启播放器**才生效——CEF 的 profile 路径在进程启动时就定了。设置面板会直接提示这一点。
 - 被 `--user-data` / 环境变量指定时（优先级 1、2），设置面板会显示黄色警告：那种情况下在界面里改目录不会生效，得先去掉参数/变量。
 - 上次选的目录**失效**（U 盘拔了、盘符变了）不会直接启动失败，会重新弹框让你选；只是目录被删了、盘还在的话会自动重建，不打扰。
