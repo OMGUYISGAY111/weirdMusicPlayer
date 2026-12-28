@@ -11,7 +11,7 @@ internal sealed class DesktopWindow
 {
     private sealed record Saved(Rectangle Bounds, Size Minimum, FormBorderStyle Border, FormWindowState State, bool TopMost);
     private sealed record Part(int X, int Y, int Width, int Height, int RadiusX, int RadiusY, string? Mask);
-    private sealed record Layout(int Width, int Height, bool Pinned, Part[] Parts);
+    private sealed record Layout(int Width, int Height, bool Pinned, Part[] Parts, bool FullWorkArea);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly Form _form;
     private readonly System.Windows.Forms.Timer _drag = new() { Interval = 16 };
@@ -138,7 +138,8 @@ internal sealed class DesktopWindow
             _form.FormBorderStyle = FormBorderStyle.None;
         }
         var area = Screen.FromPoint(new Point(_anchor.X, _anchor.Y - 1)).WorkingArea;
-        _transparentTop = Math.Max(0, layout.Parts.Min(p => p.Y));
+        // 全工作区画布的原点保持固定，否则向下拖动浮层会把原生窗口反向推到屏幕外。
+        _transparentTop = layout.FullWorkArea ? 0 : Math.Max(0, layout.Parts.Min(p => p.Y));
         var size = new Size(layout.Width, layout.Height);
         var target = new Rectangle(Place(_anchor, size, area), size);
         if (_form.Bounds != target) _form.Bounds = target;

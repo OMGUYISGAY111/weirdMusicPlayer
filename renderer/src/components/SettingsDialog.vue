@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { edges, useSettingsWindow } from './useSettingsWindow'
 import SkinCarousel from './SkinCarousel.vue'
 import SkinScale from './SkinScale.vue'
 import SkinCssEditor from './SkinCssEditor.vue'
@@ -62,6 +63,7 @@ const message = ref('')
 const messageKind = ref<MessageKind>('ok')
 const preview = ref<CookieFileStatus | null>(null)
 const card = ref<HTMLElement | null>(null)
+const { windowStyle, begin, move, finish, cancel, reset } = useSettingsWindow(card)
 let previousFocus: HTMLElement | null = null
 
 /** 数据目录区块的状态 */
@@ -281,7 +283,7 @@ function close(): void {
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   event.preventDefault()
-  close()
+  if (!cancel()) close()
 }
 
 onMounted(() => {
@@ -304,14 +306,16 @@ onBeforeUnmount(() => {
         :skin="editing" @edit="editing = $event" @close="endEdit" />
       <section
         v-else
-        ref="card"
+        ref="card" :style="windowStyle"
+        @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish"
         class="settings-card" data-desktop-dialog :data-skin-preview="settings.desktop ? '' : undefined"
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
         tabindex="-1"
       >
-        <header class="settings-head">
+        <header class="settings-head" title="拖动移动设置窗口，双击恢复默认大小和位置"
+          @pointerdown="begin($event, 'move')" @dblclick="reset">
           <div>
             <h2 id="settings-title">设置</h2>
             <p>Cookie 改完立即生效；数据目录要重启播放器才生效。</p>
@@ -535,6 +539,8 @@ onBeforeUnmount(() => {
             {{ saving ? '保存中…' : '保存' }}
           </button>
         </footer>
+        <i v-for="edge in edges" :key="edge" :data-resize="edge" aria-hidden="true"
+          :style="{ cursor: edge + '-resize' }" @pointerdown="begin($event, edge)" />
       </section>
     </div>
   </Teleport>
@@ -552,6 +558,8 @@ onBeforeUnmount(() => {
 }
 
 .settings-card {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   width: min(680px, calc(100vw - 40px));
@@ -573,6 +581,9 @@ onBeforeUnmount(() => {
 .desktop-preview .settings-foot { padding: 6px 18px; }
 
 .settings-head {
+  cursor: move;
+  user-select: none;
+  touch-action: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -621,7 +632,8 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px 22px 14px;
+  margin-right: 6px;
+  padding: 6px 16px 14px 22px;
 }
 
 .settings-state {
@@ -881,7 +893,20 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
-@media (max-width: 560px) {
+[data-resize] { position: absolute; touch-action: none; user-select: none; z-index: 5; }
+[data-resize="n"], [data-resize="s"] { inset-inline: 18px; height: 6px; }
+[data-resize="w"], [data-resize="e"] { inset-block: 18px; width: 6px; }
+[data-resize^="n"] { top: 0; }
+[data-resize^="s"] { bottom: 0; }
+[data-resize$="w"] { left: 0; }
+[data-resize$="e"] { right: 0; }
+[data-resize="nw"], [data-resize="ne"], [data-resize="sw"], [data-resize="se"] { width: 18px; height: 18px; }
+[data-resize="se"]::after {
+  content: ''; position: absolute; inset: 1px 6px 6px 1px; opacity: .65;
+  background: linear-gradient(135deg, transparent 40%, var(--mp-dim) 40% 50%, transparent 50% 65%, var(--mp-dim) 65% 75%, transparent 75%);
+}
+
+@container (max-width: 560px) {
   .field-row {
     flex-wrap: wrap;
   }

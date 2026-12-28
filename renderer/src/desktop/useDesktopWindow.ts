@@ -48,6 +48,9 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     let anchor: { dialog: HTMLElement; x: number; y: number } | undefined
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     const observer = new ResizeObserver(schedule)
+    // 平移只改变位置，ResizeObserver 不会触发。
+    const position = new MutationObserver(schedule)
+    let tracked: HTMLElement | null = null
     const observed = new Set<Element>()
     const syncObservers = (elements: Element[]) => {
       for (const el of observed) {
@@ -78,6 +81,11 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       const activeSkin = settings.activeSkin
       const dialog = document.querySelector<HTMLElement>('[data-desktop-dialog]')
       const preview = dialog && dialog.hasAttribute('data-skin-preview')
+      if (tracked !== dialog) {
+        position.disconnect()
+        tracked = dialog
+        if (dialog) position.observe(dialog, { attributes: true, attributeFilter: ['style'] })
+      }
       const bar = root.querySelector('.desktop-bar')
       const skin = root.querySelector('.player-frame > :first-child')
       if (!bar || !skin) return
@@ -144,6 +152,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         width: Math.ceil(width * scale),
         height: Math.ceil(height * scale),
         pinned: settings.pinned,
+        fullWorkArea: !!preview && !anchor,
         parts,
       })
       if (layout === previous) return
@@ -166,6 +175,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       window.removeEventListener('resize', schedule)
       changes.disconnect()
       observer.disconnect()
+      position.disconnect()
       settings.desktopScaleLimit = SKIN_SCALE.max
       root.classList.remove('panel-overlay')
       root.style.removeProperty('--desktop-width')

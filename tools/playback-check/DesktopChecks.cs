@@ -693,6 +693,20 @@ internal static partial class DesktopChecks
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_FLOAT") == "1")
         {
+            await Js("""
+                window.settingsRect = () => document.querySelector('.settings-card').getBoundingClientRect()
+                window.beforeResize = settingsRect()
+                """);
+            await MouseClick(".settings-card [data-resize=nw]", 70, 55);
+            Check(await Js("""
+                settingsRect().width < beforeResize.width - 60 && settingsRect().height < beforeResize.height - 45 &&
+                Math.abs(settingsRect().right - beforeResize.right) < 1 && Math.abs(settingsRect().bottom - beforeResize.bottom) < 1
+                """), "普通模式拖动左上角，固定右下角");
+            await MouseClick(".settings-head", -2000, -2000);
+            Check(await Js("settingsRect().left === 0 && settingsRect().top === 0"), "设置窗口不会拖出播放器");
+            await MouseClick(".settings-head", clicks: 2);
+            Check(await Js("settingsRect().width === beforeResize.width && settingsRect().left === beforeResize.left"),
+                "双击标题栏恢复默认大小和位置");
             var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "高画布"));
             var height = Math.Min(4096, (int)(Convert.ToDouble((await browser.EvaluateScriptAsync("screen.availHeight")).Result) * 1.4));
             File.WriteAllText(Path.Combine(dir.FullName, "skin.ini"), $"[Window]\nWidth=720\nHeight={height}\n[Play]\n[More]\nX=620");
@@ -716,6 +730,21 @@ internal static partial class DesktopChecks
                 "桌面设置高度独立于皮肤");
             await Visible(".settings-close");
             await Visible(".mp-play", preview: true);
+            await Js("window.beforeResize = settingsRect()");
+            await MouseClick(".settings-card [data-resize=se]", -130, -100);
+            Check(await Js("settingsRect().width < beforeResize.width - 120 && settingsRect().height < beforeResize.height - 90"),
+                "桌面模式从右下角调整设置大小");
+            var originBeforeMove = form.Location;
+            await Js("window.beforeMove = settingsRect()");
+            await MouseClick(".settings-head", 90, 70);
+            await Visible(".settings-close");
+            await Visible("#skin-scale");
+            Check(form.Location == originBeforeMove && await Js("""
+                Math.abs(settingsRect().left - beforeMove.left - 90) < 1 &&
+                Math.abs(settingsRect().top - beforeMove.top - 70) < 1 &&
+                settingsRect().width === beforeMove.width &&
+                document.querySelector('#skin-scale').value === '62'
+                """), "桌面设置独立平移，画布原点和皮肤倍率不变");
             await Click(".settings-close");
             await Visible(".desktop-bar .grip");
             await Click(".desktop-bar [aria-label=皮肤缩放]");
