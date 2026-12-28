@@ -168,4 +168,26 @@ export async function checkCanvas(page, check) {
   await tick()
   await click('[data-layer=visualizer]')
   check('保存重开仍有调整后的高度', await field('height') === edge + 10)
+  const bg = '.inspect .geometry [name=background]'
+  const painted = selector => page.evaluate(`getComputedStyle(document.querySelector('.design ${selector}')).backgroundColor`)
+  for (const [layer, target] of [['shape.peer', '[data-part="shape.peer"] .visual'], ['window', '.layout-canvas']]) {
+    await click(`[data-layer="${layer}"]`)
+    const initial = await painted(target)
+    await page.evaluate(`{ const input = document.querySelector('${bg}'); input.value = '#123456'; input.dispatchEvent(new Event('change')) }`)
+    await tick()
+    check(layer + ' 设置背景色', await painted(target) === 'rgb(18, 52, 86)')
+    await click('.geometry .transparent')
+    await tick()
+    check(layer + ' 透明背景', await painted(target) === 'rgba(0, 0, 0, 0)')
+    await click('.geometry .default-bg')
+    await tick()
+    check(layer + ' 可恢复原来的默认背景', await painted(target) === initial)
+    await click('.layout-editor .undo')
+  }
+  await click('.save-layout')
+  await tick()
+  await click('.edit-layout')
+  await tick()
+  check('重开保留透明背景', await painted('.layout-canvas') === 'rgba(0, 0, 0, 0)' &&
+    await painted('[data-part="shape.peer"] .visual') === 'rgba(0, 0, 0, 0)')
 }

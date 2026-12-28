@@ -99,10 +99,10 @@ function transition(event: Event) {
           @error="emit('error', $event)" @reading="emit('reading', $event)" />
         <template v-for="f in stateColors" :key="f.key">
           <div v-if="supported(f.key)" class="row">
-            <label class="color">{{ f.label }}
+            <div class="color">{{ f.label }}
               <SkinPropertyInput :field="f" :name="'state' + f.key" :value="selected.values[f.key]" fallback="#000000"
                 :load-fonts="loadFonts" @change="patch(f.key, $event)" />
-            </label>
+            </div>
             <button v-if="selected.values[f.key]" type="button" @click="patch(f.key, '')">清除</button><span v-else>继承</span>
           </div>
         </template>
@@ -146,9 +146,11 @@ summary span, b { float: right; }
 .body, label { display: grid; min-width: 0; gap: 6px; }
 .body { padding-bottom: 12px; gap: 9px; grid-template-columns: minmax(0, 1fr); }
 .row, .color { display: flex; align-items: center; gap: 5px; }
+.color { flex-wrap: wrap; }
 .row > :first-child { flex: 1; }
 .row button { padding-inline: 6px; }
 .color input { width: 48px; padding: 2px; }
+.color :deep(.background-control input) { width: 36px; }
 .pair .full { grid-column: 1 / -1; }
 .pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
 .rule { text-align: left; height: auto; }

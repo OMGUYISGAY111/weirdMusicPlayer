@@ -7,6 +7,7 @@ export interface FieldControl {
   max?: number
   step?: number
   optional?: boolean
+  transparent?: boolean
   hint?: string
 }
 
@@ -36,7 +37,7 @@ const motion = MOTION_FIELDS.map(f => ({ ...f, type: 'number', state: true, exam
 export const colorField = { key: 'Color', name: 'color', label: '颜色', type: 'color', example: '#FFFFFF', state: true } as const
 export const BASE_FIELDS = [
   Radius,
-  { key: 'Background', name: 'background', label: '背景色', type: 'color', example: '#263854', state: true },
+  { key: 'Background', name: 'background', label: '背景色', type: 'color', transparent: true, example: '#263854', state: true },
   ...motion.filter(f => 'initial' in f),
   SpinRPM,
   colorField,

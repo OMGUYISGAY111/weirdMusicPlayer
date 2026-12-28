@@ -649,10 +649,11 @@ defineExpose({ requestClose })
             </template>
           </template>
           <template v-if="!item">
-            <label v-for="f in canvasFields" :key="f.key">{{ f.label }}
-              <SkinPropertyInput :field="f" :name="f.name" :value="layout[f.name]" :load-fonts="loadFonts"
+            <component v-for="f in canvasFields" :key="f.key" :is="f.key === 'Background' ? 'div' : 'label'"
+              class="property" :class="{ full: f.key === 'Background' }">{{ f.label }}
+              <SkinPropertyInput reset-background :field="f" :name="f.name" :value="layout[f.name]" :load-fonts="loadFonts"
                 :fallback="f.type === 'color' ? '#ffffff' : undefined" @change="setProperty(f.key, $event)" />
-            </label>
+            </component>
           </template>
           <template v-if="item">
             <label v-if="item.kind === 'visualizer'">效果<select :value="item.effect" @change="update('effect', $event)">
@@ -681,12 +682,13 @@ defineExpose({ requestClose })
               </template>
             </template>
             <label>层级<input type="number" name="zindex" :value="item.zIndex" @change="update('zIndex', $event)" /></label>
-            <label v-for="f in appearance" :key="f.key">
+            <component v-for="f in appearance" :key="f.key" :is="f.key === 'Background' ? 'div' : 'label'"
+              class="property" :class="{ full: f.key === 'Background' }">
               {{ slider && f.key === 'Background' ? '图层底色' : slider && f.key === 'Color' ? '喇叭颜色' : f.label }}
-              <SkinPropertyInput :field="f" :name="f.key.toLowerCase()" :value="item[f.name]" :load-fonts="loadFonts"
+              <SkinPropertyInput reset-background :field="f" :name="f.key.toLowerCase()" :value="item[f.name]" :load-fonts="loadFonts"
                 :fallback="f.key === 'Background' ? '#ffffff' : slider && f.key === 'Color' ? iconColor : undefined"
                 @change="setProperty(f.key, $event)" />
-            </label>
+            </component>
             <label v-if="item.kind === 'toggle'" class="full">文本<input :value="item.text" @change="update('text', $event)" /></label>
           </template>
         </div>

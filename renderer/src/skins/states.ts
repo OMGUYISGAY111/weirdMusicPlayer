@@ -44,7 +44,7 @@ export function supportsState(kind: SkinPart['kind'], field: StateField, inline 
 interface Reader {
   values: IniSection
   number(key: string, min: number, max: number): number
-  color(key: string): string | undefined
+  color(key: string, background?: boolean): string | undefined
   flag(key: string, fallback: boolean): boolean
   invalid(key: string, reason?: string): never
 }
@@ -72,7 +72,7 @@ export function readStates(kind: SkinPart['kind'], f: Reader, warn?: (message: s
         else {
           const text = stateFonts.find(t => t.key === field)
           const number = stateNumbers.find(t => t.key === field)
-          const value = text ? readFontField(f, text, name) : number ? f.number(name, number.min, number.max) : f.color(name)
+          const value = text ? readFontField(f, text, name) : number ? f.number(name, number.min, number.max) : f.color(name, field === 'Background')
           if (kind === 'play' && field === 'Opacity' && value === 0) f.invalid(name, '播放必须始终可见')
           Object.assign(values, { [field]: value })
         }

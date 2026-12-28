@@ -338,6 +338,17 @@ X=450
   assert.ok(invalid.definitions[0].layout)
 })
 
+test('背景允许明确透明，清除后恢复默认，前景和任意 CSS 仍受限', () => {
+  const text = templateBase + 'Background=transparent\nState1When=Muted\nState1Background=transparent'
+  const doc = layoutDocument(text)
+  const play = doc.layout.items[0]
+  assert.equal(play.background, 'transparent')
+  assert.equal(play.states[0].values.Background, 'transparent')
+  assert.equal(layoutDocument(editSection(doc, 'play', { Background: null })).layout.items[0].background, undefined)
+  for (const bad of ['Color=transparent', 'Background=url(a)', 'State1When=Muted\nState1Color=transparent'])
+    assert.throws(() => layoutDocument(templateBase + bad))
+})
+
 test('统一属性按字段叠加文字条件，撤销条件后恢复原始排版，非法设置不影响其他规则', async () => {
   const { FONT_FIELDS, resolvedTypography } = await vite.ssrLoadModule('/src/skins/typography.ts')
   const { resolveState, stateFields, supportsState } = await vite.ssrLoadModule('/src/skins/states.ts')

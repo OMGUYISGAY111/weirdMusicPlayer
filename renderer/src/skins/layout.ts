@@ -253,8 +253,9 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (raw === 'false' || raw === '0') return false
       return invalid(key)
     }
-    function color(key: string) {
+    function color(key: string, background = false) {
       const raw = values.get(key)
+      if (background && raw === 'transparent') return raw
       return raw === undefined || isHexColor(raw) ? raw : invalid(key)
     }
     function box(defaultWidth?: number, defaultHeight?: number): Box {
@@ -262,7 +263,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
         width: number('width', 1, MAX_LAYOUT_SIZE, defaultWidth),
         height: number('height', 1, MAX_LAYOUT_SIZE, defaultHeight),
         radius: values.get('radius') !== undefined ? number('radius', NUMERIC_FIELDS.Radius.min, NUMERIC_FIELDS.Radius.max) : undefined,
-        background: color('background'),
+        background: color('background', true),
       }
     }
     function motion(kind: Part, size: Box): Motion | undefined {
