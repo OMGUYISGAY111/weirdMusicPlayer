@@ -202,7 +202,7 @@ const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, se
   return parent && !items.value.some(p => p.key === parent) ? [] : [key]
 }))
 const {
-  zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep, stretch,
+  zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep, stretch, guides,
   handles, selection, secondaryStyle, hotspotKind, drawing, dragging, interacting, begin, move, finish, nudge,
 } = useLayoutCanvas(draft, player, { board, frame, items, item, extra, saving, select, change })
 const busy = computed(() => saving.value || reading.value || catalog.scanning || interacting.value)
@@ -491,6 +491,8 @@ defineExpose({ requestClose })
                 @artwork-sizes="sizes = $event" />
             </div>
             <div v-if="snap" class="grid" :style="{ backgroundSize: (gridStep * 100 / layout.width) + '% ' + (gridStep * 100 / layout.height) + '%' }"></div>
+            <div v-if="guides.x !== undefined" class="guide vertical" :style="{ left: guides.x / layout.width * 100 + '%' }" />
+            <div v-if="guides.y !== undefined" class="guide horizontal" :style="{ top: guides.y / layout.height * 100 + '%' }" />
             <div v-for="p in items.filter(p => extra.includes(p.key))" :key="p.key" class="selection secondary"
               :style="secondaryStyle(p)" />
             <div v-if="!hotspotKind || drawing" class="selection" :class="{ 'canvas-selection': !item && !drawing }" :style="selection">
@@ -771,6 +773,9 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
 .parameter > input, .parameter > select { width: 100%; height: 34px; margin-top: 4px; }
 .parameter button { font-size: 12px; }
 .selection.secondary { outline: 2px dashed #3173ef; }
+.guide { pointer-events: none; position: absolute; background: var(--mp-accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--mp-panel) 40%, transparent); }
+.guide.vertical { inset-block: 0; width: 1px; }
+.guide.horizontal { inset-inline: 0; height: 1px; }
 .selection { position: absolute; outline: 2px solid #3173ef; pointer-events: none; }
 .canvas-selection { inset: 0; outline-style: dashed; }
 .selection i {

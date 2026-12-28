@@ -151,7 +151,8 @@ function patchLines(lines: string[], section: NonNullable<ReturnType<IniSections
 
 export type Handle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 function snapEdge(value: number, delta: number, step: number, min: number, max: number) {
-  return delta ? Math.min(max, Math.max(min, Math.round((value + delta) / step) * step)) : value
+  // 步长为 0 时保留参考线给出的精确位置，例如奇数宽度的中心。
+  return delta ? Math.min(max, Math.max(min, step ? Math.round((value + delta) / step) * step : value + delta)) : value
 }
 
 // 画布没有父容器。保持各图层的设计坐标，缩小到最外侧控件就停下。

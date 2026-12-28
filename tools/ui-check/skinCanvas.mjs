@@ -58,7 +58,8 @@ export async function checkCanvas(page, check) {
   const click = selector => page.evaluate(`document.querySelector('${selector}').click()`)
   const selected = () => page.evaluate('document.querySelector("[data-layer][aria-pressed=true]").dataset.layer')
   const field = key => page.evaluate(`document.querySelector('.inspect [name="${key}"]').valueAsNumber`)
-  const mouse = (type, p, dx = 0, dy = 0) => page.send('Input.dispatchMouseEvent', {
+  const mouse = (type, p, dx = 0, dy = 0, modifiers = 0) => page.send('Input.dispatchMouseEvent', {
+    modifiers,
     type, x: p.cx + dx * scale, y: p.cy + dy * scale,
     button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
   })
@@ -83,4 +84,33 @@ export async function checkCanvas(page, check) {
       .every(el => Math.abs(el.getBoundingClientRect().width - 50 * ${scale}) < 1)`))
   await click('.layout-editor .undo')
   check('一次撤销恢复容器尺寸', await field('width') === 200)
+  await click('[data-layer=visualizer]')
+  const aligned = () => page.evaluate(`(() => {
+    const edge = s => document.querySelector('.design ' + s)?.getBoundingClientRect()
+    const peer = edge('[data-part="shape.peer"]')
+    return Math.abs(edge('.guide.vertical')?.left - peer.left) < 1 &&
+      Math.abs(edge('.guide.horizontal')?.top - peer.top) < 1
+  })()`)
+  await mouse('mousePressed', center)
+  await mouse('mouseMoved', center, 19, 9)
+  check('嵌套层接近相邻边缘时双轴吸附，参考线经过目标边缘', await aligned() && await field('x') === 40 && await field('y') === 30)
+  await mouse('mouseMoved', center, 19, 9, 1)
+  check('Alt 临时关闭对齐', await field('x') === 39 && !await page.evaluate('!!document.querySelector(".guide")'))
+  await mouse('mouseReleased', center, 19, 9, 1)
+  await click('.layout-editor .undo')
+  const resize = await page.box('.selection [data-handle=se]')
+  await mouse('mousePressed', resize)
+  await mouse('mouseMoved', resize, 20, 10)
+  check('拉伸时仅移动边显示对齐线', await aligned())
+  await mouse('mouseReleased', resize, 20, 10)
+  check('松手清除对齐线', !await page.evaluate('!!document.querySelector(".guide")'))
+  await click('.layout-editor .undo')
+  await click('[data-layer="shape.peer"]')
+  const peer = await page.box('.design [data-part="shape.peer"]')
+  await mouse('mousePressed', peer)
+  await mouse('mouseMoved', peer, -89, -64)
+  check('不同尺寸的图层按中心对齐', await field('x') === 50 && await field('y') === 45 &&
+    Math.abs((await page.box('.guide.vertical')).left - center.cx) < 1)
+  await mouse('mouseReleased', peer, -89, -64)
+  await click('.layout-editor .undo')
 }
