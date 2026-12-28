@@ -36,7 +36,7 @@ function cssEnabled() {
 function savedScale(id: SkinId): number {
   try {
     const value = Number(window.localStorage.getItem(scaleKey(id)))
-    if (Number.isInteger(value) && value >= SKIN_SCALE.min && value <= SKIN_SCALE.max) return value
+    if (Number.isInteger(value) && value >= 1 && value <= SKIN_SCALE.max) return value
   } catch { /* 存储不可用时使用原始大小。 */ }
   return SKIN_SCALE.normal
 }
@@ -93,15 +93,19 @@ export const useSettingsStore = defineStore('settings', () => {
   const skinSaveFailed = ref(false)
   const scales = ref(new Map<SkinId, number>())
   const scaleSaveFailed = ref(false)
+  // 屏幕限制只影响本次显示，切换显示器或退出桌面不改写皮肤偏好。
+  const desktopScaleLimit = ref<number>(SKIN_SCALE.max)
+  const scaleMax = computed(() => desktop.value ? desktopScaleLimit.value : SKIN_SCALE.max)
+  const scaleMin = computed(() => scaleMax.value <= SKIN_SCALE.min ? Math.max(1, Math.floor(scaleMax.value / 2)) : SKIN_SCALE.min)
   const skinScale = computed(() => {
     const id = activeSkin.value.id
-    return scales.value.get(id) ?? savedScale(id)
+    return Math.min(scaleMax.value, Math.max(scaleMin.value, scales.value.get(id) ?? savedScale(id)))
   })
   const skinFactor = computed(() => skinScale.value / SKIN_SCALE.normal)
 
   function setSkinScale(percent: number): void {
     if (!Number.isFinite(percent)) return
-    const value = Math.max(SKIN_SCALE.min, Math.min(SKIN_SCALE.max, Math.round(percent)))
+    const value = Math.max(scaleMin.value, Math.min(scaleMax.value, Math.round(percent)))
     if (value === skinScale.value && !scaleSaveFailed.value) return
     const id = activeSkin.value.id
     scales.value.set(id, value)
@@ -182,7 +186,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   return { skinCss, toggleSkinCss, selectedSkinId, mainSkin, activeSkin, selectSkin, switchSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
-    skinScale, skinFactor, setSkinScale, scaleSaveFailed,
+    desktopScaleLimit, scaleMin, scaleMax, skinScale, skinFactor, setSkinScale, scaleSaveFailed,
     desktop, pinned, setDesktop, restoreDesktop,
     open, snapshot, loading, error, show, hide, refresh }
 })

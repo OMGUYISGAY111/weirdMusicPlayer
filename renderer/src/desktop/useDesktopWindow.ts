@@ -102,16 +102,22 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         dialog.style.top = Math.max(0, Math.min(y, maxHeight - height)) + 'px'
       } else anchor = undefined
       // 调整倍率时固定画布和滑杆，只有皮肤的可见轮廓随倍率变化。
+      const frameEl = bar.parentElement!
+      const gap = parseFloat(getComputedStyle(frameEl).rowGap)
+      const layoutSkin = activeSkin.kind === 'external' && activeSkin.layout
+      const room = maxHeight - Math.ceil(bar.getBoundingClientRect().height + gap)
+      settings.desktopScaleLimit = layoutSkin
+        ? Math.max(1, Math.min(SKIN_SCALE.max, Math.floor(SKIN_SCALE.normal *
+            Math.min(maxWidth / layoutSkin.width, room / layoutSkin.height))))
+        : SKIN_SCALE.max
       const factor = Math.min(settings.skinFactor, maxWidth / activeSkin.desktopWidth)
-      const width = preview
+      const width = preview && !anchor ? maxWidth : preview
         ? Math.min(maxWidth, Math.max(720, activeSkin.desktopWidth * SKIN_SCALE.max / SKIN_SCALE.normal))
         : Math.min(dialog && root.clientWidth || Math.max(activeSkin.desktopWidth * factor, 600), maxWidth)
       root.style.setProperty('--mp-template-zoom', String(factor))
       root.style.setProperty('--desktop-width', width + 'px')
-      root.style.setProperty('--desktop-max-height', maxHeight + 'px')
+      root.style.setProperty('--desktop-max-height', room + 'px')
       // 按皮肤和最大面板预留画布。面板开关只更新裁切区域，避免 CEF 在点击时重建渲染表面。
-      const frameEl = bar.parentElement!
-      const gap = parseFloat(getComputedStyle(frameEl).rowGap)
       const base = Array.from(frameEl.children)
         .filter(el => !el.matches('.feature-panel'))
         .reduce((sum, el) => sum + el.getBoundingClientRect().height + gap, 0)
@@ -122,11 +128,13 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       const panelLimit = 540
       const height = preview ? maxHeight : Math.min(maxHeight, dialog && root.clientHeight || Math.max(680, Math.ceil(reserved) + panelLimit))
       root.style.setProperty('--desktop-height', height + 'px')
-      root.style.setProperty('--desktop-panel-height', Math.max(0, Math.min(panelLimit, height - base)) + 'px')
+      // 只有面板放不下时才浮在皮肤内，避免始终为未打开的面板占用高度。
+      const overlap = height - base < 200
+      root.classList.toggle('panel-overlay', overlap)
+      root.style.setProperty('--desktop-panel-height', Math.min(panelLimit, overlap ? room : height - base) + 'px')
       const elements = [...root.querySelectorAll('[data-desktop-surface]')]
       if (!skin.matches('[data-desktop-surface]') && !skin.querySelector('[data-desktop-surface]')) elements.push(skin)
       syncObservers([root, skin, ...elements, ...(dialog ? [dialog] : [])])
-      if (preview) dialog.style.setProperty('--preview-room', Math.floor(skin.getBoundingClientRect().top) + 'px')
       const visible = dialog ? [dialog, ...(preview ? elements.filter(el => skin.contains(el)) : [])] : elements
       // CSS 平移不改变尺寸，ResizeObserver 无法感知中间帧。
       if (visible.some(el => el.hasAttribute('data-slide') &&
@@ -158,6 +166,8 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       window.removeEventListener('resize', schedule)
       changes.disconnect()
       observer.disconnect()
+      settings.desktopScaleLimit = SKIN_SCALE.max
+      root.classList.remove('panel-overlay')
       root.style.removeProperty('--desktop-width')
       root.style.removeProperty('--mp-template-zoom')
       root.style.removeProperty('--desktop-max-height')

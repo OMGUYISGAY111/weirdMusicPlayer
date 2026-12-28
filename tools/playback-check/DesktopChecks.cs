@@ -220,7 +220,7 @@ internal static partial class DesktopChecks
                   const r = el.getBoundingClientRect()
                   const x = r.left + r.width / 2, y = r.top + r.height / 2
                   const hit = document.elementFromPoint(x, y)
-                  return {{(preview ? "hit?.matches('.settings-layer.desktop-preview') && getComputedStyle(hit).backgroundColor === 'rgba(0, 0, 0, 0)' && document.querySelector('.settings-card').getBoundingClientRect().bottom < el.closest('.player-frame').firstElementChild.getBoundingClientRect().top" : "el.contains(hit)")}}
+                  return {{(preview ? "hit?.closest('.settings-layer.desktop-preview') && getComputedStyle(hit.closest('.settings-layer')).backgroundColor === 'rgba(0, 0, 0, 0)' && document.elementsFromPoint(x,y).some(n => el.contains(n))" : "el.contains(hit)")}}
                     ? [Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio)].join(',') : ''
                 })()
                 """;
@@ -230,7 +230,7 @@ internal static partial class DesktopChecks
                 var coords = (result.Result as string)?.Split(',');
                 if (coords is { Length: 2 } && form.Region?.IsVisible(int.Parse(coords[0]), int.Parse(coords[1])) == true)
                 {
-                    Check(true, preview ? $"设置上方卡片与下方皮肤同时可见 {selector}" : $"窗口和页面都能命中 {selector}");
+                    Check(true, preview ? $"浮动设置拦住对底层皮肤的点击 {selector}" : $"窗口和页面都能命中 {selector}");
                     return;
                 }
                 await Task.Delay(50);
@@ -573,6 +573,49 @@ internal static partial class DesktopChecks
             Check(await Js("document.querySelector('.instance .thumbnail img')?.src.startsWith('skin://images/')") &&
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
+        }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_FLOAT") == "1")
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "高画布"));
+            var height = Math.Min(4096, (int)(Convert.ToDouble((await browser.EvaluateScriptAsync("screen.availHeight")).Result) * 1.4));
+            File.WriteAllText(Path.Combine(dir.FullName, "skin.ini"), $"[Window]\nWidth=720\nHeight={height}\n[Play]\n[More]\nX=620");
+            await Click(".refresh-skins");
+            await PickSkin("高画布");
+            await Scale(54);
+            await Click(".settings-close");
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+            await Menu("settings");
+            await Visible("#skin-scale");
+            await Js("""
+                window.floatSize = () => ['.settings-card','.desktop .layout-player'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().height))
+                window.originalSizes = floatSize()
+                """);
+            await Scale(62);
+            await Task.Delay(350);
+            Console.WriteLine((await browser.EvaluateScriptAsync("JSON.stringify([originalSizes,floatSize(),innerHeight])")).Result);
+            Check(await Js("floatSize()[1] > originalSizes[1] + 10"), "高画布从 54% 放大到 62% 仍改变真实尺寸");
+            Check(await Js("floatSize()[0] === originalSizes[0] && floatSize()[0] >= Math.min(innerHeight * .7, 600)"),
+                "桌面设置高度独立于皮肤");
+            await Visible(".settings-close");
+            await Visible(".mp-play", preview: true);
+            await Click(".settings-close");
+            await Visible(".desktop-bar .grip");
+            await Click(".desktop-bar [aria-label=皮肤缩放]");
+            await Visible("#desktop-skin-scale");
+            await Js("(() => { const r = document.querySelector('#desktop-skin-scale'); r.value=r.max; r.dispatchEvent(new Event('input',{bubbles:true})) })()");
+            await Task.Delay(350);
+            Check(await Js($"Math.abs(document.querySelector('.desktop .layout-player').offsetHeight - {height} * Number(document.querySelector('#desktop-skin-scale').max) / 100) <= 1"), "滑杆上限与屏幕可展示的倍率一致");
+            await Click(".scale-panel [aria-label=关闭皮肤缩放]");
+            await Visible(".desktop-bar .grip");
+            await Click(".more-btn");
+            await Visible(".more-panel [data-feature=settings]");
+            await Click(".more-panel [data-feature=settings]");
+            await Visible("#skin-scale");
+            await PickSkin("经典简约");
+            await Wait("!document.querySelector('.desktop .layout-player')");
+            Check(await Js("Math.round(document.querySelector('.settings-card').getBoundingClientRect().height) === originalSizes[0]"), "换成小皮肤后设置窗口尺寸不变");
+            return;
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_COMPONENTS") == "1")
         {

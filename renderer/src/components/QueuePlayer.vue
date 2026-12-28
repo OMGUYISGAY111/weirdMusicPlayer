@@ -159,7 +159,7 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
   max-height: min(54dvh, calc(100dvh - 100% - var(--panel-gap, 6px) - 42px));
 }
 .queue-dock.desktop {
-  --mp-layout-limit: max(120px, calc(var(--desktop-max-height) - 246px));
+  --mp-layout-limit: var(--desktop-max-height);
   position: absolute;
   inset: 0 auto auto 0;
   width: var(--desktop-width);
@@ -172,6 +172,13 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
 .desktop > .player-frame { gap: 6px; max-height: none; max-width: none; width: 100%; flex: none; }
 .desktop :deep(.feature-panel) { max-height: min(400px, var(--desktop-panel-height)); }
 .desktop :deep(.large-panel) { max-height: var(--desktop-panel-height); }
+.desktop.panel-overlay :deep(.feature-panel) {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
 .desktop :deep(.library-panel) { height: 456px; }
 .desktop :deep(.fallback) { position: static; align-self: end; }
 .desktop :deep(.mode-hint) { top: auto; bottom: 100%; z-index: 3; }

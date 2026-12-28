@@ -564,9 +564,9 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-/* 真实皮肤留在底部。遮罩透明，仍拦住误点播放键的操作。 */
+/* 卡片可覆盖皮肤，透明遮罩仍拦住误点播放键的操作。 */
 .desktop-preview { align-items: start; padding: 6px 0 0; background: transparent; }
-.desktop-preview .settings-card { max-height: min(760px, calc(var(--preview-room, 50vh) - 16px)); }
+.desktop-preview .settings-card { height: min(760px, calc(100dvh - 16px)); max-height: none; }
 .desktop-preview .settings-head { padding: 8px 18px 4px; align-items: center; }
 .desktop-preview .settings-head p { display: none; }
 .desktop-preview .skin-scale { order: -1; }
