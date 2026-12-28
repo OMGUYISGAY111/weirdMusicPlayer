@@ -479,6 +479,7 @@ defineExpose({ requestClose })
         <div ref="board" class="artboard" :class="{ free: viewScale }" @wheel.prevent.stop="zoomAt"
           @pointerdown.self="select('window')">
           <div ref="frame" class="design" :class="{ marking: hotspotKind, positioning: dragging }" tabindex="0" aria-label="布局画布"
+            title="在同一位置重复单击可轮选重叠图层，拖动操作已选图层"
             :style="viewScale ? { width: layout.width * viewScale + 'px', height: layout.height * viewScale + 'px' }
               : { aspectRatio: layout.width / layout.height, width: 'min(100cqw, ' + (100 * layout.width / layout.height) + 'cqh)' }"
             @contextmenu.prevent="menu(($event.target as HTMLElement).closest('.piece')?.getAttribute('data-part') ?? selected, $event)"

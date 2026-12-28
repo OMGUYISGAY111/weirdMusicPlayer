@@ -128,7 +128,8 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
       // 即便上面盖着别的图层，拖动仍操作已选层。只有原地单击才向下轮选。
       if (current && !extra.value.length && hit && (index >= 0 || ancestors(items.value, hit).includes(current))) {
         const repeat = previous?.key === current.key && Math.hypot(previous.x - event.clientX, previous.y - event.clientY) <= DRAG_THRESHOLD
-        clickKey = repeat && index >= 0 ? stack[(index + 1) % stack.length] : key
+        const next = repeat && index >= 0 ? stack[(index + 1) % stack.length] : key
+        if (stack.length > 1 || next !== current.key) clickKey = next
       } else {
         select(key)
         if (stack.length > 1) clickKey = key
