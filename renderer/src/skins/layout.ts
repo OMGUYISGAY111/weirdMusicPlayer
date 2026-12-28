@@ -228,6 +228,10 @@ export function isDrawerHandle(item: SkinPart) {
     (item.closed.x !== item.x || item.closed.y !== item.y)
 }
 
+export function isLayerSection(name: string) {
+  return !['skin', 'colors', 'window'].includes(name)
+}
+
 /** 配置中的数字是设计稿像素。只接受有限数、枚举和纯色，原始配置不拼进 CSS。 */
 export function parseLayout(sections: IniSections, warn?: (message: string) => void, family?: SkinFamily): SkinLayout | undefined {
   if (!sections.has('window')) return
@@ -479,7 +483,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   }
   const items: SkinPart[] = []
   for (const name of sections.keys()) {
-    if (['skin', 'colors', 'window'].includes(name)) continue
+    if (!isLayerSection(name)) continue
     const item = resolve(name)
     if (item) items.push(item)
   }

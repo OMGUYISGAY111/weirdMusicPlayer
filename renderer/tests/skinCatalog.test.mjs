@@ -17,7 +17,7 @@ after(() => vite.close())
 afterEach(() => { delete globalThis.window })
 const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalog.ts')
 const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
-const { layoutDocument, editSection, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork, imageSlots } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+const { layoutDocument, editSection, removeLayers, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork, imageSlots } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
 const { useLayoutDocument } = await vite.ssrLoadModule('/src/skins/editor/useLayoutDocument.ts')
 const { repeatablePart } = await vite.ssrLoadModule('/src/skins/layout.ts')
 const { canvasBox } = await vite.ssrLoadModule('/src/skins/layoutGeometry.ts')
@@ -1108,6 +1108,32 @@ test('画布按实际倍率拖动，取消不留历史，连续移动只撤销�
   draft.history(false)
   assert.equal(item.value.x, 80)
   assert.equal(draft.canUndo.value, false)
+})
+
+test('删除图层包含隐藏后代和重复区块，保留 BOM、注释、相邻区块与图片', () => {
+  const text = '\uFEFF[Label.secret]\r\nParent=in\r\nVisible=0\r\n' + templateBase +
+    '[Container.in]\r\nParent=OUT\r\nVisible=0\r\n[Container.out]\r\nWidth=160\r\nHeight=100\r\n' +
+    '[Label.secret]\r\nText=old\r\nText=new\r\n; 备注\r\n[Artist]\r\nX=4'
+  const draft = useLayoutDocument(text, { play: 'art' })
+  const result = removeLayers(draft.doc.value, ['window', 'container.out', 'container.in'])
+  assert.equal(result.count, 3)
+  assert.equal(result.text, '\uFEFF' + templateBase + '; 备注\r\n[Artist]\r\nX=4')
+  assert.equal(draft.apply(result.text), true)
+  assert.equal(draft.assets.value.play, 'art')
+  draft.history()
+  assert.equal(draft.doc.value.text, text)
+})
+
+test('删除图层导致主播放键或分组唯一开关缺失时，拒绝整次修改', () => {
+  for (const [text, key] of [
+    [templateBase + 'Parent=body\n[Container.body]\nWidth=180\nHeight=120', 'container.body'],
+    [templateBase + '[Artist]\nGroup=info\n[Toggle.info]\nTarget=info', 'toggle.info'],
+  ]) {
+    const draft = useLayoutDocument(text)
+    assert.equal(draft.apply(removeLayers(draft.doc.value, [key]).text), false)
+    assert.equal(draft.doc.value.text, text)
+    assert.equal(draft.canUndo.value, false)
+  }
 })
 
 test('布局草稿把原文与图片一起撤销，非法修改不会清空重做或写入图片', () => {

@@ -35,10 +35,14 @@ Parent=deck
 X=140
 Y=110
 Width=40
-Height=30` }
+Height=30
+[Label.secret]
+Parent=deck
+Visible=0
+Text=hidden` }
   window.hostApi = {
     listSkins: async () => JSON.stringify({ folders: [folder], warnings: [] }),
-    saveSkinLayout: async (_, __, ___, text) => { folder.ini = text; return '' },
+    saveSkinLayout: async (_, __, ___, text) => { folder.ini = window.savedLayout = text; return '' },
     getDataDirectory: async () => '{}', getSettings: async () => '',
   }
   hostBridge.ready = true
@@ -190,4 +194,47 @@ export async function checkCanvas(page, check) {
   await tick()
   check('重开保留透明背景', await painted('.layout-canvas') === 'rgba(0, 0, 0, 0)' &&
     await painted('[data-part="shape.peer"] .visual') === 'rgba(0, 0, 0, 0)')
+  check('正式播放器应用透明画布', await page.evaluate(`getComputedStyle(document.querySelector('.queue-dock .layout-canvas')).backgroundColor === 'rgba(0, 0, 0, 0)'`))
+  const exists = key => page.evaluate(`!!document.querySelector('[data-layer="${key}"]')`)
+  const pressDelete = async () => {
+    for (const type of ['keyDown', 'keyUp'])
+      await page.send('Input.dispatchKeyEvent', { type, key: 'Delete', windowsVirtualKeyCode: 46 })
+    await tick()
+  }
+  await click('[data-layer=play]')
+  await pressDelete()
+  check('保留主播放键', await exists('play') && await page.evaluate('document.querySelector(".inspect .delete-layer").disabled'))
+  await click('[data-layer=visualizer]')
+  await click('.inspect .hide')
+  const recoverable = () => page.evaluate('!!document.querySelector(".layers .add optgroup[label=恢复隐藏图层] option[value=visualizer]")')
+  check('隐藏后仍可恢复', !await exists('visualizer') && await recoverable())
+  await click('.layout-editor .undo')
+  await click('[data-layer=visualizer]')
+  await page.evaluate(`document.querySelector('${height}').focus()`)
+  await pressDelete()
+  check('在数值框中按 Delete 不删图层', await exists('visualizer'))
+  await page.evaluate('document.querySelector(".layout-editor").focus()')
+  await pressDelete()
+  check('Delete 移除图层，恢复列表不留副本', !await exists('visualizer') && !await recoverable())
+  await click('.layout-editor .undo')
+  await click('[data-layer=cover]')
+  await page.evaluate('document.querySelector("[data-layer=visualizer]").dispatchEvent(new MouseEvent("click", { ctrlKey: true }))')
+  await click('.inspect .delete-layer')
+  check('多选删除只影响选中项', !await exists('cover') && !await exists('visualizer') && await exists('shape.peer'))
+  await click('.layout-editor .undo')
+  await page.evaluate('document.querySelector(\'[data-layer="container.deck"]\').dispatchEvent(new MouseEvent("contextmenu"))')
+  await click('.layer-menu .delete-layer')
+  check('右键删除整个容器', !await exists('container.deck') && !await exists('cover') && await exists('play'))
+  check('草稿删除不影响正式播放器', await page.evaluate(`!!document.querySelector('.queue-dock [data-part="container.deck"]')`))
+  await click('.layout-editor .undo')
+  check('一次撤销还原整组', await exists('container.deck') && await exists('visualizer') && await exists('cover') && await exists('shape.peer'))
+  await click('.layout-editor .redo')
+  await click('.save-layout')
+  await tick()
+  await click('.edit-layout')
+  await tick()
+  check('保存重开后隐藏子层也从配置移除', !await exists('container.deck') && await exists('play') &&
+    await page.evaluate('!/(deck|secret|visualizer|cover|peer)/i.test(window.savedLayout)'))
+  check('正式播放器同步移除容器并保留播放键', await page.evaluate(`!document.querySelector('.queue-dock [data-part="container.deck"]') &&
+    !!document.querySelector('.queue-dock [data-part=play]')`))
 }

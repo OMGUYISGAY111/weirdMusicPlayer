@@ -5,8 +5,8 @@ import { NUMERIC_FIELDS } from './propertyFields'
 import { stateKey } from './states'
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
-import { allowsOverflow, groupLayers, canvasBox, parentName, partExtent } from './layoutGeometry'
-import { hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { allowsOverflow, groupLayers, canvasBox, parentKey, parentName, partExtent } from './layoutGeometry'
+import { isLayerSection, hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -127,6 +127,25 @@ export function editSection(doc: { text: string; sections: IniSections }, name: 
   const lines = doc.text.split(/(?<=\n)/)
   patchLines(lines, section, changes, newline(doc.text))
   return lines.join('')
+}
+
+// 隐藏层不在 layout.items 内，按原始 Parent 建树，包含折叠或隐藏的所有后代。
+export function removeLayers(doc: LayoutDocument, selection: string[]) {
+  const children = new Map<string, string[]>()
+  for (const [key, section] of doc.sections) {
+    const parent = parentKey(section.entries.get('parent')?.value)
+    if (!parent || !isLayerSection(key)) continue
+    if (!children.has(parent)) children.set(parent, [])
+    children.get(parent)!.push(key)
+  }
+  const keys = new Set(selection.filter(key => isLayerSection(key) && doc.sections.has(key)))
+  const lines = doc.text.split(/(?<=\n)/)
+  for (const key of keys) {
+    for (const child of children.get(key) ?? []) keys.add(child)
+    for (const n of doc.sections.get(key)!.lines)
+      lines[n - 1] = n === 1 && lines[0].startsWith('\uFEFF') ? '\uFEFF' : ''
+  }
+  return { text: lines.join(''), count: keys.size }
 }
 
 function patchLines(lines: string[], section: NonNullable<ReturnType<IniSections['get']>>,

@@ -28,6 +28,8 @@ export const COLOR_VARIABLES = {
 
 // 以解析器实际读取的键为准，避免额外维护一份字段名单。
 export class IniSection {
+  // 包括重复段名和被覆盖的属性。删除整层时保留空行和注释。
+  readonly lines: number[] = []
   readonly entries = new Map<string, { key: string; value: string; line: number }>()
   private readonly used = new Set<string>()
   constructor(readonly header: string, readonly line: number) {}
@@ -62,6 +64,7 @@ export function readSections(text: string, warn: (message: string) => void, stri
       const name = header.toLowerCase()
       if (strict && sections.has(name)) warn('重复区块 [' + header + ']')
       section = sections.get(name) ?? new IniSection(header, lineNo)
+      section.lines.push(lineNo)
       sections.set(name, section)
       continue
     }
@@ -71,6 +74,7 @@ export function readSections(text: string, warn: (message: string) => void, stri
       continue
     }
     const key = line.slice(0, split).trim()
+    section.lines.push(lineNo)
     if (strict && section.entries.has(key.toLowerCase())) warn(section.at() + ' 重复属性 ' + key)
     section.entries.set(key.toLowerCase(), { key, value: line.slice(split + 1).trim(), line: lineNo })
   }

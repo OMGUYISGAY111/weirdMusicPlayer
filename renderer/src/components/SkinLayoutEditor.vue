@@ -8,9 +8,9 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
-import { supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
+import { isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
 import { useNumberDrag } from '@/skins/editor/useNumberDrag'
-import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
+import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, removeLayers, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
 import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
 import { ancestors, editLayerKeys, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
@@ -122,7 +122,7 @@ function menu(key: string, event: MouseEvent) {
   if (!chosen.value.includes(key)) select(key)
   if (!chosen.value.length) return
   context.value = { left: Math.min(event.clientX, window.innerWidth - 184) + 'px',
-    top: Math.min(event.clientY, window.innerHeight - 54) + 'px' }
+    top: Math.min(event.clientY, window.innerHeight - 96) + 'px' }
 }
 function pack() {
   context.value = undefined
@@ -198,7 +198,7 @@ const sliderImages = computed(() => slider.value
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
   (!PART_DEFINITIONS[kind].requiresImage || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
 const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, section]) => {
-  if (['skin', 'window', 'colors'].includes(key) || items.value.some(p => p.key === key)) return []
+  if (!isLayerSection(key) || items.value.some(p => p.key === key)) return []
   const parent = parentKey(section.entries.get('parent')?.value)
   return parent && !items.value.some(p => p.key === parent) ? [] : [key]
 }))
@@ -328,6 +328,23 @@ function hide() {
     change(editSection(doc.value!, item.value.key, { Visible: 0 }), 'window')
 }
 
+const protectsPlay = computed(() => {
+  const play = !isVariant && items.value.find(p => p.kind === 'play')
+  return !!play && [play, ...ancestors(items.value, play)].some(p => chosen.value.includes(p.key))
+})
+function deleteSelection() {
+  context.value = undefined
+  if (!doc.value || busy.value || !chosen.value.length) return
+  if (protectsPlay.value) {
+    message.value = '主皮肤必须保留播放键，请先将它移出所选图层。'
+    return
+  }
+  const { text, count } = removeLayers(doc.value, chosen.value)
+  if (change(text, 'window')) {
+    message.value = '已删除 ' + count + ' 个图层，可按 Ctrl+Z 撤销。'
+    dialog.value?.focus()
+  }
+}
 function keydown(event: KeyboardEvent) {
   if (pending.value || saving.value || adding.value) return
   if (context.value && event.key === 'Escape') {
@@ -351,7 +368,7 @@ function keydown(event: KeyboardEvent) {
     return
   }
   if (!item.value || interacting.value) return
-  if (key === 'delete') { event.preventDefault(); hide(); return }
+  if (key === 'delete') { event.preventDefault(); if (!event.repeat) deleteSelection(); return }
   nudge(event)
 }
 async function copyIni() {
@@ -432,7 +449,10 @@ defineExpose({ requestClose })
   <section ref="dialog" class="layout-editor" data-desktop-dialog tabindex="-1" role="dialog" aria-modal="true"
     aria-label="皮肤布局编辑器" @keydown="keydown">
     <div v-if="context" class="context" @pointerdown.self="context = undefined" @contextmenu.prevent="context = undefined">
-      <button class="pack-menu" :style="context" @click="pack">组合为组件 · {{ chosen.length }} 层</button>
+      <div class="layer-menu" :style="context">
+        <button class="pack-menu" @click="pack">组合为组件 · {{ chosen.length }} 层</button>
+        <button class="delete-layer" :disabled="busy || protectsPlay" @click="deleteSelection">删除所选图层 · Delete</button>
+      </div>
     </div>
     <header :inert="!!pending || adding">
       <div class="heading"><strong>布局编辑器</strong><span>{{ skin.label }}{{ dirty ? ' · 未保存' : '' }}</span></div>
@@ -516,7 +536,10 @@ defineExpose({ requestClose })
       <aside class="inspect" @keydown.enter="($event.target as HTMLElement).blur()">
         <div class="group"><strong>{{ item ? names[item.kind] : '画布' }}</strong>
           <button v-if="item?.parent" class="select-parent" :title="item.parent" @click="select(item.parent)">选父层</button>
-          <button v-if="item && (isVariant || item.kind !== 'play')" class="hide" @click="hide">隐藏</button>
+          <button v-if="item && !extra.length && !protectsPlay" class="hide" @click="hide">隐藏</button>
+          <button v-if="item" class="delete-layer" :disabled="busy || protectsPlay"
+            :title="protectsPlay ? '主皮肤必须保留播放键' : '删除所选图层及全部子层，Ctrl+Z 撤销'"
+            @click="deleteSelection">{{ extra.length ? '删除所选 ' + chosen.length + ' 层' : '删除' }}</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <p v-if="item?.kind === 'container' && !extra.length" class="drag-tip">拖动内部可整体移动，单击可选中子层。</p>
@@ -776,7 +799,8 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; backg
 .drawing :deep(.piece > .visual), .drawing :deep(.piece > .visual *) { pointer-events: none !important; }
 .grid { pointer-events: none; background-image: linear-gradient(#6482c638 1px, transparent 1px), linear-gradient(90deg,#6482c638 1px,transparent 1px); }
 .context { position: fixed; inset: 0; z-index: 2000; }
-.pack-menu { position: fixed; width: 172px; padding: 12px; background: var(--mp-panel); box-shadow: var(--mp-shadow-lg); }
+.layer-menu { position: fixed; display: grid; gap: 4px; width: 172px; padding: 6px; border-radius: 10px; background: var(--mp-panel); box-shadow: var(--mp-shadow-lg); }
+.delete-layer { color: var(--mp-danger); }
 .instance { font-size: 13px; padding: 12px 0; border-bottom: 1px solid var(--mp-border); overflow-wrap: anywhere; }
 .parameter { margin: 10px 0; }
 .parameter > input, .parameter > select { width: 100%; height: 34px; margin-top: 4px; }
@@ -798,7 +822,7 @@ i[data-handle*=e] { left: max(100%, 50% + 10px); }
 i[data-handle*=w] { left: min(0px, 50% - 10px); }
 .inspect { border-left: 1px solid var(--mp-border); }
 .inspect > .group { flex-wrap: wrap; }
-.select-parent, .hide { height: 26px; padding: 1px 8px; }
+.select-parent, .hide, .inspect .delete-layer { height: 26px; padding: 1px 6px; }
 .select-parent { margin-left: auto; }
 .drag-tip { margin: -6px 0 14px; font-size: 12px; }
 code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
