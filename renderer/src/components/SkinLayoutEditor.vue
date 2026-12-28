@@ -202,7 +202,7 @@ const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, se
   return parent && !items.value.some(p => p.key === parent) ? [] : [key]
 }))
 const {
-  zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep,
+  zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep, stretch,
   handles, selection, secondaryStyle, hotspotKind, drawing, dragging, interacting, begin, move, finish, nudge,
 } = useLayoutCanvas(draft, player, { board, frame, items, item, extra, saving, select, change })
 const busy = computed(() => saving.value || reading.value || catalog.scanning || interacting.value)
@@ -290,7 +290,7 @@ function update(key: string, event: Event) {
   const current = doc.value!
   const part = item.value
   if (part && ['x', 'y', 'width', 'height'].includes(key) && value !== '') {
-    change(placePart(current, part, { ...part, [key]: Number(value) }))
+    change(placePart(current, part, { ...part, [key]: Number(value) }, stretch.value))
   } else change(editSection(current, selected.value, { [key]: value }))
   if (doc.value === current) {
     if (key === 'clip') input.value = String(Number(part?.clip))
@@ -609,6 +609,7 @@ defineExpose({ requestClose })
                 <option v-for="p in parents" :key="p.key" :value="p.key">{{ p.key }}</option>
               </select>
             </label>
+            <label v-if="item.kind === 'container'" class="full stretch"><input v-model="stretch" type="checkbox" />调整宽高时缩放子图层</label>
             <label v-if="item.kind === 'container'" class="full">裁切子图层
               <select name="clip" :value="Number(item.clip)" @change="update('clip', $event)">
                 <option value="0">关闭</option><option value="1">开启</option>
@@ -788,6 +789,7 @@ i[data-handle*=w] { left: min(0px, 50% - 10px); }
 code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .part-colors { display: grid; gap: 10px; margin: 12px 0; }
 .part-colors div, .part-colors label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.inspect .stretch { display: flex; flex-direction: row; gap: 6px; align-items: center; }
 .part-colors label { flex: 1; cursor: pointer; }
 .part-colors input { width: 32px; height: 32px; padding: 2px; }
 .part-colors small { display: block; color: var(--mp-dim); font-size: 11px; }

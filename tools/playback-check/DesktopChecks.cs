@@ -498,6 +498,24 @@ internal static partial class DesktopChecks
                 window.startMeter = meterLeft()
                 window.startHub = hubOffset()
                 """);
+            await Js("""inputValue('.inspect [name=width]', 70, 'change')""");
+            Check(await Js("""
+                Math.abs(hubOffset() - startHub/2) < 1 &&
+                document.querySelector('.inspect [name=width]').value === '70'
+                """), "父层缩小一半，表盘与轴心同步缩放");
+            await Click(".layout-editor .undo");
+            await MouseClick(".selection [data-handle=se]", 35, 20);
+            Check(await Js("""
+                hubOffset() > startHub + 10 &&
+                Number(document.querySelector('.inspect [name=height]').value) > 80
+                """), "拖父层右下角可同时放大内部图层");
+            await Click(".layout-editor .undo");
+            Check(await Js("Math.abs(hubOffset() - startHub) < 1"), "整组缩放按一次撤销恢复");
+            await Click(".stretch input");
+            await Js("""inputValue('.inspect [name=width]', 160, 'change')""");
+            Check(await Js("Math.abs(hubOffset() - startHub) < 1"), "关闭联动后只调整容器大小");
+            await Click(".layout-editor .undo");
+            await Click(".stretch input");
             await MouseClick(meter, 30, 12);
             Check(await Js("meterLeft() > startMeter + 20 && Math.abs(hubOffset() - startHub) < 1"),
                 "选中机械音量表后从铺满容器的表盘拖动，整个仪表移动且轴心相对位置不变");

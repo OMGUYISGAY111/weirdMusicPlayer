@@ -1,9 +1,12 @@
 import type { SkinFamily } from './types'
+import { bindingKeys } from './bindings'
+import { FONT_FIELDS } from './typography'
+import { NUMERIC_FIELDS } from './propertyFields'
 import { stateKey } from './states'
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
-import { allowsOverflow, canvasBox, parentName, partExtent } from './layoutGeometry'
-import { positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { allowsOverflow, groupLayers, canvasBox, parentName, partExtent } from './layoutGeometry'
+import { hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -122,7 +125,12 @@ export function editSection(doc: { text: string; sections: IniSections }, name: 
     return Object.keys(values).length ? appendSection(doc.text, name, values) : doc.text
   }
   const lines = doc.text.split(/(?<=\n)/)
-  const eol = newline(doc.text)
+  patchLines(lines, section, changes, newline(doc.text))
+  return lines.join('')
+}
+
+function patchLines(lines: string[], section: NonNullable<ReturnType<IniSections['get']>>,
+  changes: Record<string, string | number | null>, eol: string) {
   const added = []
   for (const [key, value] of Object.entries(changes)) {
     const entry = section.entries.get(key.toLowerCase())
@@ -135,11 +143,10 @@ export function editSection(doc: { text: string; sections: IniSections }, name: 
       lines[index] = prefix + value + (line.slice(prefix.length).match(/\s*$/)?.[0] ?? '')
     } else added.push(key + '=' + value)
   }
-  if (!added.length) return lines.join('')
+  if (!added.length) return
   const index = section.line - 1
   if (!lines[index].endsWith('\n')) lines[index] += eol
   lines.splice(index + 1, 0, added.join(eol) + eol)
-  return lines.join('')
 }
 
 export type Handle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
@@ -161,7 +168,7 @@ export function dragCanvas(doc: LayoutDocument, handle: Handle, dx: number, dy: 
   return editSection(doc, 'window', changes)
 }
 
-export function dragBox(canvas: SkinLayout, item: SkinPart, handle: Handle, dx: number, dy: number, step: number) {
+export function dragBox(canvas: SkinLayout, item: SkinPart, handle: Handle, dx: number, dy: number, step: number, stretch = false) {
   const snap = (value: number, delta: number, min: number, max: number) =>
     snapEdge(value, delta, step, min, max)
   const { x, y, width, height } = item
@@ -173,7 +180,7 @@ export function dragBox(canvas: SkinLayout, item: SkinPart, handle: Handle, dx: 
     return { x: snap(x, dx, minX, crop ? area.width : area.width - width),
       y: snap(y, dy, minY, crop ? area.height : area.height - height), width, height }
   }
-  const children = item.kind === 'container' && !item.clip
+  const children = !stretch && item.kind === 'container' && !item.clip
     ? canvas.items.filter(p => p.parent === item.key).map(p => partExtent(p)) : []
   const minW = Math.max(1, ...children.map(p => p.width))
   const minH = Math.max(1, ...children.map(p => p.height))
@@ -207,7 +214,62 @@ export function reparent(doc: LayoutDocument, item: SkinPart, parent?: SkinPart)
   return editSection(doc, item.key, patch)
 }
 
-export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<typeof dragBox>) {
+// 从原文一次计算整个子树。先缩放两端再相减，贴边的相邻图层共享同一个边界。
+function stretchContainer(doc: LayoutDocument, root: SkinPart, rootChanges: Changes, width: number, height: number) {
+  const groups = groupLayers(doc.layout.items, p => p)
+  const patches = new Map([[root, rootChanges]])
+  const round = (value: number) => Math.round(value * 1024) / 1024
+  const font = FONT_FIELDS.find(f => f.name === 'fontSize')!
+  function resize(part: SkinPart, w: number, h: number) {
+    const sx = w / part.width, sy = h / part.height
+    const patch = patches.get(part)!
+    const entries = doc.sections.get(part.key)!.entries
+    const ratio = Math.min(sx, sy)
+    if (part.radius !== undefined && ratio !== 1)
+      patch.Radius = Math.min(NUMERIC_FIELDS.Radius.max, round(part.radius * ratio))
+    if (hasTypography(part) && sy !== 1)
+      patch.FontSize = Math.min(font.max!, Math.max(font.min!, round(part.fontSize * sy)))
+    for (const [axis, scale] of [['X', sx], ['Y', sy]] as const) {
+      if (scale === 1) continue
+      const offset = axis === 'X' ? 'OffsetX' : 'OffsetY'
+      const keys = bindingKeys(offset)
+      for (const key of ['Origin' + axis, keys.from, keys.to, ...(part.states ?? []).map(s => stateKey(s.index, offset))]) {
+        const value = entries.get(key.toLowerCase())?.value
+        if (value) patch[key] = round(Number(value) * scale)
+      }
+    }
+    for (const child of groups.get(part.key) ?? []) {
+      const changes: Changes = {}
+      const crop = allowsOverflow(part, child.kind)
+      for (const [axis, size, scale, edge, closed] of [
+        ['x', 'width', sx, w, 'ClosedX'], ['y', 'height', sy, h, 'ClosedY'],
+      ] as const) {
+        if (scale === 1) continue
+        const start = round(child[axis] * scale)
+        const end = round((child[axis] + child[size]) * scale)
+        const length = Math.max(1, end - start)
+        const extent = crop ? length : Math.min(edge, length)
+        changes[size] = extent
+        const limit = (v: number) => Math.min(crop ? edge : edge - extent, v)
+        changes[axis] = limit(start)
+        if (child.closed && doc.sections.get(child.key)!.entries.get(closed.toLowerCase())?.value)
+          changes[closed] = limit(round(child.closed[axis] * scale))
+      }
+      patches.set(child, changes)
+      resize(child, Number(changes.width ?? child.width), Number(changes.height ?? child.height))
+    }
+  }
+  resize(root, width, height)
+  // 按区块逆序插入缺省键，避免新增行使后续区块的行号错位。
+  const lines = doc.text.split(/(?<=\n)/)
+  const eol = newline(doc.text)
+  const edits = [...patches].map(([p, changes]) => ({ section: doc.sections.get(p.key)!, changes }))
+  for (const { section, changes } of edits.sort((a, b) => b.section.line - a.section.line))
+    patchLines(lines, section, changes, eol)
+  return lines.join('')
+}
+
+export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<typeof dragBox>, stretch = false) {
   const changes: Changes = {}
   for (const key of ['x', 'y', 'width', 'height'] as const) {
     if (Math.abs(box[key] - item[key]) > 1e-7) changes[key] = +box[key].toFixed(4)
@@ -215,6 +277,8 @@ export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<t
   // 省略宽度的文字和进度默认占满剩余空间。平移时固定原宽度。
   if (changes.x !== undefined && changes.width === undefined && !doc.sections.get(item.key)?.entries.has('width'))
     changes.width = item.width
+  if (stretch && item.kind === 'container' && (box.width !== item.width || box.height !== item.height) &&
+    box.width >= 1 && box.height >= 1) return stretchContainer(doc, item, changes, box.width, box.height)
   return editSection(doc, item.key, changes)
 }
 

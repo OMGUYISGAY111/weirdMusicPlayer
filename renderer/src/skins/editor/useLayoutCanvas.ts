@@ -31,7 +31,9 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
 }) {
   const { doc, layout, message, beginEdit, previewEdit, finishEdit } = draft
   const { board, frame, items, item, extra, saving, select, change } = editor
+  const stretch = ref(true)
   const snap = ref(false)
+  let lastClick: { x: number; y: number; key: string } | undefined
   const zoom = ref(0)
 
   const hotspotKind = ref<SkinPart['kind'] | ''>('')
@@ -96,8 +98,16 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     return { x: limit((event.clientX - rect.left) / rect.width, layout.value!.width),
       y: limit((event.clientY - rect.top) / rect.height, layout.value!.height) }
   }
+  function hitStack(event: PointerEvent) {
+    // 用浏览器的绘制顺序和裁切结果，避免把筛掉的层、被裁掉的部分也算进去。
+    return document.elementsFromPoint(event.clientX, event.clientY)
+      .filter((el): el is HTMLElement => el.matches('.piece[data-part]:not(.off-level)') && frame.value!.contains(el))
+      .map(el => el.dataset.part!)
+  }
   function begin(event: PointerEvent) {
     if (event.button !== 0 || saving.value || interacting.value || !frame.value || !doc.value) return
+    const previous = lastClick
+    lastClick = undefined
     if (hotspotKind.value) {
       frame.value.focus({ preventScroll: true })
       frame.value.setPointerCapture(event.pointerId)
@@ -111,11 +121,18 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     if (!handle) {
       const key = target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window'
       if (event.ctrlKey || event.metaKey || event.shiftKey) return select(key, event)
-      // 子层可能铺满整个容器。先保留选中的容器，确认是单击后再进入子层。
+      const stack = hitStack(event)
       const hit = items.value.find(p => p.key === key)
-      if (item.value?.kind === 'container' && !extra.value.length && hit && ancestors(items.value, hit).includes(item.value))
-        clickKey = key
-      else select(key)
+      const current = item.value
+      const index = current ? stack.indexOf(current.key) : -1
+      // 即便上面盖着别的图层，拖动仍操作已选层。只有原地单击才向下轮选。
+      if (current && !extra.value.length && hit && (index >= 0 || ancestors(items.value, hit).includes(current))) {
+        const repeat = previous?.key === current.key && Math.hypot(previous.x - event.clientX, previous.y - event.clientY) <= DRAG_THRESHOLD
+        clickKey = repeat && index >= 0 ? stack[(index + 1) % stack.length] : key
+      } else {
+        select(key)
+        if (stack.length > 1) clickKey = key
+      }
     }
     frame.value.focus({ preventScroll: true })
     if (!item.value && !handle) return
@@ -145,7 +162,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     const dx = (event.clientX - d.x) * d.factor, dy = (event.clientY - d.y) * d.factor
     const step = stepFor(event)
     previewEdit(start => d.part
-      ? placePart(start, d.part, dragBox(start.layout, d.part, d.handle, dx, dy, step))
+      ? placePart(start, d.part, dragBox(start.layout, d.part, d.handle, dx, dy, step, stretch.value), stretch.value)
       : dragCanvas(start, d.handle, dx, dy, step))
     if (!d.part) keepAnchor(d.anchor)
   }
@@ -176,7 +193,10 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     if (event && !cancel && d.clickKey) move(event)
     drag.value = undefined
     finishEdit(cancel)
-    if (!cancel && d.clickKey) select(d.clickKey)
+    if (!cancel && d.clickKey) {
+      select(d.clickKey)
+      lastClick = { x: d.x, y: d.y, key: d.clickKey }
+    }
     if (!d.part && cancel) keepAnchor(d.anchor)
     if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
   }
@@ -194,7 +214,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
   }
 
   return {
-    zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep,
+    zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep, stretch,
     handles, selection, secondaryStyle, hotspotKind, begin, move, finish, nudge,
     interacting, drawing: computed(() => !!drawing.value), dragging: computed(() => !!drag.value),
   }
