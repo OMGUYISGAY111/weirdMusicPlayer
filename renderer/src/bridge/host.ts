@@ -46,6 +46,7 @@ export interface CefHostApi {
   closeWindow(): Promise<void>
   setDesktopLayout(json: string): Promise<boolean>
   dragDesktopWindow(): Promise<void>
+  wrapEditorPointer(): Promise<void>
   openDevTools(): Promise<void>
   setZoomLevel(level: number): Promise<void>
   openUserDataFolder(): Promise<void>
@@ -506,6 +507,12 @@ export const host = {
   },
   openSkinFolder(): Promise<boolean> {
     return invoke(async api => { await api.openSkinFolder(); return true }, false)
+  },
+  get canWrapEditorPointer(): boolean {
+    return hostBridge.ready && typeof window.hostApi?.wrapEditorPointer === 'function'
+  },
+  wrapEditorPointer(): Promise<void> {
+    return invoke(api => api.wrapEditorPointer(), undefined)
   },
   get desktopAvailable(): boolean {
     return hostBridge.ready && typeof window.hostApi?.setDesktopLayout === 'function'

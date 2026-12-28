@@ -953,6 +953,30 @@ internal sealed class HostApi
 
     public void DragDesktopWindow() => OnUiThread(_form.Desktop.BeginDrag);
 
+    // 只允许在真实按住左键且位于屏幕边缘时换边。渲染器不能指定鼠标落点。
+    public void WrapEditorPointer() => OnUiThread(() =>
+    {
+        if (!_form.ContainsFocus || (Control.MouseButtons & MouseButtons.Left) == 0) return;
+        var point = Cursor.Position;
+        var target = EditorPointerTarget(point, Screen.AllScreens.Select(s => s.Bounds));
+        if (target != point) Cursor.Position = target;
+    });
+
+    internal static Point EditorPointerTarget(Point point, IEnumerable<Rectangle> screens)
+    {
+        // 相连屏幕正常穿过，遇到该行桌面的最外沿才折返。
+        var row = screens.Where(r => point.Y >= r.Top && point.Y < r.Bottom).OrderBy(r => r.Left).ToArray();
+        var span = row.FirstOrDefault(r => r.Contains(point));
+        if (span.Width < 4) return point;
+        foreach (var r in Enumerable.Reverse(row))
+            if (r.Right == span.Left) span = Rectangle.Union(span, r);
+        foreach (var r in row)
+            if (r.Left == span.Right) span = Rectangle.Union(span, r);
+        if (point.X == span.Left) return new Point(span.Right - 2, point.Y);
+        if (point.X == span.Right - 1) return new Point(span.Left + 1, point.Y);
+        return point;
+    }
+
     public void Minimize()
     {
         OnUiThread(() => _form.WindowState = FormWindowState.Minimized);

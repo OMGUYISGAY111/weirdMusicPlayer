@@ -9,7 +9,8 @@ import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
 import { supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
-import { startLayout, isImageField, type Slot, editSection, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
+import { useNumberDrag } from '@/skins/editor/useNumberDrag'
+import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
 import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
 import { ancestors, editLayerKeys, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
@@ -205,7 +206,8 @@ const {
   zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep, stretch, guides,
   handles, selection, secondaryStyle, hotspotKind, drawing, dragging, interacting, begin, move, finish, nudge,
 } = useLayoutCanvas(draft, player, { board, frame, items, item, extra, saving, select, change })
-const busy = computed(() => saving.value || reading.value || catalog.scanning || interacting.value)
+const { cursor: numberCursor, start: startNumberDrag } = useNumberDrag(draft, propertyText)
+const busy = computed(() => !!numberCursor.value || saving.value || reading.value || catalog.scanning || interacting.value)
 const canSave = computed(() => hasChanges.value && !!folder.value.trim() && host.canSaveSkinLayout && !busy.value)
 onMounted(() => dialog.value?.focus())
 function change(text: string, key = selected.value, pictures = edits.value) {
@@ -284,14 +286,17 @@ function setCanvasGroup(event: Event) {
   change(editSection(current, 'window', input.value ? { Group: input.value } : { Group: '', ClosedWidth: '', ClosedHeight: '' }))
   if (doc.value === current) input.value = current.layout.fold?.group ?? ''
 }
+function propertyText(current: LayoutDocument, key: string, value: string) {
+  const part = current.layout.items.find(p => p.key === selected.value)
+  if (part && ['x', 'y', 'width', 'height'].includes(key) && value !== '')
+    return placePart(current, part, { ...part, [key]: Number(value) }, stretch.value)
+  return editSection(current, selected.value, { [key]: value })
+}
 function update(key: string, event: Event) {
   const input = event.target as HTMLInputElement
-  const value = input.value
   const current = doc.value!
   const part = item.value
-  if (part && ['x', 'y', 'width', 'height'].includes(key) && value !== '') {
-    change(placePart(current, part, { ...part, [key]: Number(value) }, stretch.value))
-  } else change(editSection(current, selected.value, { [key]: value }))
+  change(propertyText(current, key, input.value))
   if (doc.value === current) {
     if (key === 'clip') input.value = String(Number(part?.clip))
     else input.value = key.startsWith('Closed') ? closedCoordinate(key) : String(Reflect.get(part ?? current.layout, key) ?? '')
@@ -411,7 +416,7 @@ async function save() {
   } finally { saving.value = false }
 }
 function requestClose() {
-  if (saving.value || reading.value) return
+  if (saving.value || reading.value || numberCursor.value) return
   if (adding.value) return showAdd(false)
   if (pending.value) { pending.value = undefined; return }
   if (context.value) { context.value = undefined; return }
@@ -507,6 +512,7 @@ defineExpose({ requestClose })
           <span v-else>拖动外框调整大小 · 滚轮缩放视图</span>
         </div>
       </main>
+      <span v-if="numberCursor" :style="numberCursor" class="number-cursor" aria-hidden="true">↔</span>
       <aside class="inspect" @keydown.enter="($event.target as HTMLElement).blur()">
         <div class="group"><strong>{{ item ? names[item.kind] : '画布' }}</strong>
           <button v-if="item?.parent" class="select-parent" :title="item.parent" @click="select(item.parent)">选父层</button>
@@ -514,7 +520,7 @@ defineExpose({ requestClose })
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
         <p v-if="item?.kind === 'container' && !extra.length" class="drag-tip">拖动内部可整体移动，单击可选中子层。</p>
-        <section v-if="item && hasTypography(item)" :key="item.key" class="fields typography">
+        <section v-if="item && hasTypography(item)" :key="item.key" class="fields typography" @pointerdown="!busy && startNumberDrag($event)">
           <strong class="full">文字样式</strong>
           <div v-for="f in FONT_FIELDS" :key="f.key" class="property" :class="{ full: f.type === 'font' }" :title="f.hint">
             <span v-if="f.type !== 'font'">{{ f.label }}</span>
@@ -604,7 +610,8 @@ defineExpose({ requestClose })
         <SkinImagePicker :key="selected" :item="item" :assets="assets" :edits="edits" :layout="layout"
           @choose="chooseImage"
           @error="message = $event" @reading="reading = $event" />
-        <div class="fields">
+        <p class="drag-tip">左右拖动数字或标题调节，单击可输入。Esc 取消拖动。</p>
+        <div class="fields geometry" @pointerdown="!busy && startNumberDrag($event)">
           <template v-if="item">
             <label v-if="item.kind !== 'surface' && parents.length" class="full">父容器
               <select name="parent" :value="item.parent ?? ''" @change="setParent">
@@ -807,6 +814,12 @@ code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .fields label, .property { display: grid; gap: 4px; font-size: 12px; }
 .fields input, .fields select { width: 100%; }
 .fields input[type=color] { padding: 2px; }
+:is(.geometry, .typography) :is(label, .property):has(input[type=number]) { cursor: ew-resize; user-select: none; }
+:is(.geometry, .typography) :deep(input[type=number]:not(:focus)) { cursor: ew-resize; }
+.number-cursor {
+  position: fixed; z-index: 2500; pointer-events: none; transform: translate(-50%, -50%);
+  font: bold 23px/1 sans-serif; color: var(--mp-text); text-shadow: 0 0 3px var(--mp-panel);
+}
 .full { grid-column: 1 / -1; }
 .invalid { margin: auto; }
 footer { border-top: 1px solid var(--mp-border); }

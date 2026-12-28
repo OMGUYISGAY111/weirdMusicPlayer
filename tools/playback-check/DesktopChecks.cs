@@ -592,6 +592,105 @@ internal static partial class DesktopChecks
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_EDIT_DRAG") == "1")
+        {
+            Rectangle[] screens = [new(-1280, 0, 1280, 720), new(0, 0, 1920, 1080)];
+            Check(HostApi.EditorPointerTarget(new(-1280, 42), screens) == new Point(1918, 42) &&
+                HostApi.EditorPointerTarget(new(1919, 42), screens) == new Point(-1279, 42) &&
+                HostApi.EditorPointerTarget(new(0, 42), screens) == new Point(0, 42) &&
+                HostApi.EditorPointerTarget(new(0, 800), screens) == new Point(1918, 800),
+                "模拟不同高度的双屏，允许交界处通过，仅在外侧换边");
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "重叠测试"));
+            var testIni = Path.Combine(dir.FullName, "skin.ini");
+            File.WriteAllText(testIni, """
+                [Window]
+                Width=600
+                Height=250
+                [Play]
+                X=500
+                [More]
+                X=560
+                [Container.deck]
+                X=40
+                Y=30
+                Width=320
+                Height=160
+                [Visualizer]
+                Parent=deck
+                X=20
+                Y=20
+                Width=100
+                Height=80
+                ZIndex=3
+                [Cover]
+                Parent=deck
+                X=20
+                Y=20
+                Width=100
+                Height=80
+                ZIndex=4
+                [Shape.peer]
+                Parent=deck
+                X=170
+                Y=110
+                Width=40
+                Height=30
+                """);
+            await Click(".refresh-skins");
+            await PickSkin("重叠测试");
+            await Click(".edit-layout");
+            await Wait("!!document.querySelector('.design [data-part=cover]')");
+            const string occluder = ".design [data-part=cover]";
+            const string activeVisualizer = "!!document.querySelector('[data-layer=visualizer][aria-pressed=true]')";
+            await MouseClick(occluder);
+            await MouseClick(occluder);
+            Check(await Js(activeVisualizer), "同一位置连续点击选中下层音乐可视化");
+            await Js("""
+                window.seenGuides = false
+                window.guideObserver = new MutationObserver(() => {
+                  if (document.querySelector('.guide.vertical') && document.querySelector('.guide.horizontal')) window.seenGuides = true
+                })
+                guideObserver.observe(document.querySelector('.design'), { childList: true })
+                """);
+            var factor = Convert.ToDouble((await browser.EvaluateScriptAsync("document.querySelector('.design').getBoundingClientRect().width / 600")).Result);
+            await MouseClick(occluder, (int)Math.Round(50 * factor), (int)Math.Round(10 * factor));
+            Check(await Js("seenGuides && !document.querySelector('.guide') && document.querySelector('.inspect [name=x]').valueAsNumber === 70"),
+                "叠层拖动到同级矩形边缘显示横纵对齐线，松手清除");
+            await Js("guideObserver.disconnect()");
+            Check(await Js(activeVisualizer + " && document.querySelector('.inspect [name=x]').valueAsNumber > 20"),
+                "从封面上拖动已选可视化，保持选择");
+            await Click(".layout-editor .undo");
+            await Click("[data-layer=visualizer]");
+            const string field = ".inspect [name=height]";
+            await Js("document.querySelector('.inspect [name=height]').scrollIntoView({block:'center'})");
+            await Js("""
+                document.addEventListener('mousemove', function wrap(e) {
+                  if (!(e.buttons & 1)) return
+                  document.removeEventListener('mousemove', wrap)
+                  const move = x => document.dispatchEvent(new MouseEvent('mousemove', { clientX:x, buttons:1, bubbles:true }))
+                  const left = e.clientX - screen.width + 2
+                  move(left)
+                  move(left + 15)
+                  requestAnimationFrame(() => {
+                    window.afterWrap = document.querySelector('.inspect [name=height]').valueAsNumber
+                    document.body.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }))
+                  })
+                })
+                """);
+            await MouseClick(field, 30);
+            Check(await Js("window.afterWrap === 95 && document.querySelector('.inspect [name=height]').valueAsNumber === 80"),
+                "模拟指针换边后继续横拖不回跳，Esc 取消整次调整");
+            await MouseClick(field, 30);
+            await Wait("!document.querySelector('.number-cursor') && !document.pointerLockElement");
+            Check(await Js("document.querySelector('.inspect [name=height]').valueAsNumber === 90"), "高度数字右拖实时调节并释放指针");
+            await Click(".layout-editor .undo");
+            Check(await Js("document.querySelector('.inspect [name=height]').valueAsNumber === 80"), "连续调数一次撤销");
+            await Click(".layout-editor .redo");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(File.ReadAllText(testIni).Contains("Height=90"), "数值拖动可以保存");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_FLOAT") == "1")
         {
             var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "高画布"));
