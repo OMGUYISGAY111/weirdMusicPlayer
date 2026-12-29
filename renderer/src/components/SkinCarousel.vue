@@ -56,7 +56,14 @@ const skinCards = computed(() => {
   })
 })
 
-const lensCards = computed(() => skinCards.value.filter(card => Math.abs(card.offset) <= 1))
+// 固定预览节点的顺序，跨目录首尾也只更新它所在的卡位。两款时左右有同一皮肤。
+const lensCards = computed(() => skinCards.value.filter(card => card.style.opacity)
+  .sort((a, b) => wrap(a.index) - wrap(b.index)))
+const direction = ref(0)
+const snapShift = ref(0)
+function atRim(offset: number) {
+  return Math.abs(offset) === 2 || (lensCards.value.length === 5 && offset !== 0 && offset === direction.value)
+}
 
 function stopMotion() {
   cancelAnimationFrame(frame)
@@ -167,7 +174,15 @@ let desktopStep = 0
 let restingDelta = 0
 function desktopSlide(dx: number, commit: boolean) {
   if (!track.value || total.value < 2) return
-  desktopStep ||= cardStep()
+  if (!desktopStep) {
+    desktopStep = cardStep()
+    // 每次打开只测一次真实边界，后续移动无需查询布局。
+    const box = (offset: number) => track.value!.querySelector(`[data-offset="${offset}"]`)!.getBoundingClientRect()
+    const center = box(0)
+    const edge = (offset: number) => box(offset).right - center.left - center.width / 2 - 1
+    track.value.style.setProperty('--near-edge', edge(1) + 'px')
+    if (lensCards.value.length === 5) track.value.style.setProperty('--far-edge', edge(2) + 'px')
+  }
   const previous = position.value
   slide(current.value, dx, desktopStep)
   if (commit) return select(position.value, true)
@@ -175,14 +190,18 @@ function desktopSlide(dx: number, commit: boolean) {
   // 过半卡后，余下行程用于吸入中央，不能把刚离开的预览从反方向拉回来。
   const changed = previous !== position.value
   const delta = position.value - target
-  if (changed) restingDelta = Math.sign(position.value - previous) * .5
+  if (changed) {
+    snapShift.value = position.value - previous
+    restingDelta = Math.sign(snapShift.value) * .5
+  }
   // 未到整数卡位就反向时，从刚才停下的位置开始把相邻卡拉回。
   if (delta * restingDelta <= 0) restingDelta = 0
   else if (Math.abs(delta) < Math.abs(restingDelta)) restingDelta = delta
   const travel = (delta - restingDelta) / Math.max(.05, .5 - Math.abs(restingDelta))
   track.value.classList.toggle('snapping', changed || travel === 0)
   track.value.style.setProperty('--card-drag', String(travel / 2))
-  track.value.style.setProperty('--direction', String(Math.sign(delta)))
+  direction.value = Math.sign(delta)
+  track.value.style.setProperty('--direction', String(direction.value))
 }
 function cancelSlide() {
   stopMotion()
@@ -223,7 +242,7 @@ function finish(e: PointerEvent) {
         <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="desktop ? offset : skin.id"
           class="skin-card" :data-offset="offset" :data-desktop-card="desktop && style.opacity ? '' : undefined"
           :style="style" :inert="desktop || !style.opacity">
-          <div v-if="!desktop || Math.abs(offset) > 1" class="art" :style="art">
+          <div v-if="!desktop" class="art" :style="art">
             <SkinThumbnail :key="skin.id" :skin="skin" :css="settings.skinCss" />
           </div>
           <button type="button" class="choose" :aria-pressed="skin.id === settings.mainSkin.id" :tabindex="offset ? -1 : 0"
@@ -233,8 +252,13 @@ function finish(e: PointerEvent) {
         </div>
         <div v-if="desktop" class="lens" aria-hidden="true">
           <div v-for="layer in ['outside', 'inside']" :key="layer" :class="layer">
-            <SkinThumbnail v-for="{ skin, offset, index } in lensCards" :key="index"
-              :skin="skin" :css="settings.skinCss" :data-slot="offset" />
+            <div v-for="{ skin, offset, index } in lensCards" :key="total === 2 ? index : skin.id"
+              class="slice" :class="{
+                rim: atRim(offset), distant: Math.abs(offset) === 2,
+                wrapped: Math.abs(offset + snapShift) > Math.floor(lensCards.length / 2),
+              }">
+              <SkinThumbnail :skin="skin" :css="settings.skinCss" :data-slot="offset" />
+            </div>
           </div>
         </div>
       </div>
@@ -259,21 +283,40 @@ function finish(e: PointerEvent) {
   border-radius: 2px; background: var(--mp-accent);
   transform: translateX(calc(-50% + var(--card-drag, 0) * 500%));
 }
-/* 两层共用同一个切点。外层夹在邻卡与中央卡之间，内层只显示红框内的部分。 */
+/* 每张预览最多跨一道边界。近景层裁在两侧卡片内，另一层在中央与远景间复用。 */
 .lens {
   inset: 0; margin: auto; pointer-events: none;
   --travel: calc(2 * var(--card-drag, 0));
   --amount: calc(var(--travel) * var(--direction, 0));
-  --small: .54;
+  --near-scale: .54;
+  --far-scale: .21;
 }
-.lens > div, .lens [data-slot] { grid-area: 1 / 1; min-width: 0; min-height: 0; }
-.lens > div { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-.lens .outside { z-index: 80; }
-.lens .inside { z-index: 101; overflow: hidden; margin-inline: -10px; padding-inline: 10px; }
+.lens > div, .slice {
+  grid-area: 1 / 1; min-width: 0; min-height: 0;
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.lens .inside, .lens .outside, .inside .slice {
+  margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad);
+}
+.lens .inside, .inside .slice { --pad: 10px; }
+.inside .slice { overflow: hidden; z-index: 101; }
+.lens .outside {
+  --pad: calc(var(--near-edge) - 50%);
+  z-index: 80; overflow: hidden; filter: blur(.7px);
+}
+.inside .rim {
+  --pad: calc(var(--far-edge) - 50%);
+  z-index: 50; filter: blur(1.5px);
+}
+.desktop-cards [data-offset]:not([data-offset="0"]) .choose span { filter: blur(.55px); }
+.desktop-cards [data-offset$="2"] .choose span { filter: blur(1.55px); }
+/* 先移动到两卡的切点，再按各自倍率绘制同一段素材。 */
 .lens [data-slot] {
+  --side: 1;
   --radius: calc(50% + 10px);
   --edge: calc(var(--side) * var(--radius));
-  --gap: calc((var(--step) * 1cqw + 10% - var(--radius)) / var(--small));
+  --rest: calc((var(--near-edge) + 50% + 10px) / 2);
+  --gap: calc((var(--rest) - var(--radius)) / var(--near-scale));
   --enter: max(0, -1 * var(--side) * var(--travel));
   --leave: max(0, var(--side) * var(--travel));
   --distance: calc(var(--side) * (var(--gap) * (1 - var(--enter)) + var(--preview-width) * .2 * var(--enter)));
@@ -281,17 +324,29 @@ function finish(e: PointerEvent) {
   transform: translateX(var(--edge)) scale(var(--zoom)) translateX(var(--distance));
   opacity: clamp(0, 1.6 - 2 * var(--leave), 1);
 }
-.lens [data-slot="-1"] { --side: -1; }
-.lens [data-slot="1"] { --side: 1; }
+.lens [data-slot^="-"] { --side: -1; }
 .lens [data-slot="0"] {
   --side: var(--direction, 0);
   --zoom: calc(1 - .18 * var(--amount));
   --distance: calc(-1 * var(--edge) * (1 - var(--amount)) - var(--preview-width) * .2 * var(--travel));
   opacity: 1;
 }
-.lens .outside [data-slot] { --zoom: var(--small); }
+.lens .rim [data-slot] {
+  --radius: var(--near-edge);
+  --zoom: var(--far-scale);
+}
+.lens .rim:not(.distant) [data-slot] {
+  --distance: calc(var(--side) * (var(--gap) * (1 - var(--leave)) - var(--preview-width) * .2 * var(--leave)));
+  opacity: 1;
+}
+.lens .distant [data-slot] {
+  --gap: calc((var(--far-edge) - var(--near-edge)) / 2 / var(--far-scale));
+}
+.lens .outside [data-slot] { --zoom: var(--near-scale); }
 @media (prefers-reduced-motion: no-preference) {
   .snapping .lens [data-slot] { transition: transform 155ms cubic-bezier(.2,.8,.2,1), opacity 120ms; }
+  /* 从队尾绕回另一侧的预览不能横穿整个轮播。 */
+  .snapping .lens .wrapped [data-slot] { transition: opacity 120ms; }
 }
 .heading, .jump { display: flex; align-items: center; }
 .heading { justify-content: space-between; }

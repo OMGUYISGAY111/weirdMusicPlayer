@@ -75,7 +75,7 @@
 | 30 | 皮肤类型与运行时目录 | `renderer/src/skins/types.ts` 定义 `SkinId` 和 `Skin`，`renderer/src/skins/catalog.ts` 的 `isSkinId` 校验存档键，`useSkinCatalog` 统一查找、刷新和回退 | 1 处目录 | ✅ 已收编 |
 | 31 | 皮肤视图分派和插槽透传 | `renderer/src/skins/SkinView.vue` 根据皮肤来源选择视图，`AudioPlayer.vue` 保持控制器和功能面板常驻 | 1 处分派 | ✅ 已收编 |
 | 32 | 外部皮肤文件与图片协议 | `host/SkinLibrary.cs` → `Scan` 和 `Create` 共用当前数据目录的图片快照 | 1 处扫描 | ✅ 已收编 |
-| 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 登记固定素材，`assetKeys` 汇总实际目录图片，`parseSkinFolders` 解析配置，`SkinView.vue` 解码后通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
+| 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 登记固定素材，`assetKeys` 汇总实际目录图片，`parseSkinFolders` 解析配置，`SkinView.vue` 通过 `artwork.ts` 的 `artworkSize` 按素材快照共享尺寸请求，再通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
 | 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
 | 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `PART_DEFINITIONS` 登记组件能力与新建尺寸，滑杆配色复用第 79 项，`parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
 | 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转，`skins/PositionMap.vue` 处理进度和音量的灰度点亮，采样见第 72 项 | 1 处计算 | ✅ 已收编 |
@@ -103,7 +103,7 @@
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`skins/useSkinMotion.ts` 的 `useSkinMotion` 按实例和分组管理过渡等待与取消 | 1 处执行 | ✅ 已收编 |
 | 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`referenceText` 从同一份分类生成 Markdown 和 TXT，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 复用 `BIND_SOURCES` 提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
-| 61 | 设置页和桌面皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`DesktopBar.vue` 通过 `desktopSlide` 接入桌面横拖，居中卡片提供临时预览，`lensCards` 派生放大镜内外的相邻预览，`SkinThumbnail.vue` 提供缩略图实际宽度并复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
+| 61 | 设置页和桌面皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`DesktopBar.vue` 通过 `desktopSlide` 接入桌面横拖，按帧应用最新位移，居中卡片提供临时预览，`lensCards` 按皮肤复用中央、近侧与远侧预览，`SkinThumbnail.vue` 提供缩略图实际宽度并复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
 | 62 | IRIS 实验与试听音频 | `experiments/Iris.vue` 的 `irisForm` 从播放与展开状态派生，`playback/demoTone.ts` 的 `createDemoTone` 生成试听文件 | 复用 `usePlayer` 与 `useProgress`，测试页共用琶音 | ✅ 已收编 |
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
 | 64 | 分组伸缩画布 | `skins/layout.ts` 的 `parseLayout` 校验 `SkinLayout.fold`，`skins/layoutGeometry.ts` 的 `partExtent` 计算控件边界，`LayoutPlayer.vue` 的 `canvasSize` 从 `groupProgress` 派生可见尺寸 | 共用分组行程与展开坐标系 | ✅ 已收编 |
@@ -186,7 +186,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'PLAYER_SKINS','type SkinId =','function isSkinId','const useSkinCatalog','const selectedSkinId','const selectedSkin =','const desktopPreviewId','skin\.kind','<SkinView'
 # 32、33 外部皮肤扫描、图片和配置
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class SkinLibrary','class SkinImage','"Skins"','"skin\.ini"','ListSkins\('
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const ASSET_KEYS','function parseSkinFolders','function useArtwork','host\.listSkins\(','image\.decode\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const ASSET_KEYS','function artworkSize\(','function parseSkinFolders','function useArtwork','host\.listSkins\(','image\.decode\('
 # 34 外部皮肤配色
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COLOR_KEYS','type SkinColors','const skinStyle','OverlayOpacity'
 # 35、36 外部布局、进度与缓冲

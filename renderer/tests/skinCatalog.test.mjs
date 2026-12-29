@@ -274,6 +274,39 @@ test('五图机械旋钮连续插入两份，图片独立，跳过已有文件�
   assert.equal(draft.edits.value['assets/art-13'], pictures['assets/knob/light'])
 })
 
+test('皮肤共用目录图片尺寸，换图、遮罩、扫描更新和失败重试各自独立', async () => {
+  const { artworkSize } = await vite.ssrLoadModule('/src/skins/artwork.ts')
+  const original = globalThis.Image
+  let calls = 0
+  globalThis.Image = class {
+    naturalWidth = 64
+    naturalHeight = 32
+    async decode() {
+      calls++
+      if (this.src.endsWith('.gif') && calls === 4) throw new Error('加载中断')
+    }
+  }
+  try {
+    const a = url
+    const b = url + '.gif'
+    const assets = { play: a, pause: a }
+    const first = artworkSize(assets, 'play', a)
+    assert.equal(first, artworkSize(assets, 'pause', a))
+    assert.deepEqual(await first, { width: 64, height: 32 })
+    await artworkSize(assets, 'play', a)
+    assert.equal(calls, 1)
+    await artworkSize(assets, 'cover-mask', a)
+    await artworkSize({ ...assets }, 'play', a)
+    assert.equal(calls, 3)
+    await assert.rejects(artworkSize(assets, 'play', b), /加载中断/)
+    await artworkSize(assets, 'play', b)
+    assert.equal(calls, 5)
+  } finally {
+    if (original === undefined) delete globalThis.Image
+    else globalThis.Image = original
+  }
+})
+
 test('GIF 保留原图、条件图、按钮状态及组件重映射后缀，灰度采样仍只接受 PNG', async () => {
   const { stateChanges } = await vite.ssrLoadModule('/src/skins/states.ts')
   const { packageImages } = await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')

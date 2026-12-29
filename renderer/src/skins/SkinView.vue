@@ -4,7 +4,7 @@ import { musicFrameKey, usesMusic } from './bindings'
 import type { MusicLevels } from '@/playback/music'
 import { useProgress } from './useProgress'
 import { PLAYBACK_VARIABLES, artVariable, cssState, useSkinCss } from './skinCss'
-import { artworkFile, artworkKey, decodeArtwork, type ArtworkSizes } from './artwork'
+import { artworkFile, artworkKey, artworkSize, type ArtworkSizes } from './artwork'
 import { COLOR_VARIABLES, type SkinAssets } from './external'
 import type { Skin } from './types'
 import type { SkinPlayer } from './usePlayer'
@@ -68,8 +68,8 @@ watch([skinAssets, usedPaths], async ([assets, paths], _, cleanup) => {
   await Promise.all(Object.entries(assets).map(async ([key, url]) => {
     if (!url || (isAssetPath(key) && !used.has(key))) return
     try {
-      const image = await decodeArtwork(url, key === 'cover-mask')
-      sizes[key as keyof SkinAssets] = { width: image.naturalWidth, height: image.naturalHeight, file: artworkFile(key, url) }
+      const size = await artworkSize(assets, key, url)
+      sizes[key as keyof SkinAssets] = { ...size, file: artworkFile(key, url) }
       loaded[key] = url
     } catch { /* 损坏的图片沿用模板。 */ }
   }))

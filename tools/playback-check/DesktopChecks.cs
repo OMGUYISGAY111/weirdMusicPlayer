@@ -1243,6 +1243,23 @@ internal static partial class DesktopChecks
                 }))
                 """)).Result.ToString()!;
             var boxes = await CardBoxes();
+            await Js("""
+                window.previewDecodes = 0
+                window.originalDecode = HTMLImageElement.prototype.decode
+                HTMLImageElement.prototype.decode = function() {
+                  if (this.src.startsWith('skin://images/')) window.previewDecodes++
+                  return originalDecode.call(this)
+                }
+                window.firstModels = new Set(document.querySelectorAll('.desktop-cards .model'))
+                window.newModels = new Set()
+                window.modelObserver = new MutationObserver(() => {
+                  for (const model of document.querySelectorAll('.desktop-cards .model')) {
+                    if (!firstModels.has(model)) newModels.add(model)
+                  }
+                })
+                modelObserver.observe(document.querySelector('.desktop-cards'), {childList: true, subtree: true})
+                true
+                """);
             int playerClips = 0, padClips = 0, moves = 0;
             void PlayerClip(object? sender, EventArgs e) => playerClips++;
             void PadClip(object? sender, EventArgs e) => padClips++;
@@ -1272,10 +1289,27 @@ internal static partial class DesktopChecks
                 }
                 """;
             await Js(lensCheck + "; true");
+            await Js("""
+                window.sideSplit = (side) => {
+                  const near = document.querySelector('.desktop-cards .outside')
+                  const edge = near.getBoundingClientRect()[side < 0 ? 'left' : 'right']
+                  const slot = side * 2
+                  const part = layer => {
+                    const r = document.querySelector('.desktop-cards .' + layer + ' [data-slot="' + slot + '"] .model').getBoundingClientRect()
+                    return { width: r.width, cut: (edge - r.left) / r.width }
+                  }
+                  const a = part('outside'), b = part('inside')
+                  const blur = el => Number.parseFloat(getComputedStyle(el).filter.slice(5))
+                  const far = document.querySelector('.desktop-cards .inside .distant')
+                  return a.width > b.width * 1.5 && a.cut > .05 && a.cut < .95 && Math.abs(a.cut - b.cut) < .02 &&
+                    blur(far) > blur(near) && blur(near) > 0 && getComputedStyle(document.querySelector('.desktop-cards .inside')).filter === 'none'
+                }; true
+                """);
             Mouse(0x200, origin - step + step * 47 / 100);
             await Task.Delay(200);
             await Capture("desktop-lens-left", ".desktop-cards");
             Check(await Js($"lensSplit(-1) && {aqua}"), "左邻卡和当前卡跨过红框，内外两段在同一位置衔接");
+            Check(await Js("sideSplit(-1)"), "左远卡进入近卡时切点对齐，近处轻微模糊、远处更模糊");
             form.RegionChanged -= PlayerClip;
             pad.RegionChanged -= PadClip;
             Check(playerClips == 0 && padClips == 0 && boxes == await CardBoxes(), "卡位内连续横拖期间外框固定，两个窗口均无需重裁切");
@@ -1305,6 +1339,7 @@ internal static partial class DesktopChecks
             await Task.Delay(200);
             await Capture("desktop-lens-right", ".desktop-cards");
             Check(await Js($"lensSplit(1) && {classic}"), "反向拖动时从右侧入框，切换前仍预览当前皮肤");
+            Check(await Js("sideSplit(1)"), "右远卡反向进入近卡时放大并减弱模糊");
             Mouse(0x200, origin + step);
             await Wait("!!document.querySelector('.queue-dock .player-frame > .layout-player')");
             Check(await Js($"{centerTitle} === '橘色磁带' && {storedSkin} === 'default'"), "跨过两款皮肤同步预览外部布局，不提前写入偏好");
@@ -1328,6 +1363,11 @@ internal static partial class DesktopChecks
             Check(await Js($"{classic} && {storedSkin} === 'default'") && boxes == await CardBoxes(),
                 "反向拖回原皮肤后倍率恢复，红框位置不变");
             await Capture("desktop-skin-drag", ".desktop-cards");
+            var mounted = (await browser.EvaluateScriptAsync("modelObserver.disconnect(); newModels.size")).Result;
+            Console.WriteLine($"五款皮肤往返时新建预览 {mounted} 个");
+            Check(Convert.ToInt32(mounted) == 0, "五款皮肤来回切换时复用已挂载预览");
+            Check(await Js("HTMLImageElement.prototype.decode = originalDecode; previewDecodes === 0"),
+                "切换到已预览的皮肤不重复请求素材尺寸");
             Mouse(0x200, origin + 15);
             await Wait("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=true]')");
             Mouse(0x200, origin - step);
@@ -1380,6 +1420,31 @@ internal static partial class DesktopChecks
             await Menu("settings");
             await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]')?.title === '经典简约'");
             Check(!form.OwnedForms.OfType<SkinDragSurface>().Any(), "横拖时 Esc 取消选择，设置页不捕获桌面空白区域");
+
+            for (int i = 0; i < 5; i++)
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), $"补充{i}"));
+                File.WriteAllText(Path.Combine(dir.FullName, "skin.ini"), "[Window]\nWidth=480\nHeight=120\n[Play]\n");
+            }
+            await Click(".refresh-skins");
+            await Wait("document.querySelectorAll('.skin-carousel .jump option').length === 10");
+            await Click(".settings-close");
+            await WaitForPlayerWindow();
+            await MouseClick(zoom);
+            await Visible("#desktop-skin-scale");
+            pad = form.OwnedForms.OfType<SkinDragSurface>().Single();
+            Mouse(0x201, origin);
+            Mouse(0x200, origin + 15);
+            await Wait($"{centerTitle} === '经典简约'");
+            await Js("window.beforeSlide = new Set(document.querySelectorAll('.desktop-cards .model')); true");
+            Mouse(0x200, origin - step);
+            await Wait($"{centerTitle} === '蓝色随身听' && {aqua}");
+            Check(await Js("""
+                beforeSlide.size === 10 && [...document.querySelectorAll('.desktop-cards .model')]
+                  .filter(el => beforeSlide.has(el)).length === 8
+                """), "十款皮肤跨一档时只创建新进入的远卡，复用其余四款预览");
+            Mouse(0x202, origin - step);
+            await Wait(zooming + " && " + aqua);
             return;
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_ANCHOR") == "1")

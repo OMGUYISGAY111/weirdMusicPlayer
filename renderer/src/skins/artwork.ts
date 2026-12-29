@@ -23,6 +23,29 @@ export async function decodeArtwork(url: string, mask = false) {
   return image
 }
 
+// 目录中的同一份素材会同时用于播放器和多个预览。共享尺寸请求，不长期持有解码位图。
+const assetSizes = new WeakMap<SkinAssets, Map<string, Promise<{ width: number; height: number }>>>()
+export function artworkSize(assets: SkinAssets, key: string, url: string) {
+  const mask = key === 'cover-mask'
+  const read = () => decodeArtwork(url, mask)
+    .then(image => ({ width: image.naturalWidth, height: image.naturalHeight }))
+  if (!isArtworkUrl(url)) return read()
+  let sizes = assetSizes.get(assets)
+  if (!sizes) {
+    sizes = new Map()
+    assetSizes.set(assets, sizes)
+  }
+  const cacheKey = mask ? 'mask:' + url : url
+  const cached = sizes.get(cacheKey)
+  if (cached) return cached
+  const request = read().catch(error => {
+    sizes.delete(cacheKey)
+    throw error
+  })
+  sizes.set(cacheKey, request)
+  return request
+}
+
 export const PNG_ACCEPT = '.png,image/png'
 export const ARTWORK_ACCEPT = PNG_ACCEPT + ',.gif,image/gif'
 export const isGif = (url?: string) => !!url && (url.startsWith('data:image/gif;base64,') || url.endsWith('.gif'))

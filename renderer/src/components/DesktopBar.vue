@@ -16,26 +16,40 @@ const picker = ref<InstanceType<typeof SkinCarousel>>()
 
 watch(scaling, (open, _, cleanup) => {
   if (!open) return
+  let frame = 0
+  let distance = 0
   function dismiss() { panel.value?.close() }
+  // 复杂皮肤加载期间可能积压移动消息，渲染前只消费最后一次累计位移。
+  function preview() {
+    frame = 0
+    if (panel.value?.open && switching.value) picker.value?.desktopSlide(distance, false)
+  }
   async function gesture(event: Event) {
     const { phase, dx } = (event as CustomEvent<{ phase: string; dx: number }>).detail
     if (!panel.value?.open) return
     if (phase === 'dismiss') return dismiss()
-    if (phase !== 'cancel') {
+    if (phase === 'move') {
+      switching.value = true
+      distance = dx / window.devicePixelRatio
+      if (!frame) frame = requestAnimationFrame(preview)
+      return
+    }
+    cancelAnimationFrame(frame)
+    frame = 0
+    if (phase === 'commit') {
       switching.value = true
       await nextTick()
       if (!panel.value?.open || !switching.value) return
-      picker.value?.desktopSlide(dx / window.devicePixelRatio, phase === 'commit')
+      picker.value?.desktopSlide(dx / window.devicePixelRatio, true)
     }
-    if (phase === 'commit' || phase === 'cancel') {
-      switching.value = false
-      await nextTick()
-      panel.value?.querySelector('input')?.focus({ preventScroll: true })
-    }
+    switching.value = false
+    await nextTick()
+    panel.value?.querySelector('input')?.focus({ preventScroll: true })
   }
   window.addEventListener('desktop-skin-drag', gesture)
   window.addEventListener('blur', dismiss)
   cleanup(() => {
+    cancelAnimationFrame(frame)
     switching.value = false
     window.removeEventListener('desktop-skin-drag', gesture)
     window.removeEventListener('blur', dismiss)
