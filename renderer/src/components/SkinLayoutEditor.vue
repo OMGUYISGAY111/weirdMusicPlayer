@@ -446,7 +446,7 @@ defineExpose({ requestClose })
 </script>
 
 <template>
-  <section ref="dialog" class="layout-editor" data-desktop-dialog tabindex="-1" role="dialog" aria-modal="true"
+  <section ref="dialog" class="layout-editor" :class="{ 'adjusting-number': numberCursor }" data-desktop-dialog tabindex="-1" role="dialog" aria-modal="true"
     aria-label="皮肤布局编辑器" @keydown="keydown">
     <div v-if="context" class="context" @pointerdown.self="context = undefined" @contextmenu.prevent="context = undefined">
       <div class="layer-menu" :style="context">
@@ -532,7 +532,7 @@ defineExpose({ requestClose })
           <span v-else>拖动外框调整大小 · 滚轮缩放视图</span>
         </div>
       </main>
-      <span v-if="numberCursor" :style="numberCursor" class="number-cursor" aria-hidden="true">↔</span>
+      <span v-if="numberCursor" :style="numberCursor" class="number-cursor" aria-hidden="true"></span>
       <aside class="inspect" @keydown.enter="($event.target as HTMLElement).blur()">
         <div class="group"><strong>{{ item ? names[item.kind] : '画布' }}</strong>
           <button v-if="item?.parent" class="select-parent" :title="item.parent" @click="select(item.parent)">选父层</button>
@@ -749,6 +749,7 @@ defineExpose({ requestClose })
 <style scoped src="./skin-editor/controls.css"></style>
 <style scoped>
 .layout-editor {
+  --number-arrow: url('./skin-editor/number-drag.svg');
   display: flex; flex-direction: column; width: min(1160px, calc(100vw - 40px)); height: min(760px, calc(100dvh - 40px));
   overflow: hidden; border-radius: 18px; background: var(--mp-panel); box-shadow: var(--mp-shadow-lg);
   font-size: 13px; outline: none; color: var(--mp-text); accent-color: var(--mp-accent);
@@ -841,10 +842,18 @@ code { display: block; margin: 6px 0 16px; overflow-wrap: anywhere; }
 .fields input, .fields select { width: 100%; }
 .fields input[type=color] { padding: 2px; }
 :is(.geometry, .typography) :is(label, .property):has(input[type=number]) { cursor: ew-resize; user-select: none; }
-:is(.geometry, .typography) :deep(input[type=number]:not(:focus)) { cursor: ew-resize; }
+:is(.geometry, .typography) :deep(input[type=number]) { appearance: textfield; }
+:is(.geometry, .typography) :deep(input[type=number]::-webkit-inner-spin-button),
+:is(.geometry, .typography) :deep(input[type=number]::-webkit-outer-spin-button) { appearance: none; margin: 0; }
+:is(.geometry, .typography) :deep(input[type=number]:not(:focus, :placeholder-shown, :disabled, [readonly])) {
+  cursor: ew-resize;
+  padding-right: 26px;
+  background: var(--mp-bg) var(--number-arrow) right 6px center / 17px auto no-repeat;
+}
+.adjusting-number, .adjusting-number :deep(*) { cursor: var(--number-arrow) 14 10, ew-resize !important; }
 .number-cursor {
   position: fixed; z-index: 2500; pointer-events: none; transform: translate(-50%, -50%);
-  font: bold 23px/1 sans-serif; color: var(--mp-text); text-shadow: 0 0 3px var(--mp-panel);
+  width: 28px; height: 20px; background: var(--number-arrow) center / contain no-repeat;
 }
 .full { grid-column: 1 / -1; }
 .invalid { margin: auto; }

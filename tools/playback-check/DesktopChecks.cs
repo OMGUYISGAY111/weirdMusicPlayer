@@ -673,12 +673,19 @@ internal static partial class DesktopChecks
                   move(left)
                   move(left + 15)
                   requestAnimationFrame(() => {
-                    window.afterWrap = document.querySelector('.inspect [name=height]').valueAsNumber
+                    const field = document.querySelector('.inspect [name=height]')
+                    window.afterWrap = field.valueAsNumber
+                    const style = getComputedStyle(field)
+                    const overlay = document.querySelector('.number-cursor')
+                    window.arrowDuringDrag = style.backgroundImage !== 'none' && style.cursor.startsWith(style.backgroundImage) &&
+                      overlay && getComputedStyle(overlay).visibility === 'hidden'
                     document.body.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }))
                   })
                 })
                 """);
             await MouseClick(field, 30);
+            Check(await Js("window.arrowDuringDrag && getComputedStyle(document.querySelector('.inspect [name=height]')).cursor === 'ew-resize'"),
+                "横拖显示与输入框同款的原生双箭头光标，Esc 后恢复");
             Check(await Js("window.afterWrap === 95 && document.querySelector('.inspect [name=height]').valueAsNumber === 80"),
                 "模拟指针换边后继续横拖不回跳，Esc 取消整次调整");
             await MouseClick(field, 30);

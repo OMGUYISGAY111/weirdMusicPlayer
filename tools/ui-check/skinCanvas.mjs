@@ -122,12 +122,25 @@ export async function checkCanvas(page, check) {
   const tick = () => page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
   await click('[data-layer="container.deck"]')
   await page.evaluate(`document.querySelector('${height}').scrollIntoView({ block: 'center' })`)
-  const parent = await page.box(height)
+  const parent = await page.evaluate(`(() => {
+    const r = document.querySelector('${height}').getBoundingClientRect()
+    return { cx: r.right - 14, cy: r.top + r.height / 2 }
+  })()`)
+  await page.clickAt(parent.cx, parent.cy)
+  check('单击数值框右侧只聚焦，不触发加减', await field('height') === 160 &&
+    await page.evaluate(`document.activeElement === document.querySelector('${height}')`))
+  await page.evaluate('document.activeElement.blur()')
+  check('右侧双箭头是输入框背景，图标处仍命中输入框', await page.evaluate(`(() => {
+    const el = document.querySelector('${height}')
+    const style = getComputedStyle(el)
+    return style.appearance === 'textfield' && style.backgroundImage !== 'none' &&
+      document.elementFromPoint(${parent.cx}, ${parent.cy}) === el
+  })()`))
   await mouse('mousePressed', parent)
   await mouse('mouseMoved', parent, 30 / scale)
   await mouse('mouseReleased', parent, 30 / scale)
   await tick()
-  check('父层高度横拖同步拉伸音乐可视化', await field('height') === 170 &&
+  check('从右侧图标位置横拖父层高度，同步拉伸音乐可视化', await field('height') === 170 &&
     await page.evaluate(`Math.abs(document.querySelector('.design [data-part=visualizer]').getBoundingClientRect().height - 85 * ${scale}) < 1`))
   await click('.layout-editor .undo')
   await click('[data-layer=visualizer]')
@@ -139,9 +152,19 @@ export async function checkCanvas(page, check) {
   await number('mouseMoved', 30)
   await tick()
   check('高度横拖实时改变预览', await field('height') === 90 && await page.evaluate('!!document.querySelector(".number-cursor")'))
+  check('横拖时光标与框内图标一致，只有锁定指针才显示虚拟光标', await page.evaluate(`(() => {
+    const el = document.querySelector('${height}')
+    const cursor = document.querySelector('.number-cursor')
+    if (!cursor) return false
+    const style = getComputedStyle(cursor)
+    const input = getComputedStyle(el)
+    return input.cursor.startsWith(input.backgroundImage) && style.backgroundImage === input.backgroundImage &&
+      style.pointerEvents === 'none' && (style.visibility === 'visible') === (document.pointerLockElement === el)
+  })()`))
   await number('mouseReleased', 30)
   await tick()
-  check('松手完成调节，释放锁定', await field('height') === 90 &&
+  check('松手完成调节，恢复光标并释放锁定', await field('height') === 90 &&
+    await page.evaluate(`getComputedStyle(document.querySelector('${height}')).cursor === 'ew-resize'`) &&
     await page.evaluate('!document.pointerLockElement && !document.querySelector(".number-cursor")'))
   await click('.layout-editor .undo')
   check('数值横拖只占一步撤销', await field('height') === 80)
@@ -235,6 +258,9 @@ export async function checkCanvas(page, check) {
   await tick()
   check('保存重开后隐藏子层也从配置移除', !await exists('container.deck') && await exists('play') &&
     await page.evaluate('!/(deck|secret|visualizer|cover|peer)/i.test(window.savedLayout)'))
+  const leaving = '.queue-dock [data-part="container.deck"].drawer-leave-active'
+  // 正式播放器有退出过渡，等离场结束再检查 DOM。
+  for (let i = 0; i < 25 && await page.evaluate(`!!document.querySelector('${leaving}')`); i++) await tick()
   check('正式播放器同步移除容器并保留播放键', await page.evaluate(`!document.querySelector('.queue-dock [data-part="container.deck"]') &&
     !!document.querySelector('.queue-dock [data-part=play]')`))
 }

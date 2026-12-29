@@ -16,8 +16,8 @@ export function useNumberDrag(draft: ReturnType<typeof useLayoutDocument>,
     const target = event.target as HTMLElement
     const input = target.closest('label,.property')?.querySelector<HTMLInputElement>('input[type=number]')
     if (!input?.name || input.disabled || input.readOnly || !Number.isFinite(input.valueAsNumber)) return
-    // 保留原生微调按钮和已聚焦输入框内的选字。
-    if (target === input && (document.activeElement === input || event.clientX > input.getBoundingClientRect().right - 20)) return
+    // 右侧箭头只是背景，整框可拖。聚焦后仍允许拖选文字。
+    if (target === input && document.activeElement === input) return
     const native = host.canWrapEditorPointer
     const initial = input.valueAsNumber
     const step = Number(input.step) || 1
@@ -71,7 +71,7 @@ export function useNumberDrag(draft: ReturnType<typeof useLayoutDocument>,
       }
       distance += dx
       const wrap = (event.clientX + distance) % innerWidth
-      cursor.value = { left: (wrap < 0 ? wrap + innerWidth : wrap) + 'px', top: event.clientY + 'px', visibility: native ? 'hidden' : undefined }
+      cursor.value = { left: (wrap < 0 ? wrap + innerWidth : wrap) + 'px', top: event.clientY + 'px', visibility: locked ? undefined : 'hidden' }
       const value = Math.max(min, Math.min(max, +(initial + Math.trunc(distance / 3) * step).toFixed(6)))
       if (last === value) return
       last = value
@@ -81,8 +81,11 @@ export function useNumberDrag(draft: ReturnType<typeof useLayoutDocument>,
     document.addEventListener('mouseup', e => { if (!e.button) finish(false) }, options)
     document.addEventListener('pointercancel', e => { if (e.pointerId === event.pointerId) finish(true) }, options)
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement === input) locked = true
-      else if (locked) finish(true)
+      if (document.pointerLockElement === input) {
+        locked = true
+        // 只有真正锁定后，系统光标才会消失，此时改用同图的虚拟光标。
+        if (cursor.value) cursor.value.visibility = undefined
+      } else if (locked) finish(true)
     }, options)
     window.addEventListener('blur', cancel, { signal: controller.signal })
     window.addEventListener('keydown', e => {
