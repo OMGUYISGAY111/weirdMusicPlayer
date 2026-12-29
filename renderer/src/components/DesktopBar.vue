@@ -14,23 +14,25 @@ const panel = ref<HTMLDialogElement>()
 const switching = ref(false)
 const picker = ref<InstanceType<typeof SkinCarousel>>()
 
+function backOrClose() {
+  if (!switching.value) return panel.value?.close()
+  switching.value = false
+  void nextTick(() => panel.value?.querySelector('input')?.focus({ preventScroll: true }))
+}
+
 watch(scaling, (open, _, cleanup) => {
   if (!open) return
   function dismiss() { panel.value?.close() }
   async function gesture(event: Event) {
     const { phase, dx } = (event as CustomEvent<{ phase: string; dx: number }>).detail
     if (!panel.value?.open) return
-    if (phase === 'dismiss') return dismiss()
-    if (phase === 'cancel') { switching.value = false; return }
+    if (phase === 'dismiss') return backOrClose()
+    if (phase === 'cancel') return picker.value?.cancelSlide()
+    // 松手只确认卡片。即使拖动不到半张，仍留在换肤模式供下一次操作。
     switching.value = true
     await nextTick()
     if (!panel.value?.open || !switching.value) return
     picker.value?.desktopSlide(dx / window.devicePixelRatio, phase === 'commit')
-    if (phase === 'commit') {
-      switching.value = false
-      await nextTick()
-      panel.value?.querySelector('input')?.focus({ preventScroll: true })
-    }
   }
   window.addEventListener('desktop-skin-drag', gesture)
   window.addEventListener('blur', dismiss)
@@ -79,14 +81,14 @@ async function openScale() {
   </div>
   <Teleport to="body">
     <dialog v-if="scaling" ref="panel" class="scale-panel" :class="{ switching }" data-desktop-dialog data-skin-preview data-align-toolbar
-      aria-label="皮肤缩放" @keydown.stop @click.self="panel?.close()" @close="scaling = false">
+      :aria-label="switching ? '切换皮肤' : '皮肤缩放'" @keydown.stop @click.self="backOrClose" @close="scaling = false">
       <SkinScale input-id="desktop-skin-scale">
         <span class="switch-tip" title="按住桌面空白处左右拖动，松开选中皮肤">空白处横拖换肤</span>
         <button type="button" class="mp-icon-btn" aria-label="关闭皮肤缩放" title="关闭" @click="panel?.close()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
       </SkinScale>
-      <SkinCarousel v-if="switching" ref="picker" desktop />
+      <SkinCarousel v-if="switching" ref="picker" desktop @back="backOrClose" />
     </dialog>
   </Teleport>
 </template>
@@ -129,7 +131,8 @@ button { width: 28px; height: 28px; flex: none; }
   text-shadow: 0 0 2px var(--mp-panel), 0 0 4px var(--mp-panel);
 }
 .scale-panel::backdrop { background: transparent; }
-.scale-panel.switching { visibility: hidden; overflow: visible; backdrop-filter: none; }
+.scale-panel.switching { background: transparent; border-color: transparent; overflow: visible; backdrop-filter: none; }
+.scale-panel.switching .skin-scale { visibility: hidden; }
 .switch-tip { padding-left: 23px; font-size: 12px; background: url('./skin-editor/number-drag.svg') left center / 20px auto no-repeat; }
 @media (max-width: 560px) { .switch-tip { display: none; } }
 .scale-panel .skin-scale { padding: 6px 14px 6px 18px; }

@@ -1095,6 +1095,14 @@ internal static partial class DesktopChecks
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_SKIN_DRAG") == "1")
         {
+            // 凑齐五个可同时显示的卡片，覆盖按钮与远端卡片重叠的情况。
+            foreach (var name in new[] { "横拖左", "横拖右" })
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), name));
+                File.WriteAllText(Path.Combine(dir.FullName, "skin.ini"), "[Window]\nWidth=480\nHeight=120\n[Play]\n");
+            }
+            await Click(".refresh-skins");
+            await Wait("document.querySelectorAll('.skin-card').length === 5");
             await PickSkin("经典简约");
             await Scale(115);
             await MouseClick(".skin-carousel .next");
@@ -1126,19 +1134,40 @@ internal static partial class DesktopChecks
                 () => form.Region!.IsVisible(form.PointToClient(center)));
             Check(!form.Region!.IsVisible(deck.Left - form.Left, deck.Top - form.Top), "只裁出卡片轮廓，背景透明");
             Mouse(0x202, origin - step);
-            await Wait("!document.querySelector('.desktop-cards') && document.querySelector('#desktop-skin-scale')?.value === '85'");
-            await CheckAnchored(slider);
-            Check(true, "松手应用新皮肤及其倍率，返回原位滑杆");
+            const string settled = "!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=true]')";
+            await Wait("document.querySelector('#desktop-skin-scale')?.value === '85'");
+            await Task.Delay(450);
+            Check(await Js(settled) && form.Region!.IsVisible(form.PointToClient(center)), "松手应用倍率后轮播仍留在屏幕中央");
             Mouse(0x201, origin);
             Mouse(0x200, origin + step);
-            await Wait("!!document.querySelector('.desktop-cards')");
+            await Wait("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=false]')");
             pad.Capture = false;
-            await Wait("!document.querySelector('.desktop-cards') && document.querySelector('#desktop-skin-scale')?.value === '85'");
-            Check(true, "失去指针捕获取消换肤");
+            await Wait(settled + " && document.querySelector('#desktop-skin-scale')?.value === '85'");
+            Check(true, "失去指针捕获只取消本次拖动，保留已选皮肤与轮播");
             Mouse(0x201, origin);
             Mouse(0x200, origin + step);
             Mouse(0x202, origin + step);
-            await Wait("document.querySelector('#desktop-skin-scale')?.value === '115'");
+            await Wait(settled + " && document.querySelector('#desktop-skin-scale')?.value === '115'");
+            await Visible(".desktop-cards .return-scale");
+            await MouseClick(".desktop-cards .return-scale");
+            await Visible("#desktop-skin-scale");
+            await CheckAnchored(slider);
+            Mouse(0x201, origin);
+            Mouse(0x200, origin + 16);
+            Mouse(0x202, origin + 16);
+            await Wait(settled);
+            await Task.Delay(300);
+            Check(await Js(settled), "短拖不足半张卡时仍可留在换肤模式");
+            await Visible(".desktop-cards .next");
+            await MouseClick(".desktop-cards .next");
+            await Wait(settled + " && document.querySelector('#desktop-skin-scale')?.value === '85'");
+            await Visible(".desktop-cards .previous");
+            await MouseClick(".desktop-cards .previous");
+            await Wait(settled + " && document.querySelector('#desktop-skin-scale')?.value === '115'");
+            Mouse(0x201, origin);
+            Mouse(0x202, origin);
+            await Visible("#desktop-skin-scale");
+            Check(!pad.IsDisposed && await Js("!document.querySelector('.desktop-cards')"), "单击空白只返回缩放，再次单击才退出");
             Mouse(0x201, origin);
             Mouse(0x202, origin);
             await Wait("!document.querySelector('.scale-panel')", () => pad.IsDisposed);
