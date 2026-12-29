@@ -63,6 +63,7 @@ internal static partial class DesktopChecks
 
     internal static int RunWithProfile(string profile)
     {
+        Velopack.VelopackApp.Build().Run();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         var options = StartupOptions.Parse(["--user-data", profile, "--web-root", Path.GetFullPath("renderer/dist")]);
@@ -1050,6 +1051,94 @@ internal static partial class DesktopChecks
                 "在子皮肤中添加同级皮肤，继续编辑保留撤销栈，保存重开不影响主皮肤");
             return;
         }
+        async Task<Rectangle> ScreenBox(string selector)
+        {
+            var rect = (await browser.EvaluateScriptAsync($$"""
+                (() => {
+                  const r = document.querySelector('{{selector}}').getBoundingClientRect()
+                  return [r.left, r.top, r.width, r.height].map(n => Math.round(n * devicePixelRatio)).join(',')
+                })()
+                """)).Result.ToString()!.Split(',').Select(int.Parse).ToArray();
+            return new Rectangle(form.Left + rect[0], form.Top + rect[1], rect[2], rect[3]);
+        }
+        // 关闭预览时页面会先恢复，等原生窗口也收回工作区画布再模拟拖动。
+        Task WaitForPlayerWindow() => Wait("!document.querySelector('[data-skin-preview]')",
+            () => form.Bounds != Screen.FromControl(form).WorkingArea);
+        async Task CheckAnchored(Rectangle bar)
+        {
+            // 窗口移动与 CEF 重绘跨进程，检查连续两次稳定的屏幕位置。
+            var area = Screen.FromControl(form).WorkingArea;
+            var panel = await ScreenBox(".scale-panel");
+            int x = 0, y = 0;
+            bool aligned = false;
+            for (int i = 0; i < 20 && !aligned; i++)
+            {
+                await Task.Delay(100);
+                var previous = panel;
+                panel = await ScreenBox(".scale-panel");
+                x = Math.Clamp(bar.Left + (bar.Width - panel.Width) / 2, area.Left, area.Right - panel.Width);
+                y = Math.Clamp(bar.Top + (bar.Height - panel.Height) / 2, area.Top, area.Bottom - panel.Height);
+                aligned = panel == previous && Math.Abs(panel.Left - x) <= 2 && Math.Abs(panel.Top - y) <= 2;
+            }
+            Check(aligned,
+                $"长滑杆对齐打开前的工具条，靠边时留在工作区内，工具条 {bar}，滑杆 {panel}，预期 ({x},{y})");
+        }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_ANCHOR") == "1")
+        {
+            // 独立的更多按钮占据工具条与皮肤之间的一行，与大画布贴边时的布局一致。
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "靠边预览"));
+            File.WriteAllText(Path.Combine(dir.FullName, "skin.ini"), """
+                [Window]
+                Width=880
+                Height=556
+                [Play]
+                X=410
+                Y=472
+                """);
+            await Click(".refresh-skins");
+            await PickSkin("靠边预览");
+            await Scale(71);
+            await Click(".settings-close");
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+            const string skinBox = ".queue-dock .layout-player";
+            const string zoom = ".desktop-bar [aria-label=皮肤缩放]";
+            var anchorArea = Screen.FromControl(form).WorkingArea;
+            async Task SamePosition(Rectangle before, string label)
+            {
+                await Task.Delay(180);
+                var after = await ScreenBox(skinBox);
+                Check(Math.Abs(before.Left - after.Left) <= 2 && Math.Abs(before.Top - after.Top) <= 2 &&
+                    before.Size == after.Size, $"{label}，原位置 {before}，实际 {after}");
+            }
+            foreach (var edge in new[] { anchorArea.Left + 1, anchorArea.Right - 1 })
+            {
+                await Visible(zoom);
+                await WaitForPlayerWindow();
+                form.Desktop.MoveTo(new Point(edge, anchorArea.Bottom - 1), new Point(form.Width / 2, form.Height - 1));
+                await Task.Delay(200);
+                var before = await ScreenBox(skinBox);
+                var bar = await ScreenBox(".desktop-bar");
+                await MouseClick(zoom);
+                await Visible("#desktop-skin-scale");
+                await CheckAnchored(bar);
+                await SamePosition(before, "贴边打开长滑杆，皮肤不移动");
+                await Scale(85);
+                await CheckAnchored(bar);
+                var scaled = await ScreenBox(skinBox);
+                await MouseClick(".scale-panel [aria-label=关闭皮肤缩放]");
+                await Visible(zoom);
+                await SamePosition(scaled, "变更倍率后收起长滑杆，保持预览位置");
+                await Menu("settings");
+                await Visible("#skin-scale");
+                await SamePosition(scaled, "浮动设置不移动皮肤");
+                await Scale(71);
+                await Click(".settings-close");
+                await Visible(zoom);
+                await SamePosition(before, "恢复原倍率并关闭设置后回到原位置");
+            }
+            return;
+        }
         async Task CheckInputs()
         {
             await LoadDemo("调音台");
@@ -1060,35 +1149,6 @@ internal static partial class DesktopChecks
             await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
             const string zoomButton = ".desktop-bar [aria-label=皮肤缩放]";
             const string zoomSlider = "#desktop-skin-scale";
-            async Task<Rectangle> ScreenBox(string selector)
-            {
-                var rect = (await browser.EvaluateScriptAsync($$"""
-                    (() => {
-                      const r = document.querySelector('{{selector}}').getBoundingClientRect()
-                      return [r.left, r.top, r.width, r.height].map(n => Math.round(n * devicePixelRatio)).join(',')
-                    })()
-                    """)).Result.ToString()!.Split(',').Select(int.Parse).ToArray();
-                return new Rectangle(form.Left + rect[0], form.Top + rect[1], rect[2], rect[3]);
-            }
-            async Task CheckAnchored(Rectangle bar)
-            {
-                // 窗口移动与 CEF 重绘跨进程，检查连续两次稳定的屏幕位置。
-                var area = Screen.FromControl(form).WorkingArea;
-                var panel = await ScreenBox(".scale-panel");
-                int x = 0, y = 0;
-                bool aligned = false;
-                for (int i = 0; i < 20 && !aligned; i++)
-                {
-                    await Task.Delay(100);
-                    var previous = panel;
-                    panel = await ScreenBox(".scale-panel");
-                    x = Math.Clamp(bar.Left + (bar.Width - panel.Width) / 2, area.Left, area.Right - panel.Width);
-                    y = Math.Clamp(bar.Top + (bar.Height - panel.Height) / 2, area.Top, area.Bottom - panel.Height);
-                    aligned = panel == previous && Math.Abs(panel.Left - x) <= 2 && Math.Abs(panel.Top - y) <= 2;
-                }
-                Check(aligned,
-                    $"长滑杆对齐打开前的工具条，靠边时留在工作区内，工具条 {bar}，滑杆 {panel}，预期 ({x},{y})");
-            }
             await Visible(".desktop-bar .grip");
             await Visible(zoomButton);
             await Capture("desktop-scale-button", ".desktop-bar");
@@ -1169,6 +1229,7 @@ internal static partial class DesktopChecks
             await Visible(".desktop-bar .pin");
             Check(true, "桌面缩放与设置同步，切换皮肤保留各自倍率，关闭按钮和 Esc 均可返回");
             var working = Screen.FromControl(form).WorkingArea;
+            await WaitForPlayerWindow();
             var prior = form.Bounds;
             form.Desktop.MoveTo(new Point(working.Left + 1, working.Top + 1), new Point(form.Width / 2, form.Height));
             await Visible(zoomButton);

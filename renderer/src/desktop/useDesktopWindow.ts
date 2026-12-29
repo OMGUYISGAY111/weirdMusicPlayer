@@ -1,5 +1,5 @@
 import { watch, type Ref } from 'vue'
-import { host } from '@/bridge/host'
+import { host, type HostInfo } from '@/bridge/host'
 import { SKIN_SCALE, useSettingsStore } from '@/stores/settings'
 
 /** 读取与皮肤相同的 CSS 椭圆圆角。原生窗口坐标统一用物理像素。 */
@@ -45,11 +45,11 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
     let previous = ''
     let frame = 0
     let lastScale = 0
-    let anchor: { dialog: HTMLElement; x: number; y: number } | undefined
+    let preview: { dialog: HTMLElement; position?: HostInfo['desktopPosition']; bar: DOMRect } | undefined
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     const observer = new ResizeObserver(schedule)
     // 平移只改变位置，ResizeObserver 不会触发。
-    const position = new MutationObserver(schedule)
+    const dialogMoves = new MutationObserver(schedule)
     let tracked: HTMLElement | null = null
     const observed = new Set<Element>()
     const syncObservers = (elements: Element[]) => {
@@ -76,40 +76,46 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         return
       }
       if (!screenScale) return
-      const maxWidth = Math.floor(screen.availWidth * screenScale / scale)
-      const maxHeight = Math.floor(screen.availHeight * screenScale / scale)
       const activeSkin = settings.activeSkin
       const dialog = document.querySelector<HTMLElement>('[data-desktop-dialog]')
-      const preview = dialog && dialog.hasAttribute('data-skin-preview')
       if (tracked !== dialog) {
-        position.disconnect()
+        dialogMoves.disconnect()
         tracked = dialog
-        if (dialog) position.observe(dialog, { attributes: true, attributeFilter: ['style'] })
+        if (dialog) dialogMoves.observe(dialog, { attributes: true, attributeFilter: ['style'] })
       }
       const bar = root.querySelector('.desktop-bar')
       const skin = root.querySelector('.player-frame > :first-child')
       if (!bar || !skin) return
-      // 打开预览会改变原生窗口的大小和原点。只在首次测量、改变画布之前记住工具条的屏幕位置。
-      if (dialog?.hasAttribute('data-align-toolbar')) {
-        if (anchor?.dialog !== dialog) {
-          const rect = bar.getBoundingClientRect()
-          anchor = {
-            dialog,
-            x: window.screenX * screenScale + (rect.left + rect.width / 2) * scale,
-            y: window.screenY * screenScale + (rect.top + rect.height / 2) * scale,
-          }
+      // 只在进入预览时读一次。此时工具条仍在原窗口内，原生锚点不受面板和贴边限制影响。
+      if (dialog?.hasAttribute('data-skin-preview')) {
+        if (preview?.dialog !== dialog) {
+          const opened = { dialog, bar: bar.getBoundingClientRect() }
+          preview = opened
+          void host.info().then(({ desktopPosition }) => {
+            if (preview !== opened || !lastScale) return
+            const { availLeft = 0, availTop = 0 } = screen as Screen & { availLeft?: number; availTop?: number }
+            const left = (window.screenX - availLeft) * screenScale
+            const top = (window.screenY - availTop) * screenScale
+            preview.position = desktopPosition ?? {
+              left, top, x: left + innerWidth * scale / 2, y: top + innerHeight * scale,
+              width: screen.availWidth * screenScale, height: screen.availHeight * screenScale,
+            }
+            schedule()
+          })
         }
+        if (!preview.position) return
+      } else preview = undefined
+      const position = preview?.position
+      const maxWidth = Math.floor((position?.width ?? screen.availWidth * screenScale) / scale)
+      const maxHeight = Math.floor((position?.height ?? screen.availHeight * screenScale) / scale)
+      if (preview && position && dialog?.hasAttribute('data-align-toolbar')) {
+        const rect = preview.bar
         const { width, height } = dialog.getBoundingClientRect()
-        const x = (anchor.x - window.screenX * screenScale) / scale - width / 2
-        // 原生窗口的透明部分可以超出工作区。先限制屏幕位置，避免碰到顶边时反复推移窗口。
-        const { availTop = 0 } = screen as Screen & { availTop?: number }
-        const top = Math.max(availTop * screenScale, anchor.y - height * scale / 2)
-        // 预览画布沿窗口底边向上扩展，首帧先补上尚未生效的高度差。
-        const y = (top - window.screenY * screenScale) / scale + maxHeight - innerHeight
-        dialog.style.left = Math.max(0, Math.min(x, innerWidth - width)) + 'px'
+        const x = position.left / scale + rect.left + (rect.width - width) / 2
+        const y = position.top / scale + rect.top + (rect.height - height) / 2
+        dialog.style.left = Math.max(0, Math.min(x, maxWidth - width)) + 'px'
         dialog.style.top = Math.max(0, Math.min(y, maxHeight - height)) + 'px'
-      } else anchor = undefined
-      // 调整倍率时固定画布和滑杆，只有皮肤的可见轮廓随倍率变化。
+      }
       const frameEl = bar.parentElement!
       const gap = parseFloat(getComputedStyle(frameEl).rowGap)
       const layoutSkin = activeSkin.kind === 'external' && activeSkin.layout
@@ -119,9 +125,16 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
             Math.min(maxWidth / layoutSkin.width, room / layoutSkin.height))))
         : SKIN_SCALE.max
       const factor = Math.min(settings.skinFactor, maxWidth / activeSkin.desktopWidth)
-      const width = preview && !anchor ? maxWidth : preview
-        ? Math.min(maxWidth, Math.max(720, activeSkin.desktopWidth * SKIN_SCALE.max / SKIN_SCALE.normal))
-        : Math.min(dialog && root.clientWidth || Math.max(activeSkin.desktopWidth * factor, 600), maxWidth)
+      const playerWidth = Math.min(maxWidth, Math.max(600, activeSkin.desktopWidth * factor))
+      const width = position ? maxWidth : Math.min(maxWidth, dialog && root.clientWidth || playerWidth)
+      // 原生画布覆盖工作区，播放器仍按普通窗口的宽度和底边中心定位。
+      frameEl.style.width = position ? playerWidth + 'px' : ''
+      if (position) {
+        // 与 DesktopWindow.Place 一样，先得到物理宽度，奇数宽度的中心向下取整。
+        const pixels = Math.ceil(playerWidth * scale)
+        const left = Math.max(0, Math.min(position.x - Math.floor(pixels / 2), position.width - pixels))
+        frameEl.style.left = (left / scale - (width - playerWidth) / 2) + 'px'
+      } else frameEl.style.left = ''
       root.style.setProperty('--mp-template-zoom', String(factor))
       root.style.setProperty('--desktop-width', width + 'px')
       root.style.setProperty('--desktop-max-height', room + 'px')
@@ -140,6 +153,8 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       const overlap = height - base < 200
       root.classList.toggle('panel-overlay', overlap)
       root.style.setProperty('--desktop-panel-height', Math.min(panelLimit, overlap ? room : height - base) + 'px')
+      frameEl.style.bottom = position
+        ? Math.max(0, Math.min(height - position.y / scale, height - frameEl.getBoundingClientRect().height)) + 'px' : ''
       const elements = [...root.querySelectorAll('[data-desktop-surface]')]
       if (!skin.matches('[data-desktop-surface]') && !skin.querySelector('[data-desktop-surface]')) elements.push(skin)
       syncObservers([root, skin, ...elements, ...(dialog ? [dialog] : [])])
@@ -149,16 +164,15 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         el.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === 'translate'))) schedule()
       const parts = visible.map(el => surface(el, scale)).filter(p => p.width && p.height)
       const layout = JSON.stringify({
-        width: Math.ceil(width * scale),
-        height: Math.ceil(height * scale),
+        width: position?.width ?? Math.ceil(width * scale),
+        height: position?.height ?? Math.ceil(height * scale),
         pinned: settings.pinned,
-        fullWorkArea: !!preview && !anchor,
+        fullWorkArea: !!position,
         parts,
       })
       if (layout === previous) return
       previous = layout
-      // 高皮肤贴近屏幕顶边时，宿主可能只移动窗口而不触发 resize。
-      void send(layout).then(() => { if (anchor && lastScale) schedule() })
+      void send(layout)
     }
 
     const changes = new MutationObserver(schedule)
@@ -175,8 +189,10 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       window.removeEventListener('resize', schedule)
       changes.disconnect()
       observer.disconnect()
-      position.disconnect()
+      dialogMoves.disconnect()
       settings.desktopScaleLimit = SKIN_SCALE.max
+      const frameEl = root.querySelector<HTMLElement>('.player-frame')
+      if (frameEl) frameEl.style.width = frameEl.style.left = frameEl.style.bottom = ''
       root.classList.remove('panel-overlay')
       root.style.removeProperty('--desktop-width')
       root.style.removeProperty('--mp-template-zoom')

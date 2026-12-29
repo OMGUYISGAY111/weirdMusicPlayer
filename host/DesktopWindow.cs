@@ -22,6 +22,21 @@ internal sealed class DesktopWindow
     private int _transparentTop;
     internal bool Active => _saved != null;
 
+    private Rectangle WorkArea => Screen.FromPoint(new Point(_anchor.X, _anchor.Y - 1)).WorkingArea;
+
+    // 预览布局需要知道窗口被工作区临时推移前的锚点，以及工具条当前所在的窗口原点。
+    internal object? PreviewPosition()
+    {
+        if (!Active) return null;
+        var area = WorkArea;
+        return new
+        {
+            x = _anchor.X - area.Left, y = _anchor.Y - area.Top,
+            left = _form.Left - area.Left, top = _form.Top - area.Top,
+            width = area.Width, height = area.Height,
+        };
+    }
+
     private readonly SkinLibrary _skins;
     private sealed record Mask(Size Size, Rectangle[]? Runs);
     private readonly ConditionalWeakTable<byte[], Mask> _masks = new();
@@ -137,7 +152,7 @@ internal sealed class DesktopWindow
             _form.MinimumSize = Size.Empty;
             _form.FormBorderStyle = FormBorderStyle.None;
         }
-        var area = Screen.FromPoint(new Point(_anchor.X, _anchor.Y - 1)).WorkingArea;
+        var area = WorkArea;
         // 全工作区画布的原点保持固定，否则向下拖动浮层会把原生窗口反向推到屏幕外。
         _transparentTop = layout.FullWorkArea ? 0 : Math.Max(0, layout.Parts.Min(p => p.Y));
         var size = new Size(layout.Width, layout.Height);

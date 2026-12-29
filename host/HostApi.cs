@@ -59,6 +59,7 @@ internal sealed class HostApi
             isDebugUi = _form.Options.DebugUi,
             // 窗口 DPI 与客户区尺寸：和页面里的 devicePixelRatio 一起可以反推页面缩放
             deviceDpi = _form.DeviceDpi,
+            desktopPosition = _form.Desktop.PreviewPosition(),
             clientWidth = _form.ClientSize.Width,
             clientHeight = _form.ClientSize.Height,
         };

@@ -50,6 +50,8 @@ dotnet run --project tools/playback-check -c Release -- desktop
 
 浏览器回归可在启动 `pnpm dev:web` 后运行 `node tools/ui-check/searchBar.mjs --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --skin-canvas`。用封面完全盖住音乐可视化，检查原地轮选、父子缩放、边缘与中心对齐、横拖预览、Esc、撤销及保存重开。皮肤目录读写和屏幕换边由测试模拟。
 
+只检查桌面预览定位时使用环境变量 `MP_CHECK_ANCHOR=1`。测试将 880 × 556 画布以 71% 倍率分别拖到工作区左下角、右下角，对比打开长滑杆、变更倍率并关闭、切换到浮动设置时皮肤的物理屏幕矩形。
+
 只检查桌面浮动设置与高画布缩放时使用环境变量 `MP_CHECK_FLOAT=1`。验证普通模式边角缩放、移动边界、双击复位、桌面设置平移和原生命中、54% 到 62% 的实际高度、设置卡片高度、滑杆上限、工具条与更多菜单命中，结束后清除该变量。
 
 只检查布局组件时，在上面的桌面测试命令前设置 `$env:MP_CHECK_COMPONENTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_COMPONENTS`。测试检查层级 0 筛选和保存重开，并用机械音量表检查父层被筛掉时的子层定位与拖动、整体拖动、单选子层、移动轴心、选回父层和撤销。还会在临时皮肤中封装旋钮，再向已有同名图片的另一款皮肤插入两次，检查 PNG 像素、原文件、删除本机模板后的参数恢复和保存重开。与浏览器 `--skin-components` 共用[旋钮配置](../tools/ui-check/component-knob.ini)。
