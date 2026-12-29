@@ -5,7 +5,6 @@ import { useSettingsStore } from '@/stores/settings'
 import SkinThumbnail from './SkinThumbnail.vue'
 
 defineProps<{ desktop?: boolean }>()
-defineEmits<{ back: [] }>()
 const catalog = useSkinCatalog()
 const settings = useSettingsStore()
 const total = computed(() => catalog.skins.length)
@@ -163,7 +162,7 @@ function cancelSlide() {
   stopMotion()
   position.value = target = current.value
 }
-defineExpose({ desktopSlide, cancelSlide })
+defineExpose({ desktopSlide })
 function finish(e: PointerEvent) {
   if (drag?.id !== e.pointerId) return
   drag = undefined
@@ -190,15 +189,14 @@ function finish(e: PointerEvent) {
     <div class="carousel" role="group" aria-label="播放器皮肤" @wheel="turnByWheel"
       @keydown.left.prevent="shift(-1)" @keydown.right.prevent="shift(1)"
       @keydown.home.prevent="select(0, true)" @keydown.end.prevent="select(total - 1, true)">
-      <button type="button" class="arrow previous" :data-desktop-card="desktop ? '' : undefined"
-        aria-label="上一款皮肤" :disabled="total < 2" @click="shift(-1)">
+      <button v-if="!desktop" type="button" class="arrow previous" aria-label="上一款皮肤" :disabled="total < 2" @click="shift(-1)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
       </button>
       <div ref="track" class="track" :class="{ dragging: swiped, pair: total === 2 }"
         @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture.self="finish">
         <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="skin.id"
           class="skin-card" :data-offset="offset" :data-desktop-card="desktop && style.opacity ? '' : undefined"
-          :style="style" :inert="!style.opacity">
+          :style="style" :inert="desktop || !style.opacity">
           <div class="art" :style="art"><SkinThumbnail :skin="skin" :css="settings.skinCss" /></div>
           <button type="button" class="choose" :aria-pressed="skin.id === settings.mainSkin.id" :tabindex="offset ? -1 : 0"
             :title="skin.label" @click="select(index)">
@@ -206,15 +204,10 @@ function finish(e: PointerEvent) {
           </button>
         </div>
       </div>
-      <button type="button" class="arrow next" :data-desktop-card="desktop ? '' : undefined"
-        aria-label="下一款皮肤" :disabled="total < 2" @click="shift(1)">
+      <button v-if="!desktop" type="button" class="arrow next" aria-label="下一款皮肤" :disabled="total < 2" @click="shift(1)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       </button>
     </div>
-    <button v-if="desktop" type="button" class="return-scale" data-desktop-card @click="$emit('back')">
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 12l7 7M3 12h18" /></svg>
-      返回缩放
-    </button>
   </div>
 </template>
 
@@ -223,16 +216,9 @@ function finish(e: PointerEvent) {
 .desktop-cards {
   position: fixed; left: var(--picker-x, 50vw); top: var(--picker-y, 50vh);
   transform: translate(-50%, -50%); width: min(640px, 92vw);
+  visibility: visible; pointer-events: none;
 }
 .desktop-cards .track { overflow: visible; }
-.desktop-cards :is(.track, .choose) { cursor: url('./skin-editor/number-drag.svg') 14 10, ew-resize; }
-.return-scale {
-  position: absolute; top: calc(100% + 6px); left: 50%; translate: -50% 0;
-  display: flex; align-items: center; gap: 6px; padding: 8px 15px;
-  background: var(--mp-panel); color: var(--mp-text); border: 1px solid var(--mp-border);
-  border-radius: 18px; font-size: 13px;
-}
-.return-scale:hover { color: var(--mp-accent); }
 .heading, .jump { display: flex; align-items: center; }
 .heading { justify-content: space-between; }
 h3 { margin: 0; font-size: 13.5px; font-weight: 600; }

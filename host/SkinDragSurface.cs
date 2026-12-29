@@ -22,6 +22,18 @@ internal sealed class SkinDragSurface : Form
 
     protected override bool ShowWithoutActivation => true;
 
+    protected override void WndProc(ref Message m)
+    {
+        // ShowWithoutActivation 只管显示。按下时若激活从属窗，CEF 会失焦并收起整个面板。
+        const int wmMouseActivate = 0x0021, maNoActivate = 3;
+        if (m.Msg == wmMouseActivate)
+        {
+            m.Result = maNoActivate; // 保留按下消息，仍由本窗捕获后续移动。
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
     protected override CreateParams CreateParams
     {
         get
