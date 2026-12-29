@@ -774,6 +774,51 @@ internal static partial class DesktopChecks
             Check(await Js("Math.round(document.querySelector('.settings-card').getBoundingClientRect().height) === originalSizes[0]"), "换成小皮肤后设置窗口尺寸不变");
             return;
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_SAKURA") == "1")
+        {
+            await Click(".settings-close");
+            await SeedQueue();
+            await Wait("!!document.querySelector('.queue-dock .mp-play:not(:disabled)')");
+            await SetUpAudio();
+            await SetUpInputs();
+            await LoadDemo("樱音");
+            const string girl = ".queue-dock [data-part=\"image.sakura\"]";
+            const string still = "!!part('image.sakura')?.querySelector('img')?.naturalWidth && !part('image.sakura').querySelector('img').src.endsWith('.gif')";
+            const string dancing = "!!document.querySelector('.layout-player.is-playing') && part('image.sakura').querySelector('img').src.endsWith('.gif')";
+            await Wait(still);
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active && form.Region != null);
+            await Task.Delay(400);
+            Check(!await InRegion(.04, .08) && await InRegion(.38, .14) && await InRegion(.50, .38)
+                && await InRegion(.12, .8), "樱音桌面透明角穿透，猫耳、脸和播放键在窗口内");
+            await Capture("sakura-rest");
+            await MouseClick(girl);
+            await Wait(dancing);
+            var firstPose = await Screenshot(girl);
+            await Task.Delay(380);
+            Check(!firstPose.SequenceEqual(await Screenshot(girl)), "点击少女播放测试音频，GIF 画面变化");
+            await Capture("sakura-playing");
+            await MouseClick(".mp-play");
+            await Wait(still);
+            await Task.Delay(200);
+            var pausedPose = await Screenshot(girl);
+            await Task.Delay(500);
+            Check(pausedPose.SequenceEqual(await Screenshot(girl)), "暂停后少女保持静止");
+            await Click(".desktop-bar [aria-label=皮肤缩放]");
+            await Scale(125);
+            await Click(".scale-panel [aria-label=关闭皮肤缩放]");
+            await Wait("document.querySelector('.layout-canvas').getBoundingClientRect().width > 480");
+            await Task.Delay(300);
+            Check(!await InRegion(.04, .08) && await InRegion(.38, .14) && await InRegion(.12, .8),
+                "樱音放大后保留透明角和可操作区域");
+            await MouseClick(".mp-play");
+            await Wait(dancing);
+            await Capture("sakura-125");
+            await MouseClick(girl);
+            await Wait(still);
+            Check(true, "播放键恢复动图，再点少女暂停");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_GIF") == "1")
         {
             // 红蓝两帧循环的 1×1 GIF。只模拟系统选文件，预览、保存、打包和重新插入走正式路径。

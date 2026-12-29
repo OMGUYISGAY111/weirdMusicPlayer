@@ -56,6 +56,8 @@ dotnet run --project tools/playback-check -c Release -- desktop
 
 只检查桌面浮动设置与高画布缩放时使用环境变量 `MP_CHECK_FLOAT=1`。验证普通模式边角缩放、移动边界、双击复位、桌面设置平移和原生命中、54% 到 62% 的实际高度、设置卡片高度、滑杆上限、工具条与更多菜单命中，结束后清除该变量。
 
+在桌面测试命令前设置 `$env:MP_CHECK_SAKURA='1'` 可单独检查[樱音](../examples/skins/樱音)，结束后运行 `Remove-Item Env:MP_CHECK_SAKURA`。使用测试队列与本地 WAV，在 Windows 桌面模式点击人物和播放键，比较播放、暂停时的人物截图，并检查透明角和放大后的按钮区域。
+
 只检查 GIF 时，在桌面测试命令前设置 `$env:MP_CHECK_GIF='1'`，结束后运行 `Remove-Item Env:MP_CHECK_GIF`。测试模拟选择文件，在 Windows 客户端中换图、撤销、重做、批量导入和保存。重开后对按钮截图取样，检查两帧颜色，再封装组件并插入另一款皮肤，核对原始字节和文件名。
 
 只检查布局组件时，在上面的桌面测试命令前设置 `$env:MP_CHECK_COMPONENTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_COMPONENTS`。测试检查层级 0 筛选和保存重开，并用机械音量表检查父层被筛掉时的子层定位与拖动、整体拖动、单选子层、移动轴心、选回父层和撤销。还会在临时皮肤中封装旋钮，再向已有同名图片的另一款皮肤插入两次，检查 PNG 像素、原文件、删除本机模板后的参数恢复和保存重开。与浏览器 `--skin-components` 共用[旋钮配置](../tools/ui-check/component-knob.ini)。

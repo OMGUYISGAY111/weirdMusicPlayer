@@ -1610,6 +1610,21 @@ test('未知动作、脚本、无效组合和受保护控件逐条忽略，保�
   }
 })
 
+test('樱音只在播放时使用 GIF，切换时保留原始静图和桌面轮廓', async () => {
+  const { resolveState } = await vite.ssrLoadModule('/src/skins/states.ts')
+  const folder = new URL('../../examples/skins/樱音/', import.meta.url)
+  const ini = readFileSync(new URL('skin.ini', folder), 'utf8')
+  const assets = { background: url, 'art-1': url, 'art-2': url + '.gif' }
+  const { definitions, issues } = parseSkinFolders({ folders: [{ name: '樱音', ini, assets }], warnings: [] })
+  assert.deepEqual(issues, [])
+  const layout = definitions[0].layout
+  assert.ok(layout.alphaClip)
+  const girl = layout.items.find(p => p.key === 'image.sakura')
+  const source = playing => resolveState(girl, { playing }).values.Source ?? girl.source
+  assert.deepEqual([false, true, false, true].map(source), ['art-1', 'art-2', 'art-1', 'art-2'])
+  assert.equal(readFileSync(new URL('art-2.gif', folder)).toString('ascii', 0, 6), 'GIF89a')
+})
+
 test('轻触示例五种事件均可解析', () => {
   const ini = readFileSync(new URL('../../examples/skins/轻触/skin.ini', import.meta.url), 'utf8')
   const { definitions, issues } = readLayout(ini)
