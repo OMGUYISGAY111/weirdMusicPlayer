@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import SkinScale from './SkinScale.vue'
+import SkinCarousel from './SkinCarousel.vue'
 import { useFeatures } from '@/features/context'
 import { host } from '@/bridge/host'
 import { useSettingsStore } from '@/stores/settings'
@@ -10,6 +11,35 @@ const settings = useSettingsStore()
 const { close: closeFeatures } = useFeatures()
 const scaling = ref(false)
 const panel = ref<HTMLDialogElement>()
+const switching = ref(false)
+const picker = ref<InstanceType<typeof SkinCarousel>>()
+
+watch(scaling, (open, _, cleanup) => {
+  if (!open) return
+  function dismiss() { panel.value?.close() }
+  async function gesture(event: Event) {
+    const { phase, dx } = (event as CustomEvent<{ phase: string; dx: number }>).detail
+    if (!panel.value?.open) return
+    if (phase === 'dismiss') return dismiss()
+    if (phase === 'cancel') { switching.value = false; return }
+    switching.value = true
+    await nextTick()
+    if (!panel.value?.open || !switching.value) return
+    picker.value?.desktopSlide(dx / window.devicePixelRatio, phase === 'commit')
+    if (phase === 'commit') {
+      switching.value = false
+      await nextTick()
+      panel.value?.querySelector('input')?.focus({ preventScroll: true })
+    }
+  }
+  window.addEventListener('desktop-skin-drag', gesture)
+  window.addEventListener('blur', dismiss)
+  cleanup(() => {
+    switching.value = false
+    window.removeEventListener('desktop-skin-drag', gesture)
+    window.removeEventListener('blur', dismiss)
+  })
+})
 
 async function openScale() {
   closeFeatures()
@@ -28,7 +58,7 @@ async function openScale() {
       <span :class="{ failed }" :title="failed ? status : undefined" :role="failed ? 'alert' : undefined">{{ status }}</span>
     </div>
     <button type="button" class="mp-icon-btn" aria-label="皮肤缩放" aria-haspopup="dialog" :aria-expanded="scaling"
-      :title="'皮肤缩放 · ' + settings.skinScale + '%'" @click="openScale">
+      :title="'皮肤缩放 · ' + settings.skinScale + '% · 在桌面空白处横拖换肤'" @click="openScale">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6M7 10h6m-3-3v6" />
       </svg>
@@ -48,13 +78,15 @@ async function openScale() {
     </button>
   </div>
   <Teleport to="body">
-    <dialog v-if="scaling" ref="panel" class="scale-panel" data-desktop-dialog data-skin-preview data-align-toolbar
+    <dialog v-if="scaling" ref="panel" class="scale-panel" :class="{ switching }" data-desktop-dialog data-skin-preview data-align-toolbar
       aria-label="皮肤缩放" @keydown.stop @click.self="panel?.close()" @close="scaling = false">
       <SkinScale input-id="desktop-skin-scale">
+        <span class="switch-tip" title="按住桌面空白处左右拖动，松开选中皮肤">空白处横拖换肤</span>
         <button type="button" class="mp-icon-btn" aria-label="关闭皮肤缩放" title="关闭" @click="panel?.close()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
       </SkinScale>
+      <SkinCarousel v-if="switching" ref="picker" desktop />
     </dialog>
   </Teleport>
 </template>
@@ -84,7 +116,7 @@ button { width: 28px; height: 28px; flex: none; }
   position: fixed;
   inset: auto;
   margin: 0;
-  width: min(680px, calc(100vw - 40px));
+  width: min(800px, calc(100vw - 40px));
   padding: 0;
   border: 1px solid var(--mp-border);
   border-radius: 16px;
@@ -97,6 +129,9 @@ button { width: 28px; height: 28px; flex: none; }
   text-shadow: 0 0 2px var(--mp-panel), 0 0 4px var(--mp-panel);
 }
 .scale-panel::backdrop { background: transparent; }
+.scale-panel.switching { visibility: hidden; overflow: visible; backdrop-filter: none; }
+.switch-tip { padding-left: 23px; font-size: 12px; background: url('./skin-editor/number-drag.svg') left center / 20px auto no-repeat; }
+@media (max-width: 560px) { .switch-tip { display: none; } }
 .scale-panel .skin-scale { padding: 6px 14px 6px 18px; }
 .pin[aria-pressed=true] { background: var(--mp-accent-soft); color: var(--mp-accent); }
 .quit:hover { color: var(--mp-danger); }

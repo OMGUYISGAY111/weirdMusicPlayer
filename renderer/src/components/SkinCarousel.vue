@@ -4,6 +4,7 @@ import { useSkinCatalog } from '@/skins/catalog'
 import { useSettingsStore } from '@/stores/settings'
 import SkinThumbnail from './SkinThumbnail.vue'
 
+defineProps<{ desktop?: boolean }>()
 const catalog = useSkinCatalog()
 const settings = useSettingsStore()
 const total = computed(() => catalog.skins.length)
@@ -146,8 +147,18 @@ function move(e: PointerEvent) {
     track.value!.setPointerCapture(e.pointerId)
     swiped.value = true
   }
-  position.value = target = drag.origin - dx / drag.step
+  slide(drag.origin, dx, drag.step)
 }
+function slide(origin: number, dx: number, step: number) {
+  position.value = target = origin - dx / step
+}
+// 桌面空白处由宿主捕获指针，仍按同一个轨道的卡距和落点选取皮肤。
+function desktopSlide(dx: number, commit: boolean) {
+  if (!track.value || total.value < 2) return
+  slide(current.value, dx, cardStep())
+  if (commit) select(Math.round(position.value), true)
+}
+defineExpose({ desktopSlide })
 function finish(e: PointerEvent) {
   if (drag?.id !== e.pointerId) return
   drag = undefined
@@ -159,8 +170,8 @@ function finish(e: PointerEvent) {
 </script>
 
 <template>
-  <div class="skin-carousel">
-    <div v-memo="[catalog.skins, current]" class="heading">
+  <div class="skin-carousel" :class="{ 'desktop-cards': desktop }">
+    <div v-if="!desktop" v-memo="[catalog.skins, current]" class="heading">
       <h3>播放器皮肤</h3>
       <label class="jump" title="按名称选择皮肤">
         <span aria-live="polite">{{ current + 1 }} / {{ total }}</span>
@@ -174,13 +185,14 @@ function finish(e: PointerEvent) {
     <div class="carousel" role="group" aria-label="播放器皮肤" @wheel="turnByWheel"
       @keydown.left.prevent="shift(-1)" @keydown.right.prevent="shift(1)"
       @keydown.home.prevent="select(0, true)" @keydown.end.prevent="select(total - 1, true)">
-      <button type="button" class="arrow previous" aria-label="上一款皮肤" :disabled="total < 2" @click="shift(-1)">
+      <button v-if="!desktop" type="button" class="arrow previous" aria-label="上一款皮肤" :disabled="total < 2" @click="shift(-1)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
       </button>
       <div ref="track" class="track" :class="{ dragging: swiped, pair: total === 2 }"
         @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture.self="finish">
         <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="skin.id"
-          class="skin-card" :data-offset="offset" :style="style" :inert="!style.opacity">
+          class="skin-card" :data-offset="offset" :data-desktop-card="desktop && style.opacity ? '' : undefined"
+          :style="style" :inert="desktop || !style.opacity">
           <div class="art" :style="art"><SkinThumbnail :skin="skin" :css="settings.skinCss" /></div>
           <button type="button" class="choose" :aria-pressed="skin.id === settings.mainSkin.id" :tabindex="offset ? -1 : 0"
             :title="skin.label" @click="select(index)">
@@ -188,7 +200,7 @@ function finish(e: PointerEvent) {
           </button>
         </div>
       </div>
-      <button type="button" class="arrow next" aria-label="下一款皮肤" :disabled="total < 2" @click="shift(1)">
+      <button v-if="!desktop" type="button" class="arrow next" aria-label="下一款皮肤" :disabled="total < 2" @click="shift(1)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       </button>
     </div>
@@ -197,6 +209,12 @@ function finish(e: PointerEvent) {
 
 <style scoped>
 .skin-carousel { container-type: inline-size; min-width: 0; }
+.desktop-cards {
+  position: fixed; left: var(--picker-x, 50vw); top: var(--picker-y, 50vh);
+  transform: translate(-50%, -50%); width: min(640px, 92vw);
+  visibility: visible; pointer-events: none;
+}
+.desktop-cards .track { overflow: visible; }
 .heading, .jump { display: flex; align-items: center; }
 .heading { justify-content: space-between; }
 h3 { margin: 0; font-size: 13.5px; font-weight: 600; }

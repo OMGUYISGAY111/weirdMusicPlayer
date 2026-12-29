@@ -9,6 +9,9 @@ internal static partial class DesktopChecks
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint GetWindow(nint window, uint command);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+
     private static bool IsAbove(Form upper, Form lower)
     {
         var current = lower.Handle;
@@ -1090,6 +1093,74 @@ internal static partial class DesktopChecks
             Check(aligned,
                 $"长滑杆对齐打开前的工具条，靠边时留在工作区内，工具条 {bar}，滑杆 {panel}，预期 ({x},{y})");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_SKIN_DRAG") == "1")
+        {
+            await PickSkin("经典简约");
+            await Scale(115);
+            await MouseClick(".skin-carousel .next");
+            await Scale(85);
+            await PickSkin("经典简约");
+            await Click(".settings-close");
+            await Menu("desktop");
+            const string zoom = ".desktop-bar [aria-label=皮肤缩放]";
+            await Visible(zoom);
+            await MouseClick(zoom);
+            await Visible("#desktop-skin-scale");
+            var pad = form.OwnedForms.OfType<SkinDragSurface>().Single();
+            var screen = Screen.FromControl(form);
+            var slider = await ScreenBox(".scale-panel");
+            Check(pad.Bounds == screen.WorkingArea && pad.Cursor == Cursors.SizeWE &&
+                pad.Region!.IsVisible(100, 12) && !pad.Region.IsVisible(slider.Left - form.Left + slider.Width / 2, slider.Top - form.Top + 10),
+                "透明拖动层只补齐工作区空白，滑杆仍由播放器接收");
+            int origin = pad.Width / 2;
+            int step = (int)(155 * Convert.ToDouble((await browser.EvaluateScriptAsync("devicePixelRatio")).Result));
+            void Mouse(uint message, int x) => SendMessage(pad.Handle, message, message == 0x202 ? 0 : 1, (12 << 16) | x);
+            Mouse(0x201, origin);
+            Mouse(0x200, origin - step);
+            await Wait("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=false]')");
+            var deck = await ScreenBox(".desktop-cards");
+            var center = new Point(screen.Bounds.Left + screen.Bounds.Width / 2, screen.Bounds.Top + screen.Bounds.Height / 2);
+            Check(Math.Abs(deck.Left + deck.Width / 2 - center.X) <= 1 && Math.Abs(deck.Top + deck.Height / 2 - center.Y) <= 1,
+                "轮播以屏幕中心定位，不跟随滑杆或播放器");
+            await Wait("getComputedStyle(document.querySelector('.desktop-cards')).visibility === 'visible'",
+                () => form.Region!.IsVisible(form.PointToClient(center)));
+            Check(!form.Region!.IsVisible(deck.Left - form.Left, deck.Top - form.Top), "只裁出卡片轮廓，背景透明");
+            Mouse(0x202, origin - step);
+            await Wait("!document.querySelector('.desktop-cards') && document.querySelector('#desktop-skin-scale')?.value === '85'");
+            await CheckAnchored(slider);
+            Check(true, "松手应用新皮肤及其倍率，返回原位滑杆");
+            Mouse(0x201, origin);
+            Mouse(0x200, origin + step);
+            await Wait("!!document.querySelector('.desktop-cards')");
+            pad.Capture = false;
+            await Wait("!document.querySelector('.desktop-cards') && document.querySelector('#desktop-skin-scale')?.value === '85'");
+            Check(true, "失去指针捕获取消换肤");
+            Mouse(0x201, origin);
+            Mouse(0x200, origin + step);
+            Mouse(0x202, origin + step);
+            await Wait("document.querySelector('#desktop-skin-scale')?.value === '115'");
+            Mouse(0x201, origin);
+            Mouse(0x202, origin);
+            await Wait("!document.querySelector('.scale-panel')", () => pad.IsDisposed);
+            await Visible(zoom);
+            Check(true, "快速反向拖动恢复原倍率，单击空白释放鼠标层");
+            await WaitForPlayerWindow();
+            await MouseClick(zoom);
+            await Visible("#desktop-skin-scale");
+            pad = form.OwnedForms.OfType<SkinDragSurface>().Single();
+            Mouse(0x201, origin);
+            Mouse(0x200, origin - step);
+            await Wait("!!document.querySelector('.desktop-cards')");
+            var keys = browser.GetBrowser().GetHost();
+            keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.RawKeyDown, WindowsKeyCode = (int)Keys.Escape });
+            keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.KeyUp, WindowsKeyCode = (int)Keys.Escape });
+            await Wait("!document.querySelector('.scale-panel')", () => pad.IsDisposed);
+            await Visible(zoom);
+            await Menu("settings");
+            await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]')?.title === '经典简约'");
+            Check(!form.OwnedForms.OfType<SkinDragSurface>().Any(), "横拖时 Esc 取消选择，设置页不捕获桌面空白区域");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_ANCHOR") == "1")
         {
             // 独立的更多按钮占据工具条与皮肤之间的一行，与大画布贴边时的布局一致。
@@ -1220,6 +1291,8 @@ internal static partial class DesktopChecks
             var originalScale = (int)(await browser.EvaluateScriptAsync("document.querySelector('#skin-scale').valueAsNumber")).Result;
             await Scale(50);
             await Click(".settings-close");
+            await WaitForPlayerWindow();
+            await Visible(zoomButton);
             await MouseClick(zoomButton);
             await Visible(zoomSlider);
             await Wait("document.querySelector('#desktop-skin-scale').value === '50'");

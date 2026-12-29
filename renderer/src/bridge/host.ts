@@ -32,7 +32,10 @@ export interface HostInfo {
   isDebugUi?: boolean
   /** 窗口 DPI（96 = 100%）。和 `devicePixelRatio` 一起可以反推页面缩放 */
   deviceDpi?: number
-  desktopPosition?: { x: number; y: number; left: number; top: number; width: number; height: number }
+  desktopPosition?: {
+    x: number; y: number; left: number; top: number; width: number; height: number
+    centerX?: number; centerY?: number
+  }
   /** 窗口客户区尺寸，排查「他那台机器布局不一样」时用 */
   clientWidth?: number
   clientHeight?: number

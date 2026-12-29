@@ -56,6 +56,11 @@ internal sealed class MainForm : Form
         };
 
         Controls.Add(_browser);
+        Desktop.SkinGesture += (phase, dx) =>
+        {
+            if (_browser.CanExecuteJavascriptInMainFrame)
+                _browser.ExecuteScriptAsync($"window.dispatchEvent(new CustomEvent('desktop-skin-drag',{{detail:{{phase:'{phase}',dx:{dx}}}}}))");
+        };
     }
 
     public StartupOptions Options { get; }

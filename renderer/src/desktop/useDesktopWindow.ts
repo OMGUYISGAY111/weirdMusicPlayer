@@ -81,7 +81,13 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       if (tracked !== dialog) {
         dialogMoves.disconnect()
         tracked = dialog
-        if (dialog) dialogMoves.observe(dialog, { attributes: true, attributeFilter: ['style'] })
+        if (dialog) {
+          // 轮播卡片靠 transform 横移，不会触发 ResizeObserver。
+          const toolbar = dialog.hasAttribute('data-align-toolbar')
+          dialogMoves.observe(dialog, {
+            attributeFilter: ['style', 'class'], subtree: toolbar, childList: toolbar,
+          })
+        }
       }
       const bar = root.querySelector('.desktop-bar')
       const skin = root.querySelector('.player-frame > :first-child')
@@ -115,6 +121,8 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         const y = position.top / scale + rect.top + (rect.height - height) / 2
         dialog.style.left = Math.max(0, Math.min(x, maxWidth - width)) + 'px'
         dialog.style.top = Math.max(0, Math.min(y, maxHeight - height)) + 'px'
+        dialog.style.setProperty('--picker-x', (position.centerX ?? position.width / 2) / scale + 'px')
+        dialog.style.setProperty('--picker-y', (position.centerY ?? position.height / 2) / scale + 'px')
       }
       const frameEl = bar.parentElement!
       const gap = parseFloat(getComputedStyle(frameEl).rowGap)
@@ -158,7 +166,9 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       const elements = [...root.querySelectorAll('[data-desktop-surface]')]
       if (!skin.matches('[data-desktop-surface]') && !skin.querySelector('[data-desktop-surface]')) elements.push(skin)
       syncObservers([root, skin, ...elements, ...(dialog ? [dialog] : [])])
-      const visible = dialog ? [dialog, ...(preview ? elements.filter(el => skin.contains(el)) : [])] : elements
+      const cards = dialog?.querySelectorAll('[data-desktop-card]')
+      const overlay = cards?.length ? [...cards] : dialog ? [dialog] : []
+      const visible = dialog ? [...overlay, ...(preview ? elements.filter(el => skin.contains(el)) : [])] : elements
       // CSS 平移不改变尺寸，ResizeObserver 无法感知中间帧。
       if (visible.some(el => el.hasAttribute('data-slide') &&
         el.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === 'translate'))) schedule()
@@ -168,6 +178,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         height: position?.height ?? Math.ceil(height * scale),
         pinned: settings.pinned,
         fullWorkArea: !!position,
+        skinDrag: !!position && dialog?.hasAttribute('data-align-toolbar'),
         parts,
       })
       if (layout === previous) return

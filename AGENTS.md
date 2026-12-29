@@ -70,7 +70,7 @@
 | 25 | 紧凑模式偏好、切换与仅播放器布局 | `renderer/src/stores/settings.ts` → `compact` + `canToggleCompact` + `toggleCompact`，`playerOnly` 供 `App.vue` 和 `QueuePlayer.vue` 共用 | 1 处实现 | ✅ 已收编 |
 | 26 | 歌单管理界面 | `renderer/src/components/PlaylistSidebar.vue` 管理列表和导入导出，`PlaylistDetail.vue` 管理当前歌单和歌曲操作 | 页面与浮层各复用同一份组件 | ✅ 已收编 |
 | 27 | 桌面皮肤尺寸与可见区域 | `renderer/src/desktop/useDesktopWindow.ts` 读取 `activeSkin.desktopWidth`，测量并转换为物理像素 | 1 处测量 | ✅ 已收编 |
-| 28 | 桌面模式切换与窗口管理 | `renderer/src/stores/settings.ts` 管理模式、图钉存档与启动恢复，`host/DesktopWindow.cs` 管理原生裁切、定位、拖动、置顶维护和恢复 | 1 处管理原生窗口 | ✅ 已收编 |
+| 28 | 桌面模式切换与窗口管理 | `renderer/src/stores/settings.ts` 管理模式、图钉存档与启动恢复，`host/DesktopWindow.cs` 管理原生裁切、定位、拖动、置顶维护和恢复，`host/SkinDragSurface.cs` 仅在缩放时捕获空白区域横拖，复用第 47 项的屏幕换边判定 | 1 处管理原生窗口 | ✅ 已收编 |
 | 29 | 默认启动页面 | `renderer/src/router/index.ts` 的根路由指定默认页面，未知地址回到根路由 | 1 处声明 | ✅ 已收编 |
 | 30 | 皮肤类型与运行时目录 | `renderer/src/skins/types.ts` 定义 `SkinId` 和 `Skin`，`renderer/src/skins/catalog.ts` 的 `isSkinId` 校验存档键，`useSkinCatalog` 统一查找、刷新和回退 | 1 处目录 | ✅ 已收编 |
 | 31 | 皮肤视图分派和插槽透传 | `renderer/src/skins/SkinView.vue` 根据皮肤来源选择视图，`AudioPlayer.vue` 保持控制器和功能面板常驻 | 1 处分派 | ✅ 已收编 |
@@ -103,7 +103,7 @@
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`skins/useSkinMotion.ts` 的 `useSkinMotion` 按实例和分组管理过渡等待与取消 | 1 处执行 | ✅ 已收编 |
 | 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`referenceText` 从同一份分类生成 Markdown 和 TXT，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 复用 `BIND_SOURCES` 提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
-| 61 | 设置页皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`SkinThumbnail.vue` 复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
+| 61 | 设置页和桌面皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`DesktopBar.vue` 通过 `desktopSlide` 接入桌面横拖，`SkinThumbnail.vue` 复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
 | 62 | IRIS 实验与试听音频 | `experiments/Iris.vue` 的 `irisForm` 从播放与展开状态派生，`playback/demoTone.ts` 的 `createDemoTone` 生成试听文件 | 复用 `usePlayer` 与 `useProgress`，测试页共用琶音 | ✅ 已收编 |
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
 | 64 | 分组伸缩画布 | `skins/layout.ts` 的 `parseLayout` 校验 `SkinLayout.fold`，`skins/layoutGeometry.ts` 的 `partExtent` 计算控件边界，`LayoutPlayer.vue` 的 `canvasSize` 从 `groupProgress` 派生可见尺寸 | 共用分组行程与展开坐标系 | ✅ 已收编 |
@@ -179,7 +179,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'music-player\.compact\.','function toggleCompact','const canToggleCompact','compact(\.value)? \|\| (settings\.)?desktop','<QueuePlayer','<SettingsDialog','function confirmDelete','function commitRename','function pickMenu','playlist\.importFromFile\('
 # 27、28 桌面模式尺寸、位置与窗口裁切
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'desktopWidth:', 'function useDesktopWindow', 'function setDesktop\(', 'host\.setDesktopLayout\(', 'function restoreDesktop\(', 'music-player\.desktop-pin\.'
-Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class DesktopWindow','FormBorderStyle\.None','\.Region = ','\.TopMost = ','void KeepOnTop\(','SetWindowPos\('
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class DesktopWindow','class SkinDragSurface','EditorPointerTarget\(','FormBorderStyle\.None','\.Region = ','\.TopMost = ','void KeepOnTop\(','SetWindowPos\('
 # 29 默认启动页面与路由回退
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "path: '/'",'redirect:', 'HomeView'
 # 30、31 皮肤目录与视图分派。PLAYER_SKINS 仅供 registry、types 和 catalog 使用。
@@ -237,7 +237,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 60 皮肤速查表与播放变量
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function referenceSections\(','function referenceText\(','const REFERENCE_FORMATS =','const PLAYBACK_VARIABLES =','const PART_NAMES =','function skinParts\(','const CSS_STATES =','const CSS_PROPERTIES:','const CSS_FUNCTIONS:','const COLOR_VARIABLES ='
 # 61 设置页皮肤卡片
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern '<SkinCarousel','<SkinThumbnail','const skinCards =','function turnByWheel\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern '<SkinCarousel','<SkinThumbnail','const skinCards =','function desktopSlide\(','function turnByWheel\('
 # 62 IRIS 实验与试听音频
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const irisForm =','function createDemoTone\('
 # 63 抽屉拖动与行程

@@ -11,7 +11,7 @@ internal sealed class DesktopWindow
 {
     private sealed record Saved(Rectangle Bounds, Size Minimum, FormBorderStyle Border, FormWindowState State, bool TopMost);
     private sealed record Part(int X, int Y, int Width, int Height, int RadiusX, int RadiusY, string? Mask);
-    private sealed record Layout(int Width, int Height, bool Pinned, Part[] Parts, bool FullWorkArea);
+    private sealed record Layout(int Width, int Height, bool Pinned, Part[] Parts, bool FullWorkArea, bool SkinDrag);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly Form _form;
     private readonly System.Windows.Forms.Timer _drag = new() { Interval = 16 };
@@ -22,18 +22,23 @@ internal sealed class DesktopWindow
     private int _transparentTop;
     internal bool Active => _saved != null;
 
-    private Rectangle WorkArea => Screen.FromPoint(new Point(_anchor.X, _anchor.Y - 1)).WorkingArea;
+    private Screen Display => Screen.FromPoint(new Point(_anchor.X, _anchor.Y - 1));
+    private SkinDragSurface? _skinDrag;
+    internal event Action<string, int>? SkinGesture;
 
     // 预览布局需要知道窗口被工作区临时推移前的锚点，以及工具条当前所在的窗口原点。
     internal object? PreviewPosition()
     {
         if (!Active) return null;
-        var area = WorkArea;
+        var screen = Display;
+        var area = screen.WorkingArea;
         return new
         {
             x = _anchor.X - area.Left, y = _anchor.Y - area.Top,
             left = _form.Left - area.Left, top = _form.Top - area.Top,
             width = area.Width, height = area.Height,
+            centerX = screen.Bounds.Left - area.Left + screen.Bounds.Width / 2,
+            centerY = screen.Bounds.Top - area.Top + screen.Bounds.Height / 2,
         };
     }
 
@@ -152,7 +157,7 @@ internal sealed class DesktopWindow
             _form.MinimumSize = Size.Empty;
             _form.FormBorderStyle = FormBorderStyle.None;
         }
-        var area = WorkArea;
+        var area = Display.WorkingArea;
         // 全工作区画布的原点保持固定，否则向下拖动浮层会把原生窗口反向推到屏幕外。
         _transparentTop = layout.FullWorkArea ? 0 : Math.Max(0, layout.Parts.Min(p => p.Y));
         var size = new Size(layout.Width, layout.Height);
@@ -161,7 +166,19 @@ internal sealed class DesktopWindow
         _form.Region = shape.Clone();
         if (_form.TopMost != layout.Pinned) _form.TopMost = layout.Pinned;
         _pin.Enabled = layout.Pinned;
+        if (layout.SkinDrag && layout.FullWorkArea && target == area)
+        {
+            _skinDrag ??= new SkinDragSurface((phase, dx) => SkinGesture?.Invoke(phase, dx));
+            _skinDrag.UpdateArea(_form, shape);
+        }
+        else CloseSkinDrag();
         return true;
+    }
+
+    private void CloseSkinDrag()
+    {
+        _skinDrag?.Dispose();
+        _skinDrag = null;
     }
 
     // 缓存原图的水平不透明段。缩放时统一舍入相邻边，避免出现像素缝隙。
@@ -244,6 +261,7 @@ internal sealed class DesktopWindow
     {
         if (_saved is not { } saved || _form.IsDisposed) return;
         _saved = null;
+        CloseSkinDrag();
         _drag.Stop();
         _pin.Stop();
         _form.Region = null;
