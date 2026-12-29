@@ -1,4 +1,5 @@
 import { colorField, type FieldControl } from '../propertyFields'
+import { artworkStem } from '../artwork'
 import { FONT_FIELDS, fontValue } from '../typography'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys } from '../bindings'
 import { INPUT_MODES } from '../continuous'
@@ -55,7 +56,7 @@ export function capabilities(items: SkinPart[], entries: FeatureMap) {
     if (p.rows?.collection) dependencies.add(COLLECTIONS[p.rows.collection.source])
     if (p.submit) dependencies.add(TASKS[p.submit.task])
     if (p.field) dependencies.add(FORM_FIELDS[p.field])
-    if (imageFields().some(field => layerImage(p, field))) dependencies.add('装饰图 PNG')
+    if (imageFields().some(field => layerImage(p, field))) dependencies.add('装饰图')
     for (const target of BIND_TARGETS) {
       const binding = p.motion?.bindings[target.name]
       if (binding?.source === 'volume') requires.add('volume')
@@ -176,5 +177,5 @@ export function overrideFields(doc: LayoutDocument, fields: Property[], value?: 
 }
 
 export function imageDefault(entries: Entry[], field: ImageField) {
-  return entries.find(e => e[0].toLowerCase() === field.toLowerCase())?.[2].toLowerCase().replace(/\.png$/, '')
+  return artworkStem(entries.find(e => e[0].toLowerCase() === field.toLowerCase())?.[2] ?? '') || undefined
 }

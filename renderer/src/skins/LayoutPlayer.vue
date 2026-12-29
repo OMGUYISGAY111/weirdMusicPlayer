@@ -8,7 +8,7 @@ import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
 import { caption } from './textBindings'
 import { resolveState, statePosition, type StateValues } from './states'
-import { isButtonArt, useArtwork } from './artwork'
+import { isButtonArt, isGif, useArtwork } from './artwork'
 import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinPart } from './layout'
 import { musicFrameKey, resolvePose } from './bindings'
@@ -52,7 +52,7 @@ const queuePanel = computed(() => {
 const splitVolume = computed(() => hasSeparateMute(props.layout))
 // 容器宽度是唯一缩放基准。命中区、圆角和文字都使用同一套设计坐标。
 const units = (value: number) => `${value / props.layout.width * 100}cqw`
-const mask = computed(() => props.layout.alphaClip ? art.value.background : undefined)
+const mask = computed(() => props.layout.alphaClip && !isGif(art.value.background) ? art.value.background : undefined)
 // 保持外层容器宽度作为 cqw 标尺，只有可见画布参与伸缩。
 const canvasSize = computed(() => {
   const size = fold.value
@@ -220,7 +220,7 @@ useLayoutSupply(props, features, visible, clipped)
         <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
         <span v-else-if="text" class="caption" :title="text"
           :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
-        <PositionMap v-if="!item.input && item.positionMap && art[item.positionMap]" :key="art[item.positionMap]" :fill="fill ?? item.colors?.FillColor"
+        <PositionMap v-if="!item.input && item.positionMap && art[item.positionMap] && !isGif(art[item.positionMap])" :key="art[item.positionMap]" :fill="fill ?? item.colors?.FillColor"
           :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
           :disabled="item.kind === 'progress' && !player.hasDuration"
           @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />

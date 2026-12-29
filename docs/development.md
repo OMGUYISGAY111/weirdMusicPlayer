@@ -56,6 +56,8 @@ dotnet run --project tools/playback-check -c Release -- desktop
 
 只检查桌面浮动设置与高画布缩放时使用环境变量 `MP_CHECK_FLOAT=1`。验证普通模式边角缩放、移动边界、双击复位、桌面设置平移和原生命中、54% 到 62% 的实际高度、设置卡片高度、滑杆上限、工具条与更多菜单命中，结束后清除该变量。
 
+只检查 GIF 时，在桌面测试命令前设置 `$env:MP_CHECK_GIF='1'`，结束后运行 `Remove-Item Env:MP_CHECK_GIF`。测试模拟选择文件，在 Windows 客户端中换图、撤销、重做、批量导入和保存。重开后对按钮截图取样，检查两帧颜色，再封装组件并插入另一款皮肤，核对原始字节和文件名。
+
 只检查布局组件时，在上面的桌面测试命令前设置 `$env:MP_CHECK_COMPONENTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_COMPONENTS`。测试检查层级 0 筛选和保存重开，并用机械音量表检查父层被筛掉时的子层定位与拖动、整体拖动、单选子层、移动轴心、选回父层和撤销。还会在临时皮肤中封装旋钮，再向已有同名图片的另一款皮肤插入两次，检查 PNG 像素、原文件、删除本机模板后的参数恢复和保存重开。与浏览器 `--skin-components` 共用[旋钮配置](../tools/ui-check/component-knob.ini)。
 
 同一命令还会验证旧模板迁移、内置组件预览、首次导入、同版本副本、更新与降级、无效包拒绝和库中原件删除后的实例恢复。桌面测试使用真实 CEF 界面和宿主组件库，模拟文件选择对话框的返回值，交给 [ComponentChecks](../tools/playback-check/ComponentChecks.cs) 读写实际归档。`artifacts/ui-check` 下生成资源库和导入预览截图、`机械音量旋钮.mpcomponent` 示例。手动检查原生对话框时，从布局编辑器的组件资源库导出到库外，再分别取消和确认导入，核对文件位置和库中条目。

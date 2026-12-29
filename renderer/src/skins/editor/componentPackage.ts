@@ -3,7 +3,7 @@ import type { FeatureMap } from '@/features/registry'
 import { exposures } from '../components'
 import { imageFields, isDecoration, layerImage, repeatablePart, type SkinPart } from '../layout'
 import { canvasBox } from '../layoutGeometry'
-import { decodeArtwork } from '../artwork'
+import { artworkStem, decodeArtwork, inlineArtwork, isGif } from '../artwork'
 import type { SkinAssets } from '../external'
 import { capabilities, instanceFields, overrideFields } from './componentParts'
 import { packageImages, parseTemplate, type SavedTemplate } from './componentTemplates'
@@ -45,7 +45,7 @@ function inspectIni(ini: string, entries: FeatureMap) {
   if (fields.length !== count || (count && !root.component)) throw Error('存在未支持的对外属性或缺少组件声明。')
   if (fields.length) {
     for (const field of fields) {
-      if (field.type === 'image' && field.initial && !isDecoration(field.initial.toLowerCase().replace(/\.png$/, '')))
+      if (field.type === 'image' && field.initial && !isDecoration(artworkStem(field.initial)))
         throw Error('无效的默认图片 ' + field.initial)
     }
     parseTemplate(overrideFields(doc, fields), true)
@@ -62,7 +62,8 @@ export function inspectPackage(pack: ComponentPackage, entries: FeatureMap) {
   const check = inspectIni(ini, entries)
   const { template, info, provides } = check
   for (const key of template.images) {
-    if (!pictures[key]?.startsWith('data:image/png;base64,')) throw Error('缺少图片 ' + key + '.png')
+    if (!inlineArtwork(pictures[key])) throw Error('缺少图片 ' + key)
+    if (isGif(pictures[key]) && template.items.some(p => p.positionMap === key)) throw Error('灰度位置图需要 PNG')
   }
   for (const key of Object.keys(pictures))
     if (!isDecoration(key) || !template.images.has(key)) throw Error('组件包含未使用的素材 ' + key)

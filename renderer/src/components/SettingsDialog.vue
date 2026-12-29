@@ -383,11 +383,11 @@ onBeforeUnmount(() => {
               <label class="settings-check">
                 <input class="skin-preview" type="checkbox" :checked="catalog.preview" :disabled="catalog.switchingPreview"
                   @change="catalog.togglePreview" />
-                <span>制作模式 · 保存 skin.ini、skin.css 或 PNG 后自动刷新</span>
+                <span>制作模式 · 保存 skin.ini、skin.css 或 PNG/GIF 后自动刷新</span>
               </label>
               <p class="settings-hint">{{ catalog.preview
                 ? '关闭设置后仍会自动刷新，重启播放器后关闭。配置提示显示在这里。'
-                : '每款皮肤建一个子文件夹，放入 PNG、skin.ini 或 skin.css 后刷新。在 [Window] 里设置画布宽高可自定义布局。' }}</p>
+                : '每款皮肤建一个子文件夹，放入 PNG/GIF、skin.ini 或 skin.css 后刷新。在 [Window] 里设置画布宽高可自定义布局。' }}</p>
               <p v-if="folderError" class="settings-banner warn" role="alert">无法打开皮肤目录。</p>
               <p v-if="settings.selectedSkinId !== settings.mainSkin.id && !catalog.scanning" class="settings-banner warn">
                 已选皮肤暂不可用，正在使用默认皮肤。恢复文件后刷新即可。

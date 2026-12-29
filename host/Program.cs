@@ -189,6 +189,7 @@ internal static class Program
             SchemeName = SkinLibrary.Scheme,
             DomainName = SkinLibrary.Domain,
             SchemeHandlerFactory = options.Skins,
+            IsFetchEnabled = true,
             IsStandard = true,
             IsSecure = true,
             IsCorsEnabled = true,

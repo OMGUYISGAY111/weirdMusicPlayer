@@ -90,7 +90,7 @@
 | 45 | 复制文本 | `renderer/src/lib/clipboard.ts` 的 `copyText` 处理剪贴板和兼容回退 | 1 处实现 | ✅ 已收编 |
 | 46 | 皮肤音乐响应 | `renderer/src/playback/music.ts` 的 `MUSIC_CHANNEL_NAMES` 派生 `MUSIC_CHANNELS` 和绑定来源，`musicSource` 与 `createMeter` 分析信号，`skins/skinCss.ts` 的 `useSkinCss` 按需供给 CSS、可视化与绑定 | 1 处分析 | ✅ 已收编 |
 | 47 | 皮肤布局编辑 | `renderer/src/skins/layoutEdit.ts` 的 `dragBox`、`dragCanvas` 计算控件与画布边界，`placePart` 和 `stretchContainer` 统一平移与子树缩放，`editSection` 和 `removeLayers` 按 `readSections` 行号回写属性和删除子树，`layout.ts` 的 `isLayerSection` 区分图层和全局区块，`components/SkinLayoutEditor.vue` 管理选中项、层级筛选（`filterLevel`）与属性修改、保存，`skins/editor/useLayoutCanvas.ts` 管理重叠轮选（`hitStack`）、对齐线（`alignBox`）、画布缩放、拖动、框选和键盘微调，`components/skin-editor/SkinLayerTree.vue` 维护图层列表折叠状态（`collapsedLayers`），`skins/editor/useLayoutDocument.ts` 管理草稿、图片差异和撤销历史，`skins/editor/useNumberDrag.ts` 管理数值横拖，`host/HostApi.cs` 的 `WrapEditorPointer` 只在屏幕外沿换边 | 复用 `LAYOUT_PARTS`、`parseLayout` 和模拟播放 | ✅ 已收编 |
-| 48 | 图层换图 | `renderer/src/skins/layoutEdit.ts` 的 `imageSlots` 从 `PART_DEFINITIONS` 和 `buttonKeys` 派生图片用途，`slotAsset` 解析实际素材，`skins/artwork.ts` 的 `readPng` 和 `decodeArtwork` 负责单图、批量导入与解码，`host/SkinLibrary.cs` 的 `ReadEdits` 校验图片变更 | 复用扫描名单和布局保存 | ✅ 已收编 |
+| 48 | 图层换图 | `renderer/src/skins/layoutEdit.ts` 的 `imageSlots` 从 `PART_DEFINITIONS` 和 `buttonKeys` 派生图片用途，`slotAsset` 解析实际素材，`skins/artwork.ts` 的 `readArtwork` 和 `decodeArtwork` 负责单图、批量导入与解码，`host/SkinLibrary.cs` 的 `ReadEdits` 校验图片变更，`host/SkinImage.cs` 统一检查 PNG/GIF 的格式、尺寸和帧数 | 复用扫描名单和布局保存 | ✅ 已收编 |
 | 49 | 自由布局按钮点击补偿 | `renderer/src/skins/useLayoutTargets.ts` 的 `BUTTON_TARGET` 和 `fitButtonTargets` 按显示尺寸与相邻控件间距计算，`useLayoutTargets` 管理尺寸和容器裁切观察 | 1 处计算 | ✅ 已收编 |
 | 50 | 高清素材检查 | `renderer/src/skins/layoutEdit.ts` 的 `checkArtwork` 复用 `imageSlots`、`SkinView.vue` 的解码尺寸和 `layout.ts` 的 `PROGRESS_THUMB` | 1 处估算 | ✅ 已收编 |
 | 51 | 透明热区 | `renderer/src/skins/layout.ts` 的 `canHotspot` 和 `parseLayout` 校验控件，`useLayoutCanvas.ts` 框选并回写原区块，`LayoutLayer.vue` 隐藏视觉层 | 复用原按钮和滑杆 | ✅ 已收编 |
@@ -123,7 +123,7 @@
 | 78 | 皮肤文字样式与本机字体 | `skins/typography.ts` 的 `FONT_FIELDS`、`readTypography` 和 `fontStack` 定义属性、校验与回退，`host/HostApi.cs` 的 `ListFontFamilies` 读取 Windows 字体清单 | 图层和组件共用 `SkinFontPicker.vue`，速查表复用属性定义 | ✅ 已收编 |
 | 79 | 图层外观与公共属性输入 | `skins/propertyFields.ts` 的 `BASE_FIELDS`、`MOTION_FIELDS`、`SLIDER_COLORS` 和 `STATE_STYLE_FIELDS` 提供样式字段与数值范围，`skins/layout.ts` 的 `appearanceFields`、`partColorFields` 筛选图层可用项，`components/skin-editor/SkinPropertyInput.vue` 渲染通用输入 | 图层、组件、条件、绑定与速查表复用定义 | ✅ 已收编 |
 | 80 | 动态素材目录和图片分配 | `skins/layout.ts` 的 `isAssetPath`、`isDecoration` 校验目录键与旧装饰图，`skins/editor/componentTemplates.ts` 的 `nextDecoration` 和 `reservedImage` 分配独立图片。宿主在 `host/SkinLibrary.cs` 的 `AcceptImage` 和 `ImagePath` 复核文件和目录 | 扫描与写入共用约束，换图和组件插入共用分配 | ✅ 已收编 |
-| 81 | 组件资源库与离线分享 | `skins/editor/useComponentLibrary.ts` 管理本机索引、迁移和安装，`skins/editor/componentPackage.ts` 复用第 66、76 项检查布局、图片和能力，`host/ComponentLibrary.cs` 校验和读写归档 | `SkinComponentLibrary.vue` 共用模板插入，库与导出共用包格式 | ✅ 已收编 |
+| 81 | 组件资源库与离线分享 | `skins/editor/useComponentLibrary.ts` 管理本机索引、迁移和安装，`skins/editor/componentPackage.ts` 复用第 66、76 项检查布局、图片和能力，`host/ComponentLibrary.cs` 复用第 48 项校验图片并读写归档 | `SkinComponentLibrary.vue` 共用模板插入，库与导出共用包格式 | ✅ 已收编 |
 | 82 | Windows 发布与数据路径 | `host/MusicPlayer.Host.csproj` 声明发布名、版本和 Velopack 版本，`tools/make-package.ps1` 打包，`tools/Setup.cs` 选择安装路径，`host/DataLocation.cs` 管理启动器根目录、路径存档与便携数据 | 1 处发布配置和路径解析 | ✅ 已收编 |
 | 83 | 设置弹窗移动和尺寸 | `components/useSettingsWindow.ts` 的 `useSettingsWindow` 管理拖动、调整宽高与复位，`SettingsDialog.vue` 提供标题栏与边角 | 第 27 项同步位置，第 28 项固定工作区画布原点 | ✅ 已收编 |
 | 84 | 播放器更新 | `host/PlayerUpdates.cs` 负责更新源、下载、校验和重启，`renderer/src/stores/settings.ts` 保存启动检查偏好并供设置页和入口共用状态 | 1 处更新流程 | ✅ 已收编 |
@@ -185,7 +185,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 30、31 皮肤目录与视图分派。PLAYER_SKINS 仅供 registry、types 和 catalog 使用。
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'PLAYER_SKINS','type SkinId =','function isSkinId','const useSkinCatalog','const selectedSkinId','skin\.kind','<SkinView'
 # 32、33 外部皮肤扫描、图片和配置
-Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class SkinLibrary','"Skins"','"skin\.ini"','ListSkins\('
+Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class SkinLibrary','class SkinImage','"Skins"','"skin\.ini"','ListSkins\('
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const ASSET_KEYS','function parseSkinFolders','function useArtwork','host\.listSkins\(','image\.decode\('
 # 34 外部皮肤配色
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COLOR_KEYS','type SkinColors','const skinStyle','OverlayOpacity'
@@ -285,7 +285,7 @@ rg -n 'class PlayerUpdates|const string Feed =|function initUpdates\(|function t
 # 82 发布入口与数据路径
 rg -n 'class Setup : Form|ReleaseName>|VelopackApp.Build|static string (ConfigPath|LaunchRoot|PortableDataPath)|--packId' host tools/make-package.ps1 tools/Setup.cs
 # 80 动态素材和目录
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function isAssetPath\(','function isDecoration\(','function assetKeys\(','function nextDecoration\(','function reservedImage\(','function readPng\(','const DECORATIONS ='
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function isAssetPath\(','function isDecoration\(','function assetKeys\(','function nextDecoration\(','function reservedImage\(','function readArtwork\(','const DECORATIONS ='
 Get-Content host/SkinLibrary.cs | Select-String -Pattern 'bool AcceptImage\(','string ImagePath\(','bool SafeStem\(','const int IniLimit'
 ```
 

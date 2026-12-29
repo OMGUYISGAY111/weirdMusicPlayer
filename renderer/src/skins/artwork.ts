@@ -13,7 +13,7 @@ export function buttonKeys(name: ButtonArt) {
   return { normal: name, hover: `${name}-hover`, pressed: `${name}-pressed` } as const
 }
 export const BUTTON_ASSETS = buttons.flatMap(name => Object.values(buttonKeys(name)))
-export type ArtworkSizes = Partial<Record<keyof SkinAssets, { width: number; height: number }>>
+export type ArtworkSizes = Partial<Record<keyof SkinAssets, { width: number; height: number; file?: string }>>
 
 export async function decodeArtwork(url: string, mask = false) {
   const image = new Image()
@@ -23,23 +23,49 @@ export async function decodeArtwork(url: string, mask = false) {
   return image
 }
 
-// 单图换图和素材库批量导入执行相同的尺寸检查与真实解码。
-export async function readPng(png: File) {
+export const PNG_ACCEPT = '.png,image/png'
+export const ARTWORK_ACCEPT = PNG_ACCEPT + ',.gif,image/gif'
+export const isGif = (url?: string) => !!url && (url.startsWith('data:image/gif;base64,') || url.endsWith('.gif'))
+export const artworkFile = (key: string, url?: string) => key + (isGif(url) ? '.gif' : '.png')
+export const artworkStem = (name: string) => name.toLowerCase().replace(/\.(png|gif)$/, '')
+export const isArtworkUrl = (url: string) => /^skin:\/\/images\/[0-9a-f]{64}(?:\.gif)?$/.test(url)
+export const inlineArtwork = (data: unknown) =>
+  typeof data === 'string' && /^data:image\/(?:png|gif);base64,/.test(data)
+
+function dataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
+}
+
+// GIF 必须保留原始帧，不能通过 canvas 转存。
+export async function gifData(url: string) {
+  if (!isArtworkUrl(url) || !isGif(url)) throw Error('无效的 GIF 素材地址')
+  const response = await fetch(url)
+  const blob = await response.blob()
+  if (!response.ok || blob.type !== 'image/gif') throw Error('无法读取 GIF 素材，请刷新皮肤。')
+  return dataUrl(blob)
+}
+
+export async function readArtwork(file: File, pngOnly = false) {
   try {
-    if (png.size > 8 * 1024 * 1024) throw new Error()
-    const bytes = new DataView(await png.slice(0, 24).arrayBuffer())
-    if (bytes.getUint32(0) !== 0x89504e47 || bytes.getUint32(4) !== 0x0d0a1a0a ||
-        bytes.getUint32(16) > 4096 || bytes.getUint32(20) > 4096) throw new Error()
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = reject
-      reader.readAsDataURL(png.slice(0, png.size, 'image/png'))
-    })
+    if (file.size > 8 * 1024 * 1024) throw new Error()
+    const bytes = new DataView(await file.slice(0, 24).arrayBuffer())
+    const gif = bytes.getUint32(0) === 0x47494638 && [0x3761, 0x3961].includes(bytes.getUint16(4))
+    if (gif) {
+      if (pngOnly || (await file.slice(-1).text()) !== ';') throw new Error()
+    } else if (bytes.getUint32(0) !== 0x89504e47 || bytes.getUint32(4) !== 0x0d0a1a0a) throw new Error()
+    const width = gif ? bytes.getUint16(6, true) : bytes.getUint32(16)
+    const height = gif ? bytes.getUint16(8, true) : bytes.getUint32(20)
+    if (!width || !height || width > 4096 || height > 4096) throw new Error()
+    const data = await dataUrl(file.slice(0, file.size, gif ? 'image/gif' : 'image/png'))
     await decodeArtwork(data)
     return data
   } catch {
-    throw Error(png.name + ' 需要有效 PNG，最大 8 MiB、4096 × 4096。')
+    throw Error(file.name + ' 需要有效的 ' + (pngOnly ? 'PNG' : 'PNG 或 GIF') + '，最大 8 MiB、4096 × 4096。')
   }
 }
 

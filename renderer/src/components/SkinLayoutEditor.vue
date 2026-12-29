@@ -22,7 +22,7 @@ import SkinLayerTree from './skin-editor/SkinLayerTree.vue'
 import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
-import { readPng } from '@/skins/artwork'
+import { ARTWORK_ACCEPT, artworkFile, artworkStem, readArtwork } from '@/skins/artwork'
 import { useLayoutDocument } from '@/skins/editor/useLayoutDocument'
 import { musicFrameKey } from '@/skins/bindings'
 import type { MusicLevels } from '@/playback/music'
@@ -241,14 +241,14 @@ async function importPictures(event: Event) {
     if (files.reduce((total, file) => total + file.size, 0) > 64 * 1024 * 1024)
       throw Error('本批素材超过 64 MiB，请减少图片或压缩后导入。')
     for (const file of files) {
-      const stem = prefix + file.name.toLowerCase().replace(/\.png$/, '')
+      const stem = prefix + artworkStem(file.name)
       let key = stem
       for (let n = 2; ; n++) {
-        if (!isAssetPath(key)) throw Error('素材路径无效：' + key + '.png。请使用中英文、数字、短横线或下划线。')
+        if (!isAssetPath(key)) throw Error('素材路径无效：' + file.name + '。请使用中英文、数字、短横线或下划线。')
         if (!assets.value[key] && !pictures[key]) break
         key = stem + '-' + n
       }
-      pictures[key] = await readPng(file)
+      pictures[key] = await readArtwork(file)
     }
     change(current.text, selected.value, pictures)
     imported.value = '已导入 ' + files.length + ' 张，保存后写入 ' + prefix
@@ -272,7 +272,8 @@ function chooseImage(slot: Slot, data?: string, existing?: SkinPart['source'], t
         nextDecoration(base.assets ?? {}, pictures, reserved)
     }
     if (key && data && base.assets?.[key] !== data) pictures[key] = data
-    if (key !== old) text = editSection(current, target!.key, { [slot[0].toUpperCase() + slot.slice(1)]: key ? key + '.png' : '' })
+    if (key !== old || (key && artworkFile(key, data) !== artworkFile(key, assets.value[key])))
+      text = editSection(current, target!.key, { [slot[0].toUpperCase() + slot.slice(1)]: key ? artworkFile(key, data) : '' })
   } else if (!data || data === base.assets?.[slot]) delete pictures[slot]
   else pictures[slot] = data
   change(text, selected.value, pictures)
@@ -479,8 +480,8 @@ defineExpose({ requestClose })
           <label>assets/ 下的目录
             <input v-model="importFolder" placeholder="可选，如 knob" aria-label="素材子目录" />
           </label>
-          <input ref="importFiles" type="file" hidden multiple accept=".png,image/png" @change="importPictures" />
-          <button type="button" @click="importFiles?.click()">选择多张 PNG</button>
+          <input ref="importFiles" type="file" hidden multiple :accept="ARTWORK_ACCEPT" @change="importPictures" />
+          <button type="button" @click="importFiles?.click()">批量选择 PNG/GIF</button>
           <small>{{ imported || '同名自动编号。导入后可在「已有素材」中选用。' }}</small>
         </details>
       </SkinLayerTree>
@@ -737,7 +738,7 @@ defineExpose({ requestClose })
       <template v-else>
         <label v-if="!external && host.canSaveSkinLayout">副本名称<input v-model="folder" maxlength="80" :disabled="saving" /></label>
         <span role="status" :class="{ notice: message }">{{ message || (!host.canSaveSkinLayout ? '可复制 INI，直接保存需要新版客户端。'
-          : imageCount ? '将保存布局并写入 ' + imageCount + ' 张 PNG，同名图片会被替换。'
+          : imageCount ? '将保存布局并写入 ' + imageCount + ' 张图片，同名图片会被替换。'
           : isStarter ? (external ? '应用后将此皮肤转为自由布局，保留素材与 CSS。' : '先另存为独立皮肤，重新打开布局编辑器即可添加子皮肤。') : '只更新 skin.ini，保留素材与 CSS。') }}</span>
         <button v-if="doc" @click="copyIni">复制 INI</button>
         <button v-if="doc" class="save-layout" :disabled="!canSave" @click="save">{{ external ? '保存并应用' : '另存并应用' }}</button>

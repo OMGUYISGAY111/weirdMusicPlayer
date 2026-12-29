@@ -1,7 +1,7 @@
 import { exposures } from '../components'
 import { imageDefault } from './componentParts'
 import { artVariable } from '../skinCss'
-import { decodeArtwork } from '../artwork'
+import { artworkFile, artworkStem, decodeArtwork, gifData, inlineArtwork, isGif } from '../artwork'
 import { DECORATIONS, isDecoration, type Decoration, imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
 import { appendSection, layerPlacement, newLayerKey, sectionsFor, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
@@ -45,7 +45,7 @@ export function readTemplates(raw: string | null): SavedTemplate[] {
     typeof t.ini === 'string' && !Object.hasOwn(t, 'pack') &&
     (t.category === undefined || typeof t.category === 'string') &&
     (t.pictures === undefined || (t.pictures && typeof t.pictures === 'object' && !Array.isArray(t.pictures) &&
-      Object.values(t.pictures).every(url => typeof url === 'string' && url.startsWith('data:image/png;base64,'))))))
+      Object.values(t.pictures).every(inlineArtwork)))))
     throw new Error('本机组件模板格式错误')
   return saved
 }
@@ -105,13 +105,14 @@ export function captureTemplate(doc: LayoutDocument, root: SkinPart) {
   return ini
 }
 
-// 皮肤协议地址只在本次扫描中有效。本机组件保存 PNG 像素，不持有源皮肤路径。
+// 皮肤协议地址只在本次扫描中有效。本机组件保存图片数据，不持有源皮肤路径。
 export async function packageImages(template: Template, assets: SkinAssets) {
   const pictures: SkinAssets = {}
   for (const key of template.images) {
     const url = assets[key]
-    if (!url) throw Error('找不到 ' + key + '.png')
-    if (url.startsWith('data:image/png;base64,')) pictures[key] = url
+    if (!url) throw Error('找不到 ' + key + '.png 或 .gif')
+    if (inlineArtwork(url)) pictures[key] = url
+    else if (isGif(url)) pictures[key] = await gifData(url)
     else {
       const image = await decodeArtwork(url, true)
       const canvas = document.createElement('canvas')
@@ -128,7 +129,7 @@ export function reservedImage(doc: LayoutDocument, css: string | undefined, id: 
   return css?.includes(artVariable(id)) || [...doc.sections].some(([key, section]) => {
     const defaults = exposures(section)
     return imageFields().some(field => imageDefault(defaults, field) === id ||
-      ((key !== layer || field !== slot) && section.entries.get(field.toLowerCase())?.value.toLowerCase().replace(/\.png$/, '') === id))
+      ((key !== layer || field !== slot) && artworkStem(section.entries.get(field.toLowerCase())?.value ?? '') === id))
   })
 }
 
@@ -147,11 +148,11 @@ export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefine
   const remap = new Map<string, string>()
   for (const image of images) {
     if (!pictures) {
-      if (!assets[image]) throw new Error('请先为当前皮肤准备 ' + image + '.png')
+      if (!assets[image]) throw new Error('请先为当前皮肤准备 ' + image + '.png 或 .gif')
       continue
     }
     const data = pictures[image]
-    if (typeof data !== 'string' || !data.startsWith('data:image/png;base64,')) throw Error('组件素材缺失或无效')
+    if (!inlineArtwork(data)) throw Error('组件素材缺失或无效')
     const key = nextDecoration(assets, additions, k => reservedImage(doc, css, k))
     additions[key] = data
     remap.set(image, key)
@@ -173,9 +174,12 @@ export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefine
       for (const field of imageFields()) {
         const key = sections.get(part.key)!.entries.get(field.toLowerCase())?.key
         const image = layerImage(part, field)
-        if (key && image) patch[key] = remap.get(image)! + '.png'
+        if (key && image) patch[key] = artworkFile(remap.get(image)!, pictures?.[image])
         const initial = imageDefault(defaults, field)
-        if (initial && remap.has(initial)) defaults.find(e => e[0].toLowerCase() === field.toLowerCase())![2] = remap.get(initial)! + '.png'
+        if (isDecoration(initial) && remap.has(initial)) {
+          const entry = defaults.find(e => e[0].toLowerCase() === field.toLowerCase())!
+          entry[2] = artworkFile(remap.get(initial)!, pictures?.[initial])
+        }
       }
       if (defaults.length) patch[sections.get(part.key)!.entries.get('expose')!.key] = JSON.stringify(defaults)
     }

@@ -4,7 +4,7 @@ import { MAIN_SKIN } from './types'
 import type { ExternalSkinDefinition, ExternalSkinId, Skin, SkinFamily } from './types'
 import { DECORATIONS, isAssetPath, type AssetPath, imageFields, layerImage, isHexColor, parseLayout } from './layout'
 import { compileSkinCss } from './skinCss'
-import { BUTTON_ASSETS } from './artwork'
+import { BUTTON_ASSETS, isArtworkUrl, isGif } from './artwork'
 
 export const ASSET_KEYS = [
   ...BUTTON_ASSETS,
@@ -118,7 +118,7 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
     const assets: SkinAssets = {}
     for (const name of assetKeys(folder.assets)) {
       const url = folder.assets[name]
-      if (/^skin:\/\/images\/[0-9a-f]{64}$/.test(url)) assets[name] = url
+      if (isArtworkUrl(url)) assets[name] = url
     }
     if (!Object.keys(assets).length && !folder.ini && !folder.css) return
     const colors: SkinColors = {}
@@ -140,11 +140,13 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
       const layout = parseLayout(sections, warn, family)
       if (layout) {
         definition.layout = layout
+        if (layout.alphaClip && isGif(assets.background)) warn('GIF 背景不参与异形裁切，已回退为矩形')
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
         for (const item of layout.items) {
           for (const field of imageFields()) {
             const key = layerImage(item, field)
-            if (key && !assets[key]) warn(`${sections.get(item.key)!.at(field.toLowerCase())} 找不到可用的 ${key}.png`)
+            if (field === 'positionMap' && key && isGif(assets[key])) warn('灰度位置图只支持 PNG，已忽略 ' + key + '.gif')
+            if (key && !assets[key]) warn(`${sections.get(item.key)!.at(field.toLowerCase())} 找不到可用的 ${key}.png 或 .gif`)
           }
         }
       }

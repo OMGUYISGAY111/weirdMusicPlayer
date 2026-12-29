@@ -274,6 +274,31 @@ test('五图机械旋钮连续插入两份，图片独立，跳过已有文件�
   assert.equal(draft.edits.value['assets/art-13'], pictures['assets/knob/light'])
 })
 
+test('GIF 保留原图、条件图、按钮状态及组件重映射后缀，灰度采样仍只接受 PNG', async () => {
+  const { stateChanges } = await vite.ssrLoadModule('/src/skins/states.ts')
+  const { packageImages } = await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')
+  const gif = url + '.gif'
+  const assets = { background: gif, 'play-hover': gif, 'assets/lamp': gif, 'art-1': url }
+  const layer = '[Image.x]\nSource=Assets/Lamp.GIF\nState1When=Muted\nState1Source=art-1.png'
+  const parse = ini => parseSkinFolders({ folders: [{ name: '灯', ini: templateBase + ini, assets }], warnings: [] })
+  const { definitions, issues } = parse(layer)
+  assert.deepEqual(issues, [])
+  assert.deepEqual(definitions[0].assets, assets)
+  const image = definitions[0].layout.items.at(-1)
+  assert.equal(image.source, 'assets/lamp')
+  assert.equal(stateChanges([{ when: 'Muted', values: { Source: image.source } }], assets).State1Source, 'assets/lamp.gif')
+  const template = parseTemplate(layer)
+  const pictures = { 'assets/lamp': 'data:image/gif;base64,R0lG', 'art-1': 'data:image/png;base64,iVBO' }
+  assert.deepEqual(await packageImages(template, pictures), pictures)
+  const { text, additions } = insertTemplate(layoutDocument(templateBase), undefined, assets, template, pictures)
+  const item = layoutDocument(text).layout.items.at(-1)
+  assert.equal(additions[item.source], pictures['assets/lamp'])
+  assert.ok(text.includes(item.source + '.gif'))
+  assert.ok(text.includes(item.states[0].values.Source + '.png'))
+  assert.match(parse('[Volume]\nPositionMap=assets/lamp.png').issues.join(), /灰度位置图只支持 PNG/)
+  assert.throws(() => layoutDocument(templateBase + '[Volume]\nPositionMap=assets/lamp.gif'), /positionmap/i)
+})
+
 test('目录素材用于普通图、条件图、灰度图、收起图和速查表，拒绝非法路径及宿主外地址', async () => {
   const { referenceSections } = await vite.ssrLoadModule('/src/skins/reference.ts')
   const { artVariable } = await vite.ssrLoadModule('/src/skins/skinCss.ts')

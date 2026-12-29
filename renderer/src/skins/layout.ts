@@ -1,3 +1,4 @@
+import { artworkStem } from './artwork'
 import { BASE_FIELDS, NUMERIC_FIELDS, SLIDER_COLORS } from './propertyFields'
 import { readTypography, type Typography } from './typography'
 import { exposures, readComponent, type ComponentInfo } from './components'
@@ -141,7 +142,7 @@ export const DECORATIONS = ['art-1', 'art-2', 'art-3', 'art-4', 'art-5', 'art-6'
 export type AssetPath = `assets/${string}`
 export type Decoration = typeof DECORATIONS[number] | AssetPath
 
-// 素材键统一省去 .png，使用小写和正斜杠。宿主在文件系统边界独立复核。
+// 素材键统一省去图片扩展名，使用小写和正斜杠。宿主在文件系统边界独立复核。
 export function isAssetPath(key: string): key is AssetPath {
   if (!key.startsWith('assets/') || key.length > 160) return false
   const parts = key.split('/')
@@ -412,7 +413,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (!warn) f.invalid('textbind', reason)
       else warn(`${f.values.at('textbind')} TextBind ${reason}，已忽略`)
     }
-    const src = f.values.get('source')?.toLowerCase().replace(/\.png$/, '')
+    const src = artworkStem(f.values.get('source') ?? '') || undefined
     const hotspot = f.flag('hotspot', false)
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
     const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : isDecoration(src) ? src : undefined
@@ -443,7 +444,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       x: closedX ? f.number('closedx', crop ? -MAX_LAYOUT_SIZE : 0, crop ? area.width : area.width - box.width) : x,
       y: closedY ? f.number('closedy', crop ? -MAX_LAYOUT_SIZE : 0, crop ? area.height : area.height - box.height) : y,
     } : undefined
-    const alternate = target && f.values.get('closedsource')?.toLowerCase().replace(/\.png$/, '')
+    const alternate = target && (artworkStem(f.values.get('closedsource') ?? '') || undefined)
     const closedSource = isDecoration(alternate) ? alternate : undefined
     if (alternate && !closedSource) f.invalid('closedsource')
     const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined

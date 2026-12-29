@@ -4,6 +4,37 @@ using MusicPlayer.Host;
 
 internal static partial class DesktopChecks
 {
+    private static void CheckGifFiles(string folder, byte[] bytes, string background)
+    {
+        const string key = "play";
+        const string ini = "[Play]";
+        var library = new SkinLibrary(Path.Combine(folder, "换图测试"));
+        string Edit(string original, string data) =>
+            JsonSerializer.Serialize(new[] { new { Key = key, Original = original, Data = data } });
+        library.Scan(key);
+        var gif = SkinImage.Prefix("play.gif") + Convert.ToBase64String(bytes);
+        Check(library.SaveLayout("动图", true, "", ini, Edit("", gif)) == "", "新建皮肤可写入 GIF");
+        var original = library.Scan(key).Folders.Single().Assets[key];
+        var dir = Path.Combine(library.EnsureFolder(), "动图");
+        var pngPath = Path.Combine(dir, "play.png");
+        var gifPath = Path.Combine(dir, "play.gif");
+        File.Copy(background, pngPath);
+        var png = SkinImage.Prefix(pngPath) + Convert.ToBase64String(File.ReadAllBytes(pngPath));
+        var scan = library.Scan(key);
+        Check(!SkinImage.IsGif(scan.Folders.Single().Assets[key]) && scan.Warnings.Any(w => w.Contains("同名"))
+            && library.SaveLayout("动图", false, ini, ini, Edit(original, png)) != ""
+            && File.ReadAllBytes(gifPath).SequenceEqual(bytes), "同名 PNG 优先且冲突时保留两个文件");
+        File.Delete(pngPath);
+        Check(library.SaveLayout("动图", false, ini, ini, Edit(original, png)) == "" &&
+            !File.Exists(gifPath) && File.Exists(pngPath), "GIF 可以换回 PNG");
+        var large = bytes.ToArray();
+        large[6] = large[8] = 1;
+        large[7] = large[9] = 16;
+        Check(SkinImage.Pixels(gifPath, bytes) == 2 && SkinImage.Pixels(pngPath, bytes) == 0 &&
+            SkinImage.Pixels(gifPath, bytes[..^1]) == 0 && SkinImage.Pixels(gifPath, large) == 0,
+            "按帧统计像素并拒绝伪装、截断、尺寸超限的 GIF");
+    }
+
     // 仅替代交互式文件选择。读写归档、重新安装及非法文件检查都走正式宿主。
     private static string CheckComponentArchive(string profile, string json)
     {

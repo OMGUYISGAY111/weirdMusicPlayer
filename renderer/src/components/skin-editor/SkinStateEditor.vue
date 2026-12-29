@@ -38,7 +38,7 @@ function add(event: Event) {
   if (!when) return
   select.value = ''
   current.value = rules.value.length
-  emit('patch', stateChanges([...rules.value, { when, index: STATE_SLOTS[current.value], values: {} }]))
+  emit('patch', stateChanges([...rules.value, { when, index: STATE_SLOTS[current.value], values: {} }], assets))
 }
 function move(delta?: number) {
   const list = [...rules.value]
@@ -46,7 +46,7 @@ function move(delta?: number) {
   const [rule] = list.splice(i, 1)
   if (delta) list.splice(i + delta, 0, rule)
   current.value = Math.max(0, Math.min(list.length - 1, i + (delta ?? 0)))
-  emit('patch', stateChanges(list))
+  emit('patch', stateChanges(list, assets))
 }
 function patch(field: StateField | 'When', value: string) {
   emit('patch', { [stateKey(selected.value.index, field)]: value })

@@ -1,3 +1,4 @@
+import { artworkFile } from './artwork'
 import type { FeatureMap } from '@/features/registry'
 import { componentProviders } from './components'
 import { BASE_FIELDS, fieldHint } from './propertyFields'
@@ -42,7 +43,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
   const sections = [
     {
       title: 'CSS 变量', css: true,
-      note: '在属性值中使用 var()。音乐信号为 0–1，暂停、静音或开启减少动态效果时归零。配色和 PNG 见「配色与图片」。',
+      note: '在属性值中使用 var()。音乐信号为 0–1，暂停、静音或开启减少动态效果时归零。配色和图片见「配色与图片」。',
       rows: [
         ...Object.entries(PLAYBACK_VARIABLES).map(([key, { hint }]) => variable(key, hint)),
         variable(DRAWER_PROGRESS, '当前图层的分组行程 · 0 收起，1 展开，拖动时连续变化。需设置收起坐标才能全程显示。', ', 0'),
@@ -134,7 +135,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
     },
     {
       title: '条件属性', css: false,
-      note: `单层最多 ${STATE_SLOTS.length} 条。编号小的优先，每个属性独立判断。条件图片可用 assets/ 子目录下的 PNG 或原有装饰图。状态位移移动点击区。`,
+      note: `单层最多 ${STATE_SLOTS.length} 条。编号小的优先，每个属性独立判断。条件图片可用 assets/ 子目录下的 PNG/GIF 或原有装饰图。状态位移移动点击区。`,
       rows: [
         entry('State1When=Muted', '静音时应用第一条，可换用「条件」中的名称'),
         ...stateFields.map(field => entry(stateKey(1, field) + '=', STATE_FIELDS[field])),
@@ -157,7 +158,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
     },
     {
       title: '自定义组件', css: false,
-      note: '在同一父级按 Ctrl 多选或 Shift 连选，右键组合为组件。勾选对外属性和功能，保存后从「＋ 添加组件 → 我的组件」插入。引用的装饰图 PNG 随组件保存在本机，CSS 由目标皮肤提供。',
+      note: '在同一父级按 Ctrl 多选或 Shift 连选，右键组合为组件。勾选对外属性和功能，保存后从「＋ 添加组件 → 我的组件」插入。引用的装饰图 PNG/GIF 随组件保存在本机，CSS 由目标皮肤提供。',
       rows: [
         entry('LocalState=1\nComponentName=机械音量旋钮\nCategory=控制器', '写在容器中。各实例的内部图层、局部坐标和状态独立。'),
         ...componentProviders(features).map(p => entry('Provides=' + p.key,
@@ -213,7 +214,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         ...[...FONT_FIELDS, ...BASE_FIELDS].map(f => entry(f.key + '=' + f.example, fieldHint(f))),
         ...textSources.map(key => entry('TextBind=' + key, '文本图层 · ' + TEXT_SOURCES[key].name + '，无数据时显示 Text')),
         entry('Source=art-1.png', '图片图层 · 原有装饰图仍可使用'),
-        entry('Source=assets/knob/base.png', '独立素材 · 皮肤目录内 PNG，使用 / 分隔，支持中文、英文字母、数字、下划线和短横线。状态图、收起图与灰度图也可使用。'),
+        entry('Source=assets/knob/base.png', '独立素材 · 皮肤目录内 PNG/GIF，使用 / 分隔，支持中文、英文字母、数字、下划线和短横线。状态图、收起图均可使用，灰度图仅限 PNG。'),
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
@@ -238,7 +239,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       note: '配色取自 [Colors]。图片用在 background-image 等属性里，只有成功解码的素材才会发布变量。',
       rows: [
         ...Object.entries(COLOR_VARIABLES).map(([key, name]) => variable(name, '[Colors] ' + key + (key === 'OverlayOpacity' ? ' · 百分比' : ' · 颜色'))),
-        ...keys.map(key => variable(artVariable(key), key + '.png · ' + (assets[key] ? '已提供' : '未提供'))),
+        ...keys.map(key => variable(artVariable(key), artworkFile(key, assets[key]) + ' · ' + (assets[key] ? '已提供' : '未提供'))),
       ],
     },
     {

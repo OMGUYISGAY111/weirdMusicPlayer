@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -16,7 +15,6 @@ internal sealed class ComponentLibrary(string userDataDir)
     private const int ManifestLimit = 16 * 1024;
     private const int PreviewLimit = 512 * 1024;
     private const int EntryLimit = 256;
-    private const string Prefix = "data:image/png;base64,";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -57,19 +55,22 @@ internal sealed class ComponentLibrary(string userDataDir)
         if (path == "preview.png") return PreviewLimit;
         // assets/ 内保留原始素材键，旧槽位与同名动态图片不能互相覆盖。
         if (path.StartsWith("assets/", StringComparison.Ordinal) && path == path.ToLowerInvariant() &&
-            (SkinLibrary.IsAssetFile(path[7..]) || Regex.IsMatch(path[7..], @"\Aart-[0-9]+\.png\z")))
-            return SkinLibrary.PngLimit;
+            (SkinLibrary.IsAssetFile(path[7..]) || Regex.IsMatch(path[7..], @"\Aart-[0-9]+\.(png|gif)\z")))
+            return SkinImage.Limit;
         throw new InvalidDataException("不允许的组件文件或路径：" + path[..Math.Min(160, path.Length)]);
     }
 
-    private static void Png(byte[] bytes, ref long pixels)
+    private static void ValidatePicture(string name, byte[] bytes, ref long pixels)
     {
-        Require(SkinLibrary.ValidPngHeader(bytes) && bytes.AsSpan(bytes.Length - 8, 4).SequenceEqual("IEND"u8), "无效的 PNG 或尺寸超过 4096。");
-        pixels += (long)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16)) * BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20));
-        Require(pixels <= 32 * 1024 * 1024, "图片解码总量超过 3200 万像素。");
+        var decoded = SkinImage.Pixels(name, bytes);
+        var gif = SkinImage.IsGif(name);
+        Require(decoded > 0 && (gif || bytes.AsSpan(bytes.Length - 8, 4).SequenceEqual("IEND"u8)), "无效的 PNG/GIF 或图片尺寸超限。");
+        pixels += decoded;
+        Require(pixels <= SkinImage.PixelLimit, "图片解码总量超过 33,554,432 像素。");
         using var input = new MemoryStream(bytes, false);
         using var image = Image.FromStream(input, false, true);
-        Require(image.RawFormat.Guid == System.Drawing.Imaging.ImageFormat.Png.Guid, "图片必须是 PNG。");
+        var format = gif ? System.Drawing.Imaging.ImageFormat.Gif : System.Drawing.Imaging.ImageFormat.Png;
+        Require(image.RawFormat.Guid == format.Guid, "图片格式与扩展名不符。");
     }
 
     private static string Revision(Stream file)
@@ -93,7 +94,7 @@ internal sealed class ComponentLibrary(string userDataDir)
         foreach (var entry in zip.Entries)
         {
             var name = entry.FullName;
-            Require(names.Add(name) && (entry.ExternalAttributes & 0xf0000000) is 0 or 0x80000000
+            Require(names.Add(name.StartsWith("assets/", StringComparison.Ordinal) ? name[..^4] : name) && (entry.ExternalAttributes & 0xf0000000) is 0 or 0x80000000
                 && (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) == 0, "组件包含重复文件、目录或链接。");
             Require(entry.Length > 0 && entry.Length <= Limit(name) && (total += entry.Length) <= SkinLibrary.AssetBudget,
                 "组件文件超限，解压总量最多 64 MiB。");
@@ -112,8 +113,8 @@ internal sealed class ComponentLibrary(string userDataDir)
             }
             else
             {
-                Png(bytes, ref pixels);
-                var data = Prefix + Convert.ToBase64String(bytes);
+                ValidatePicture(name, bytes, ref pixels);
+                var data = SkinImage.Prefix(name) + Convert.ToBase64String(bytes);
                 if (name == "preview.png") preview = data;
                 else pictures.Add(name[7..^4], data);
             }
@@ -150,14 +151,12 @@ internal sealed class ComponentLibrary(string userDataDir)
                 }
                 void Picture(string name, string data)
                 {
-                    Require(data.StartsWith(Prefix, StringComparison.Ordinal) && data.Length <= Prefix.Length + (Limit(name) + 2) / 3 * 4,
-                        "需要有效的 PNG 图片。");
-                    Add(name, Convert.FromBase64String(data[Prefix.Length..]));
+                    Add(name, SkinImage.Decode(name, data, Limit(name)));
                 }
                 Add("manifest.json", JsonSerializer.SerializeToUtf8Bytes(package.Manifest, Json));
                 Add("component.ini", Utf8.GetBytes(package.Ini));
                 if (package.Preview != null) Picture("preview.png", package.Preview);
-                foreach (var (key, data) in package.Pictures!) Picture($"assets/{key}.png", data);
+                foreach (var (key, data) in package.Pictures!) Picture($"assets/{key}{SkinImage.Extension(data)}", data);
             }
             Read(temp); // 完整回读、解码后才替换原件。
             File.Move(temp, path, overwrite);

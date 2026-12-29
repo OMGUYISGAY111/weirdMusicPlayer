@@ -774,6 +774,86 @@ internal static partial class DesktopChecks
             Check(await Js("Math.round(document.querySelector('.settings-card').getBoundingClientRect().height) === originalSizes[0]"), "换成小皮肤后设置窗口尺寸不变");
             return;
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_GIF") == "1")
+        {
+            // 红蓝两帧循环的 1×1 GIF。只模拟系统选文件，预览、保存、打包和重新插入走正式路径。
+            const string gif = "R0lGODlhAQABAIAAAP8AAAAA/yH/C05FVFNDQVBFMi4wAwEAAAAh+QQADwAAACwAAAAAAQABAAACAkQBACH5BAAPAAAALAAAAAABAAEAAAICTAEAOw==";
+            var bytes = Convert.FromBase64String(gif);
+            CheckGifFiles(folder, bytes, background);
+            var source = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "动图测试")).FullName;
+            var target = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "动图目标")).FullName;
+            File.WriteAllText(Path.Combine(target, "skin.ini"), "[Window]\nWidth=620\nHeight=200\n[Play]\n[More]\nX=550");
+            WritePng(Path.Combine(target, "art-1.png"), 8, 8, Color.Green);
+            var png = Path.Combine(source, "play.png");
+            var path = Path.Combine(source, "play.gif");
+            WritePng(png, 4, 4, Color.Green);
+            File.WriteAllText(Path.Combine(source, "skin.ini"),
+                "[Window]\nWidth=620\nHeight=200\n[Play]\nX=20\nY=20\n[More]\nX=550\n[Shape.light]\nX=120\nY=20\nWidth=64\nHeight=64\nSource=art-1.gif\n[Shape.pad]\nX=200\nY=20\nWidth=40\nHeight=40");
+            File.WriteAllBytes(Path.Combine(source, "art-1.gif"), bytes);
+            await SetUpInputs();
+            await Click(".refresh-skins");
+            await PickSkin("动图测试");
+            await Click(".edit-layout");
+            await Click("[data-layer=play]");
+            await Js($$"""
+                window.pickGif = (selector,name) => {
+                  const el = document.querySelector(selector + ' input[type=file]')
+                  const dt = new DataTransfer()
+                  dt.items.add(new File([Uint8Array.from(atob('{{gif}}'), c => c.charCodeAt(0))], name, {type:'image/gif'}))
+                  el.files = dt.files
+                  el.dispatchEvent(new Event('change',{bubbles:true}))
+                }
+                pickGif('.inspect .picture','play.gif')
+                """);
+            const string button = ".design .mp-play .mp-art-normal";
+            await Wait($"document.querySelector('{button}')?.src.startsWith('data:image/gif')");
+            await Click(".layout-editor .undo");
+            await Wait($"document.querySelector('{button}')?.naturalWidth === 4");
+            await Click(".layout-editor .redo");
+            await Wait($"document.querySelector('{button}')?.naturalWidth === 1");
+            await Js("pickGif('.asset-import','灯.GIF')");
+            await Wait("document.querySelector('.asset-import').textContent.includes('已导入 1')");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(!File.Exists(png) && File.ReadAllBytes(path).SequenceEqual(bytes) &&
+                File.ReadAllBytes(Path.Combine(source, "assets", "灯.gif")).SequenceEqual(bytes), "换图和批量导入保留原始 GIF");
+            await Click(".edit-layout");
+            await Wait($"document.querySelector('{button}')?.src.endsWith('.gif')");
+            bool red = false, blue = false;
+            for (var i = 0; i < 16 && !(red && blue); i++)
+            {
+                using var stream = new MemoryStream(await Screenshot(button));
+                using var frame = new Bitmap(stream);
+                var color = frame.GetPixel(frame.Width / 2, frame.Height / 2);
+                red |= color.R > color.B + 80;
+                blue |= color.B > color.R + 80;
+                await Task.Delay(65);
+            }
+            Check(red && blue, "重开后从播放按钮实际截图中读到 GIF 红蓝两帧");
+            await Click("[data-layer=\"shape.light\"]");
+            await Js("""document.querySelector('[data-layer="shape.pad"]').dispatchEvent(new MouseEvent('click',{shiftKey:true,bubbles:true}))""");
+            await Click(".layers .combine");
+            await Js("""inputValue('.package [name=componentName]', '动图组件')""");
+            await Click(".package .pack");
+            await Wait("!document.querySelector('.package[open]') || !!document.querySelector('.package [role=alert]')");
+            if (await Js("!!document.querySelector('.package[open]')"))
+                throw new Exception((await browser.EvaluateScriptAsync("document.querySelector('.package [role=alert]').innerText")).Result?.ToString());
+            var pack = Directory.GetFiles(Path.Combine(form.Options.UserDataDir, "Components"), "*.mpcomponent")
+                .Select(file => ComponentLibrary.Read(file)).Single(p => p.Pictures?.ContainsKey("art-1") == true);
+            Check(pack.Pictures!["art-1"] == "data:image/gif;base64," + gif, "组件归档读回完整动图");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await PickSkin("动图目标");
+            await Click(".edit-layout");
+            await Wait("""!!document.querySelector('select.add option[value="custom:动图组件"]')""");
+            await Js("""inputValue('select.add', 'custom:动图组件', 'change')""");
+            await Wait("""!!document.querySelector('.design [data-part="shape.light"]')""");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(File.ReadAllBytes(Path.Combine(target, "art-2.gif")).SequenceEqual(bytes)
+                && File.ReadAllText(Path.Combine(target, "skin.ini")).Contains("art-2.gif"), "组件插入重新分配 GIF 文件名和内容");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_COMPONENTS") == "1")
         {
             await CheckComponents();
@@ -1961,7 +2041,7 @@ internal static partial class DesktopChecks
             await Click(".settings-close");
             if (hasDecoration) await Wait("document.querySelector('.decoration')?.naturalWidth > 0");
         }
-        async Task Capture(string name, string selector = ".css-editor, .layout-editor, .queue-dock [data-desktop-mask].layout-canvas")
+        async Task<byte[]> Screenshot(string selector)
         {
             var rect = (await browser.EvaluateScriptAsync($$"""
                 (() => {
@@ -1972,8 +2052,12 @@ internal static partial class DesktopChecks
                 """)).Result.ToString()!.Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             var result = await devTools.Page.CaptureScreenshotAsync(clip: new CefSharp.DevTools.Page.Viewport
                 { X = rect[0], Y = rect[1], Width = rect[2], Height = rect[3], Scale = 1 / rect[4] });
+            return result.Data;
+        }
+        async Task Capture(string name, string selector = ".css-editor, .layout-editor, .queue-dock [data-desktop-mask].layout-canvas")
+        {
             Directory.CreateDirectory("artifacts/ui-check");
-            File.WriteAllBytes($"artifacts/ui-check/{name}.png", result.Data);
+            File.WriteAllBytes($"artifacts/ui-check/{name}.png", await Screenshot(selector));
         }
         async Task<bool> InRegion(double x, double y)
         {

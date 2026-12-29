@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { readPng } from '@/skins/artwork'
+import { ARTWORK_ACCEPT, PNG_ACCEPT, artworkFile, isGif, readArtwork } from '@/skins/artwork'
 import type { SkinAssets } from '@/skins/external'
 import { PART_DEFINITIONS, isDecoration, type SkinLayout, type ImageSlot, type SkinPart } from '@/skins/layout'
 import { imageSlots, isImageField, slotAsset, type Slot } from '@/skins/layoutEdit'
@@ -32,9 +32,13 @@ const canRestore = computed(() => {
 const inherited = computed(() => slot.value === 'closedSource' && !key.value ? props.item?.source : undefined)
 const previewKey = computed(() => key.value ?? inherited.value)
 const image = computed(() => previewKey.value && props.assets[previewKey.value])
-const choices = computed(() => Object.entries(props.assets).filter((pair): pair is [string, string] => !!pair[1]))
+const pngOnly = computed(() => slot.value === 'positionMap')
+const choices = computed(() => Object.entries(props.assets).filter((pair): pair is [string, string] =>
+  !!pair[1] && (!pngOnly.value || !isGif(pair[1]))))
 const query = ref('')
-const matches = computed(() => choices.value.filter(([name]) => (name + '.png').includes(query.value.toLowerCase().trim())))
+const prompt = computed(() => pngOnly.value ? '选择 PNG' : '选择 PNG/GIF')
+const matches = computed(() => choices.value.filter(([name, url]) =>
+  artworkFile(name, url).includes(query.value.toLowerCase().trim())))
 function useExisting(name: string, url: string) {
   const src = isDecoration(name) ? name : undefined
   query.value = ''
@@ -43,13 +47,13 @@ function useExisting(name: string, url: string) {
 }
 async function load(event: Event) {
   const input = event.target as HTMLInputElement
-  const png = input.files?.[0]
+  const selected = input.files?.[0]
   input.value = ''
-  if (!png) return
+  if (!selected) return
   const target = slot.value
   emit('reading', true)
   try {
-    const data = await readPng(png)
+    const data = await readArtwork(selected, pngOnly.value)
     emit('choose', target, data)
     gallery.value = false
   } catch (error) {
@@ -71,26 +75,26 @@ async function load(event: Event) {
     </select>
     <strong v-else>{{ slots[0][1] }}</strong>
     <div class="image-row">
-      <button class="thumbnail" :title="previewKey ? previewKey + '.png' : '选择 PNG'" @click="file?.click()">
+      <button class="thumbnail" :title="previewKey ? artworkFile(previewKey, image) : prompt" @click="file?.click()">
         <img v-if="image" :src="image" alt="当前图片" /><span v-else>＋</span>
       </button>
       <div>
-        <button class="pick-image" @click="file?.click()">选择 PNG</button>
+        <button class="pick-image" @click="file?.click()">{{ prompt }}</button>
         <button v-if="choices.length" class="toggle-gallery" :aria-expanded="gallery" @click="gallery = !gallery">已有素材 ({{ choices.length }})</button>
       </div>
     </div>
-    <input ref="file" type="file" hidden accept=".png,image/png" @change="load" />
+    <input ref="file" type="file" hidden :accept="pngOnly ? PNG_ACCEPT : ARTWORK_ACCEPT" @change="load" />
     <input v-if="gallery" v-model="query" type="search" placeholder="搜索素材名或目录" aria-label="搜索已有素材" />
     <div v-if="gallery" class="gallery">
       <span v-if="!matches.length">没有匹配的素材</span>
-      <button v-for="[name, url] in matches" :key="name" :title="name + '.png'" class="thumbnail"
+      <button v-for="[name, url] in matches" :key="name" :title="artworkFile(name, url)" class="thumbnail"
         :aria-pressed="isImageField(slot) ? previewKey === name : image === url" @click="useExisting(name, url)">
         <img loading="lazy" :src="url" :alt="name" />
       </button>
     </div>
     <div class="hint">
-      <span v-if="inherited">沿用展开图 · {{ inherited }}.png</span>
-      <span v-else>{{ key ? key + '.png' : '原始外观' }}</span>
+      <span v-if="inherited">沿用展开图 · {{ artworkFile(inherited, image) }}</span>
+      <span v-else>{{ key ? artworkFile(key, image) : '原始外观' }}</span>
       <button v-if="canRestore"
         class="restore" @click="emit('choose', slot, undefined)">还原</button>
     </div>

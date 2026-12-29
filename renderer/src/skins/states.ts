@@ -1,3 +1,4 @@
+import { artworkFile, artworkStem } from './artwork'
 import { STATE_STYLE_FIELDS } from './propertyFields'
 import { FONT_FIELDS, readFontField, type TextState } from './typography'
 import type { IniSection } from './external'
@@ -66,7 +67,7 @@ export function readStates(kind: SkinPart['kind'], f: Reader, warn?: (message: s
         const name = stateKey(index, field).toLowerCase()
         if (!supportsState(kind, field, inline)) f.invalid(name, '此图层不支持该状态属性')
         if (field === 'Source') {
-          const src = section.get(name)!.toLowerCase().replace(/\.png$/, '')
+          const src = artworkStem(section.get(name)!)
           values.Source = isDecoration(src) ? src : f.invalid(name, '请使用装饰图素材')
         } else if (field === 'Enabled') values.Enabled = f.flag(name, true)
         else {
@@ -105,14 +106,14 @@ export function statePosition(base: Pick<SkinPart, 'x' | 'y'>, values: StateValu
   return { x: base.x + (values.OffsetX ?? 0), y: base.y + (values.OffsetY ?? 0) }
 }
 
-export function stateChanges(rules: StateRule[]) {
+export function stateChanges(rules: StateRule[], assets: Record<string, string | undefined> = {}) {
   const changes: Record<string, string> = {}
   for (const index of STATE_SLOTS) {
     const rule = rules[index - 1]
     changes[stateKey(index, 'When')] = rule?.when ?? ''
     for (const field of stateFields) {
       const value = rule?.values[field]
-      changes[stateKey(index, field)] = value === undefined ? '' : field === 'Source' ? value + '.png' : String(value)
+      changes[stateKey(index, field)] = value === undefined ? '' : field === 'Source' ? artworkFile(String(value), assets[String(value)]) : String(value)
     }
   }
   return changes

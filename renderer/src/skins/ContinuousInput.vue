@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { clamp01 } from '@/playback/levels'
-import { useArtwork } from './artwork'
+import { isGif, useArtwork } from './artwork'
 import { dialRatio, type Continuous } from './continuous'
 import { DRAG_THRESHOLD, gestureDirective, type GestureInput } from './gestures'
 import type { Bindings, Sequence } from './interactions'
@@ -25,6 +25,7 @@ const masked = computed(() => mapped.value || config.value.hit === 'Alpha')
 const mask = shallowRef<{ pixels: ImageData; path: string }>()
 watch(() => {
   const key = mapped.value ? item.positionMap : masked.value && item.source
+  if (key && mapped.value && isGif(art.value[key])) return
   return key && art.value[key]
 }, async (url, _, cleanup) => {
   mask.value = undefined

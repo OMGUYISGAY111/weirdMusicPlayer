@@ -5,7 +5,7 @@ import { editLayerKeys } from './layoutGeometry'
 import { DRAWER_PROGRESS, type SkinPart } from './layout'
 import type { Bindings } from './interactions'
 import type { gestureDirective } from './gestures'
-import { StateButtonArt, useArtwork } from './artwork'
+import { isGif, StateButtonArt, useArtwork } from './artwork'
 
 export interface Layer {
   control?: InputControl
@@ -51,7 +51,7 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
         :class="{ 'off-level': shownKeys && !shownKeys.has(item.key), 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation, clipped: item.clip }"
         v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
         :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
-        :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source ? art[item.source] : undefined" :style="style">
+        :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source && !isGif(art[item.source]) ? art[item.source] : undefined" :style="style">
         <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
           <StateButtonArt v-if="buttonArt" :url="image">
             <slot :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />

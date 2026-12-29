@@ -2,7 +2,7 @@
 import { computed, onMounted, provide, ref, shallowRef } from 'vue'
 import { host, type ComponentPackage } from '@/bridge/host'
 import type { FeatureId } from '@/features/registry'
-import { artworkKey, readPng } from '@/skins/artwork'
+import { artworkKey, readArtwork } from '@/skins/artwork'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
 import { useSkinPreview } from '@/skins/useSkinPreview'
 import LayoutPlayer from '@/skins/LayoutPlayer.vue'
@@ -146,7 +146,7 @@ function cover(event: Event) {
   el.value = ''
   if (file) void run(async () => {
     if (file.size > 512 * 1024) throw Error('缩略图不能超过 512 KiB。')
-    draft.value.preview = await readPng(file)
+    draft.value.preview = await readArtwork(file, true)
   })
 }
 function saveFile() {
@@ -214,7 +214,7 @@ function saveFile() {
               <label>描述<input v-model.trim="draft.description" maxlength="500" /></label>
               <label>分享缩略图（PNG，最多 512 KiB）<input type="file" accept="image/png" @change="cover" /></label>
               <img v-if="draft.preview" :src="draft.preview" alt="缩略图" />
-              <p>仅导出布局和引用的 PNG。皮肤 CSS、系统字体和本机数据不会打包。请确认有权分享这些内容。</p>
+              <p>仅导出布局和引用的 PNG/GIF。皮肤 CSS、系统字体和本机数据不会打包。请确认有权分享这些内容。</p>
             </form>
             <template v-else>
               <p v-if="importing" class="ok">格式、布局、素材和能力检查通过</p>

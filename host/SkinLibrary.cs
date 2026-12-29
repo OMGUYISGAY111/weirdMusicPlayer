@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,9 +18,8 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     private const int CssLimit = 64 * 1024;
     private const string IniName = "skin.ini";
     internal const int IniLimit = 256 * 1024;
-    internal const int PngLimit = 8 * 1024 * 1024;
     internal const int AssetBudget = 64 * 1024 * 1024;
-    private HashSet<string> _pngNames = [];
+    private HashSet<string> _imageNames = [];
 
     internal string EnsureFolder()
     {
@@ -42,17 +40,17 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     private const int AssetKeyLimit = 160;
     private const int AssetDepth = 8;
 
-    // 与布局解析器的 isAssetPath 对齐。只允许普通目录和 PNG 名，排除 Windows 设备名、流、别名与路径跳转。
+    // 与布局解析器的 isAssetPath 对齐。只允许普通目录和图片名，排除 Windows 设备名、流、别名与路径跳转。
     private static bool SafeStem(string stem) =>
         stem.Length > 0 && stem.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or >= '\u4e00' and <= '\u9fff')
         && stem.ToLowerInvariant() is not ("con" or "prn" or "aux" or "nul")
         && !(stem.Length == 4 && stem[3] is >= '1' and <= '9' && stem[..3].ToLowerInvariant() is "com" or "lpt");
 
-    private bool AcceptImage(string name) => _pngNames.Contains(name) || IsAssetFile(name);
+    private bool AcceptImage(string name) => _imageNames.Contains(name) || IsAssetFile(name);
 
     internal static bool IsAssetFile(string name)
     {
-        if (name.Length > AssetKeyLimit + 4 || !name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return false;
+        if (name.Length > AssetKeyLimit + 4 || !SkinImage.Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)) return false;
         var parts = name[..^4].Split('/');
         return parts.Length is >= 2 and <= AssetDepth + 2 && parts[0].Equals(AssetDir, StringComparison.OrdinalIgnoreCase)
             && parts.Skip(1).All(SafeStem);
@@ -99,9 +97,9 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         lock (_scan)
         {
             var next = new Dictionary<string, byte[]>();
-            _pngNames = assetKeys.Split(',').Where(key => key.Length is > 0 and <= 64 &&
+            _imageNames = assetKeys.Split(',').Where(key => key.Length is > 0 and <= 64 &&
                 SafeStem(key) && key.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
-                .Select(key => key + ".png").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                .SelectMany(key => SkinImage.Extensions.Select(ext => key + ext)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var result = new Snapshot([], []);
             var budget = AssetBudget;
             var root = new DirectoryInfo(EnsureFolder());
@@ -114,12 +112,12 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                 var css = "";
                 try
                 {
-                    foreach (var (file, name) in Files(dir))
+                    foreach (var (file, name) in Files(dir).OrderBy(pair => SkinImage.IsGif(pair.Name)))
                     {
                         var config = name.Equals(IniName, StringComparison.OrdinalIgnoreCase);
                         var stylesheet = name.Equals(CssName, StringComparison.OrdinalIgnoreCase);
                         if (!config && !stylesheet && !AcceptImage(name)) continue;
-                        var limit = config ? IniLimit : Math.Min(budget, stylesheet ? CssLimit : PngLimit);
+                        var limit = config ? IniLimit : Math.Min(budget, stylesheet ? CssLimit : SkinImage.Limit);
                         if (file.Length > limit)
                         {
                             result.Warnings.Add($"{relative}/{name} 超出大小限制");
@@ -139,14 +137,20 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                             ini = Encoding.UTF8.GetString(bytes);
                             continue;
                         }
-                        if (!ValidPngHeader(bytes))
+                        if (SkinImage.Pixels(name, bytes) == 0)
                         {
                             result.Warnings.Add($"{relative}/{name} 图片无效或尺寸过大");
                             continue;
                         }
-                        var url = ImageUrl(bytes);
+                        var key = name[..^4].ToLowerInvariant();
+                        if (assets.ContainsKey(key))
+                        {
+                            result.Warnings.Add($"{relative}/{name} 与已有图片同名，优先 PNG，请移除重复项。");
+                            continue;
+                        }
+                        var url = ImageUrl(bytes, name);
                         if (next.TryAdd(url, bytes)) budget -= bytes.Length;
-                        assets[name[..^4].ToLowerInvariant()] = url;
+                        assets[key] = url;
                     }
                     if (assets.Count > 0 || ini.Length > 0 || css.Length > 0)
                         folders.Add(new Folder(dir.Name, ini, assets, css));
@@ -186,43 +190,44 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     internal string SaveLayout(string folder, bool create, string original, string ini, string images = "") =>
         SaveFile(folder, IniName, create, original, ini, images: images);
 
-    private static string ImageUrl(byte[] bytes) =>
-        $"{Scheme}://{Domain}/{Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()}";
+    private static string ImageUrl(byte[] bytes, string name) =>
+        $"{Scheme}://{Domain}/{Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()}" + (SkinImage.IsGif(name) ? ".gif" : "");
 
     private sealed record ImageEdit(string Key, string Original, string Data);
-    private Dictionary<string, byte[]> ReadEdits(string json, string? directory)
+    private Dictionary<string, (byte[] Data, string? Previous)> ReadEdits(string json, string? directory)
     {
-        var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, (byte[] Data, string? Previous)>(StringComparer.OrdinalIgnoreCase);
         if (json.Length == 0) return result;
-        const string prefix = "data:image/png;base64,";
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var budget = AssetBudget;
         foreach (var edit in JsonSerializer.Deserialize<ImageEdit[]>(json) ?? throw new JsonException())
         {
-            var name = edit?.Key + ".png";
-            if (edit?.Data == null || !AcceptImage(name) || result.ContainsKey(name))
-                throw new InvalidDataException("图片名称无效，请刷新皮肤。");
+            if (edit?.Data == null || string.IsNullOrEmpty(edit.Key) || !keys.Add(edit.Key))
+                throw new InvalidDataException("图片名称无效或重复。");
+            var existing = FindImage(edit.Data);
+            var name = edit.Key + SkinImage.Extension(edit.Data);
+            if (!AcceptImage(name)) throw new InvalidDataException("图片名称无效，请刷新皮肤。");
             var current = "";
+            string? previous = null;
             if (directory != null)
             {
-                var file = new FileInfo(ImagePath(directory, name, false));
-                if (file.Exists)
+                foreach (var ext in SkinImage.Extensions)
                 {
-                    if (file.Attributes.HasFlag(FileAttributes.ReparsePoint) || file.Length > PngLimit)
-                        throw new InvalidDataException($"无法覆盖 {name}，请检查文件大小和链接。");
-                    current = ImageUrl(File.ReadAllBytes(file.FullName));
+                    var file = new FileInfo(ImagePath(directory, edit.Key + ext, false));
+                    if (!file.Exists) continue;
+                    if (previous != null) throw new InvalidDataException($"{edit.Key} 同时存在 PNG 和 GIF，请先移除重复项。");
+                    if (file.Length > SkinImage.Limit) throw new InvalidDataException($"无法覆盖 {file.Name}，请检查文件大小。");
+                    previous = file.FullName;
+                    current = ImageUrl(File.ReadAllBytes(previous), file.Name);
                 }
             }
             if (current != edit.Original) throw new InvalidDataException($"磁盘上的 {name} 已变化，请刷新后重新编辑。");
-            byte[] bytes;
-            if (_images.TryGetValue(edit.Data, out var existing)) bytes = existing;
-            else if (edit.Data.StartsWith(prefix, StringComparison.Ordinal) && edit.Data.Length <= prefix.Length + (PngLimit + 2) / 3 * 4)
-                bytes = Convert.FromBase64String(edit.Data[prefix.Length..]);
-            else throw new InvalidDataException($"请重新选择 {name} 的 PNG 图片。");
-            if (bytes.Length > PngLimit || !ValidPngHeader(bytes))
-                throw new InvalidDataException($"{name} 需要有效 PNG，最大 8 MiB、4096 × 4096。");
+            var bytes = existing ?? SkinImage.Decode(name, edit.Data, SkinImage.Limit);
+            if (SkinImage.Pixels(name, bytes) == 0)
+                throw new InvalidDataException($"{name} 需要有效 PNG 或 GIF，最大 8 MiB、4096 × 4096，GIF 最多 512 帧、总计 33,554,432 像素。");
             budget -= bytes.Length;
             if (budget < 0) throw new InvalidDataException("本次图片总大小超出限制。");
-            result.Add(name, bytes);
+            result.Add(name, (bytes, previous));
         }
         return result;
     }
@@ -265,7 +270,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                         if (name == CssName)
                             File.WriteAllText(Path.Combine(staging, IniName), $"[Skin]\nBase={template}\n");
                         File.WriteAllText(Path.Combine(staging, name), text);
-                        foreach (var (fileName, data) in additions) File.WriteAllBytes(ImagePath(staging, fileName, true), data);
+                        foreach (var (fileName, edit) in additions) File.WriteAllBytes(ImagePath(staging, fileName, true), edit.Data);
                         Directory.Move(staging, target);
                     }
                     finally
@@ -292,18 +297,27 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                     var written = new Stack<(string Path, string? Backup)>();
                     try
                     {
-                        foreach (var (fileName, data) in edits)
+                        foreach (var (fileName, edit) in edits)
                         {
                             var target = ImagePath(dir.FullName, fileName, true);
                             var pending = Path.Combine(dir.FullName, Path.GetRandomFileName());
                             try
                             {
-                                using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write)) stream.Write(data);
+                                using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write)) stream.Write(edit.Data);
                                 string? backup = null;
-                                if (File.Exists(target))
+                                if (edit.Previous != null)
                                 {
                                     backup = Path.Combine(dir.FullName, Path.GetRandomFileName());
-                                    File.Replace(pending, target, backup);
+                                    if (string.Equals(target, edit.Previous, StringComparison.OrdinalIgnoreCase))
+                                        File.Replace(pending, target, backup);
+                                    else
+                                    {
+                                        // 换格式时旧扩展名也参与回滚，不能留下两个同名素材。
+                                        File.Move(edit.Previous, backup);
+                                        written.Push((edit.Previous, backup));
+                                        backup = null;
+                                        File.Move(pending, target);
+                                    }
                                 }
                                 else File.Move(pending, target);
                                 written.Push((target, backup));
@@ -332,20 +346,14 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         }
     }
 
-    internal static bool ValidPngHeader(ReadOnlySpan<byte> bytes) =>
-        bytes.Length >= 33 && bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
-        && bytes[12..16].SequenceEqual("IHDR"u8)
-        && BinaryPrimitives.ReadUInt32BigEndian(bytes[16..]) is > 0 and <= 4096
-        && BinaryPrimitives.ReadUInt32BigEndian(bytes[20..]) is > 0 and <= 4096;
-
     internal byte[]? FindImage(string url) => _images.GetValueOrDefault(url);
 
     public IResourceHandler Create(IBrowser browser, IFrame frame, string schemeName, IRequest request)
     {
         if (FindImage(request.Url) is not { } bytes)
             return ResourceHandler.ForErrorMessage("Not found", HttpStatusCode.NotFound);
-        // CSS mask 按匿名跨源图片加载。只提供本次扫描已收录的 PNG。
-        var handler = new ResourceHandler("image/png", new MemoryStream(bytes, writable: false), true);
+        // CSS mask 按匿名跨源图片加载。只提供本次扫描已收录的图片。
+        var handler = new ResourceHandler(SkinImage.Mime(request.Url), new MemoryStream(bytes, writable: false), true);
         handler.Headers["Access-Control-Allow-Origin"] = "*";
         return handler;
     }

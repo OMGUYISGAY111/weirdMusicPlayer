@@ -126,7 +126,7 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
       <label><input v-model="check2x" type="checkbox" />模拟 2× 屏幕</label>
       <button v-for="q in quality" :key="q.layer + ':' + q.key" :class="{ low: q.low }"
         @click="emit('select', q.layer)">
-        {{ q.key }}.png<br />{{ q.image.width }} × {{ q.image.height }} px<br />
+        {{ q.image.file ?? q.key }}<br />{{ q.image.width }} × {{ q.image.height }} px<br />
         {{ q.low ? '偏小' : '足够' }} · 需 {{ q.w }} × {{ q.h }}
       </button>
     </details>
