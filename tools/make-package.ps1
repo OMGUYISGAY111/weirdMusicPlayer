@@ -187,6 +187,15 @@ try {
             $entry.ExternalAttributes = $entry.ExternalAttributes -bor 2
         }
     } finally { $zip.Dispose() }
+    if (!$PortableOnly) {
+        # 原生 Setup 只通过 --installto 接受路径。将它作为资源嵌入选盘向导，用户只需下载一个文件。
+        $setup = Join-Path $ReleaseDir "$name-win-Setup.exe"
+        $wizard = Join-Path $stage 'Setup.exe'
+        $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+        & $compiler /nologo /target:winexe /platform:x64 "/win32icon:$icon" "/resource:$setup,installer" "/out:$wizard" "$PSScriptRoot\Setup.cs"
+        if ($LASTEXITCODE) { throw '安装向导编译失败' }
+        Copy-Item -LiteralPath $wizard -Destination $setup -Force
+    }
     Write-Step "发布完成 $ReleaseDir"
 } finally {
     Pop-Location
