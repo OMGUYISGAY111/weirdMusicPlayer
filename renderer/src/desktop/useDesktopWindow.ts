@@ -82,11 +82,8 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         dialogMoves.disconnect()
         tracked = dialog
         if (dialog) {
-          // 轮播卡片靠 transform 横移，不会触发 ResizeObserver。
-          const toolbar = dialog.hasAttribute('data-align-toolbar')
-          dialogMoves.observe(dialog, {
-            attributeFilter: ['style', 'class'], subtree: toolbar, childList: toolbar,
-          })
+          // 只跟踪窗口移动和滑杆/轮播切换。卡片内部的预览变化不影响原生轮廓。
+          dialogMoves.observe(dialog, { attributeFilter: ['style', 'class'] })
         }
       }
       const bar = root.querySelector('.desktop-bar')

@@ -5,6 +5,8 @@ namespace MusicPlayer.Host;
 internal sealed class SkinDragSurface : Form
 {
     private readonly Action<string, int> _notify;
+    private readonly System.Windows.Forms.Timer _moveTimer = new() { Interval = 15 };
+    private int _reportedDistance;
     private Point? _last;
     private int _distance;
     private bool _dragging;
@@ -12,6 +14,12 @@ internal sealed class SkinDragSurface : Form
     internal SkinDragSurface(Action<string, int> notify)
     {
         _notify = notify;
+        _moveTimer.Tick += (_, _) =>
+        {
+            if (_distance == _reportedDistance) _moveTimer.Stop();
+            else ReportMove();
+        };
+        Disposed += (_, _) => _moveTimer.Dispose();
         ShowInTaskbar = false;
         SetStyle(ControlStyles.Selectable, false);
         FormBorderStyle = FormBorderStyle.None;
@@ -65,6 +73,12 @@ internal sealed class SkinDragSurface : Form
         Capture = true;
     }
 
+    private void ReportMove()
+    {
+        _reportedDistance = _distance;
+        _notify("move", _distance);
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
@@ -74,7 +88,12 @@ internal sealed class SkinDragSurface : Form
         _dragging = true;
         _distance += dx;
         _last = e.Location;
-        if (dx != 0) _notify("move", _distance);
+        // 首次移动立即打开轮播。高频输入仍逐次累计并判断换边，只把最新距离送给 CEF。
+        if (dx != 0 && !_moveTimer.Enabled)
+        {
+            _moveTimer.Start();
+            ReportMove();
+        }
         // 记录换边后的起点，不把跳跃距离算进轮播。相邻屏幕沿用编辑器的自然穿越规则。
         if ((e.X <= 0 || e.X >= Width - 1) && (MouseButtons & MouseButtons.Left) != 0)
         {
@@ -89,7 +108,9 @@ internal sealed class SkinDragSurface : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (_last == null || e.Button != MouseButtons.Left) return;
+        if (_last is not { } last || e.Button != MouseButtons.Left) return;
+        _moveTimer.Stop();
+        if (_dragging) _distance += e.X - last.X;
         _last = null;
         Capture = false;
         _notify(_dragging ? "commit" : "dismiss", _distance);
@@ -99,6 +120,7 @@ internal sealed class SkinDragSurface : Form
     {
         base.OnMouseCaptureChanged(e);
         if (Capture || _last == null) return;
+        _moveTimer.Stop();
         _last = null;
         if (!Disposing) _notify("cancel", 0);
     }

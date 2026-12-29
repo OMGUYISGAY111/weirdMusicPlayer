@@ -4,7 +4,7 @@ import { useSkinCatalog } from '@/skins/catalog'
 import { useSettingsStore } from '@/stores/settings'
 import SkinThumbnail from './SkinThumbnail.vue'
 
-defineProps<{ desktop?: boolean }>()
+const props = defineProps<{ desktop?: boolean }>()
 const catalog = useSkinCatalog()
 const settings = useSettingsStore()
 const total = computed(() => catalog.skins.length)
@@ -35,7 +35,7 @@ const skinCards = computed(() => {
     const side = Math.sign(distance)
     const near = Math.min(1, depth)
     const far = Math.max(0, depth - 1)
-    const pair = count === 2
+    const pair = count === 2 && !props.desktop
     // 两张卡片交换前后层级时稍微分开，避免叠放的边缘突然跳到另一侧。
     const space = 4 * Math.sin(Math.PI * near) ** 2
     const x = pair
@@ -149,14 +149,18 @@ function move(e: PointerEvent) {
   slide(drag.origin, dx, drag.step)
 }
 function slide(origin: number, dx: number, step: number) {
-  position.value = target = origin - dx / step
+  target = origin - dx / step
+  // Windows 异步裁切卡片。桌面外框始终占据整数卡位，设置页保留连续滑动。
+  position.value = props.desktop ? Math.round(target) : target
 }
 // 桌面空白处由宿主捕获指针，仍按同一个轨道的卡距和落点选取皮肤。
+let desktopStep = 0
 function desktopSlide(dx: number, commit: boolean) {
   if (!track.value || total.value < 2) return
-  stopMotion()
-  slide(current.value, dx, cardStep())
-  if (commit) select(Math.round(position.value), true)
+  desktopStep ||= cardStep()
+  slide(current.value, dx, desktopStep)
+  if (commit) return select(position.value, true)
+  if (!reduced.matches) track.value.style.setProperty('--card-drag', String(position.value - target))
 }
 function cancelSlide() {
   stopMotion()
@@ -219,6 +223,12 @@ function finish(e: PointerEvent) {
   visibility: visible; pointer-events: none;
 }
 .desktop-cards .track { overflow: visible; }
+.desktop-cards .art, .desktop-cards .choose span { translate: calc(var(--card-drag, 0) * 18px) 0; }
+.desktop-cards [data-offset="0"]::after {
+  content: ""; position: absolute; bottom: 5px; left: 50%; width: 14%; height: 3px;
+  border-radius: 2px; background: var(--mp-accent);
+  transform: translateX(calc(-50% + var(--card-drag, 0) * 500%));
+}
 .heading, .jump { display: flex; align-items: center; }
 .heading { justify-content: space-between; }
 h3 { margin: 0; font-size: 13.5px; font-weight: 600; }

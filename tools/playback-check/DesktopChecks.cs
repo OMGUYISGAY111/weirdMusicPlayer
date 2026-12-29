@@ -1227,6 +1227,39 @@ internal static partial class DesktopChecks
             await Task.Delay(400);
             Check(pad.Capture && await Js("document.hasFocus() && !window.skinDragBlurs && !!document.querySelector('.desktop-cards')"),
                 "横拖后保持按住，轮播不闪退，网页没有失焦");
+            // 连续跨过两个落点，再在同一消息循环内模拟高频鼠标。静止截图看不出逐帧重裁切。
+            async Task<string> CardBoxes() => (await browser.EvaluateScriptAsync("""
+                JSON.stringify([...document.querySelectorAll('[data-desktop-card]')].map(el => {
+                  const r = el.getBoundingClientRect()
+                  return [r.x, r.y, r.width, r.height]
+                }))
+                """)).Result.ToString()!;
+            const string centerTitle = "document.querySelector('.desktop-cards [data-offset=\"0\"] .choose').title";
+            var firstTitle = (await browser.EvaluateScriptAsync(centerTitle)).Result;
+            var boxes = await CardBoxes();
+            int playerClips = 0, padClips = 0, moves = 0;
+            void PlayerClip(object? sender, EventArgs e) => playerClips++;
+            void PadClip(object? sender, EventArgs e) => padClips++;
+            void CountMove(string phase, int dx) { if (phase == "move") moves++; }
+            form.RegionChanged += PlayerClip;
+            pad.RegionChanged += PadClip;
+            for (int i = 1; i <= 32; i++)
+            {
+                Mouse(0x200, origin - step + i * step / 16);
+                await Task.Delay(24);
+            }
+            await Wait(centerTitle + " !== " + System.Text.Json.JsonSerializer.Serialize(firstTitle));
+            form.Desktop.SkinGesture += CountMove;
+            for (int i = 1; i <= 120; i++) Mouse(0x200, origin + step - i * (step + step / 4) / 120);
+            await Task.Delay(300);
+            form.Desktop.SkinGesture -= CountMove;
+            form.RegionChanged -= PlayerClip;
+            pad.RegionChanged -= PadClip;
+            Console.WriteLine($"横拖中播放器/透明层重裁切 {playerClips}/{padClips}，120 次密集移动通知 {moves} 次");
+            Check(moves is > 0 and <= 2 && await Js("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=true]')"),
+                "密集移动合并通知，停下时显示最后累计位移对应的皮肤");
+            Check(playerClips == 0 && padClips == 0 && boxes == await CardBoxes(), "连续横拖期间卡片外框固定，两个窗口均无需重裁切");
+            await Capture("desktop-skin-drag", ".desktop-cards");
             Mouse(0x200, origin + 15);
             await Wait("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=true]')");
             Mouse(0x200, origin - step);
@@ -1243,6 +1276,7 @@ internal static partial class DesktopChecks
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '85'");
             Check(true, "失去指针捕获取消本次换肤，保留已选皮肤和倍率");
             Mouse(0x201, origin);
+            Mouse(0x200, origin + 16);
             Mouse(0x200, origin + step);
             Mouse(0x202, origin + step);
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '115'");
