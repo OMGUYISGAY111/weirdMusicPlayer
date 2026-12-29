@@ -91,7 +91,7 @@ function select(index: number, jump = false) {
   if (jump) position.value = index
   else animate()
   const skin = catalog.skins[wrap(index)]
-  if (!skin || skin.id === settings.activeSkin.id) return
+  if (!skin || skin.id === settings.selectedSkin.id) return
   const focused = track.value?.contains(document.activeElement)
   settings.selectSkin(skin.id)
   if (focused) void nextTick(() => track.value?.querySelector<HTMLElement>('.choose[aria-pressed=true]')?.focus({ preventScroll: true }))
@@ -154,6 +154,12 @@ function slide(origin: number, dx: number, step: number) {
   position.value = props.desktop ? Math.round(target) : target
 }
 // 桌面空白处由宿主捕获指针，仍按同一个轨道的卡距和落点选取皮肤。
+if (props.desktop) {
+  watch(() => skinCards.value.find(card => card.offset === 0)?.skin.id, id => {
+    settings.desktopPreviewId = id
+  }, { immediate: true })
+  onBeforeUnmount(() => { settings.desktopPreviewId = undefined })
+}
 let desktopStep = 0
 function desktopSlide(dx: number, commit: boolean) {
   if (!track.value || total.value < 2) return

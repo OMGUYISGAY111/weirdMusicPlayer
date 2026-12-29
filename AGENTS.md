@@ -59,7 +59,7 @@
 | 14 | 内置皮肤清单、默认皮肤及内置键校验 | `renderer/src/skins/registry.ts` → `PLAYER_SKINS` + `DEFAULT_SKIN` + `isBuiltinSkinId` | 1 处声明 | ✅ 已收编 |
 | 15 | 播放器界面的状态订阅与公共操作 | `renderer/src/skins/usePlayer.ts` → `usePlayer` + `SkinPlayer` | 1 处实现 | ✅ 已收编 |
 | 16 | 默认音量、进度与音量的比例限制 | `renderer/src/playback/levels.ts` → `DEFAULT_VOLUME` + `clamp01` | 1 处实现 | ✅ 已收编 |
-| 17 | 皮肤偏好、本机存档与当前生效皮肤 | `renderer/src/stores/settings.ts` → `selectedSkinId` + `selectSkin`，`activeSkin` 由目录派生 | 1 处存档 | ✅ 已收编 |
+| 17 | 皮肤偏好、本机存档与当前生效皮肤 | `renderer/src/stores/settings.ts` → `selectedSkinId` + `selectSkin` 管理存档，`selectedSkin` 解析已选主皮肤和子皮肤，`activeSkin` 优先使用第 61 项的临时 `desktopPreviewId` | 1 处存档 | ✅ 已收编 |
 | 18 | 通用和队列播放功能及键类型 | `renderer/src/features/registry.ts` → `playerFeatures` + `FeatureId`，`PanelId` 按面板组件派生，`PANEL_LABELS` 和 `MODE_VIEWS` 共用面板短名与模式文案，队列专属项由 `features/queueFeatures.ts` 的 `useQueueFeatures` 注入，可被组件替代的功能在各自注册项声明 `componentProvider` | 每项 1 处注册 | ✅ 已收编 |
 | 19 | 播放器功能占位、去重与更多入口 | `renderer/src/features/layout.ts` → `createLayout` | 1 处实现 | ✅ 已收编 |
 | 20 | 播放器公共面板开关与焦点 | `renderer/src/features/context.ts` 的 `openPanel` 和 `toggle` 管理入口与状态，`components/FeaturePanel.vue` 处理外部点击与 Esc | 每播放器 1 处 | ✅ 已收编 |
@@ -103,7 +103,7 @@
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`skins/useSkinMotion.ts` 的 `useSkinMotion` 按实例和分组管理过渡等待与取消 | 1 处执行 | ✅ 已收编 |
 | 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`referenceText` 从同一份分类生成 Markdown 和 TXT，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 复用 `BIND_SOURCES` 提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
-| 61 | 设置页和桌面皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`DesktopBar.vue` 通过 `desktopSlide` 接入桌面横拖，`SkinThumbnail.vue` 复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
+| 61 | 设置页和桌面皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`DesktopBar.vue` 通过 `desktopSlide` 接入桌面横拖，居中卡片提供临时预览，`SkinThumbnail.vue` 复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
 | 62 | IRIS 实验与试听音频 | `experiments/Iris.vue` 的 `irisForm` 从播放与展开状态派生，`playback/demoTone.ts` 的 `createDemoTone` 生成试听文件 | 复用 `usePlayer` 与 `useProgress`，测试页共用琶音 | ✅ 已收编 |
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
 | 64 | 分组伸缩画布 | `skins/layout.ts` 的 `parseLayout` 校验 `SkinLayout.fold`，`skins/layoutGeometry.ts` 的 `partExtent` 计算控件边界，`LayoutPlayer.vue` 的 `canvasSize` 从 `groupProgress` 派生可见尺寸 | 共用分组行程与展开坐标系 | ✅ 已收编 |
@@ -183,7 +183,7 @@ Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class DesktopWin
 # 29 默认启动页面与路由回退
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern "path: '/'",'redirect:', 'HomeView'
 # 30、31 皮肤目录与视图分派。PLAYER_SKINS 仅供 registry、types 和 catalog 使用。
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'PLAYER_SKINS','type SkinId =','function isSkinId','const useSkinCatalog','const selectedSkinId','skin\.kind','<SkinView'
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'PLAYER_SKINS','type SkinId =','function isSkinId','const useSkinCatalog','const selectedSkinId','const selectedSkin =','const desktopPreviewId','skin\.kind','<SkinView'
 # 32、33 外部皮肤扫描、图片和配置
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'class SkinLibrary','class SkinImage','"Skins"','"skin\.ini"','ListSkins\('
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const ASSET_KEYS','function parseSkinFolders','function useArtwork','host\.listSkins\(','image\.decode\('

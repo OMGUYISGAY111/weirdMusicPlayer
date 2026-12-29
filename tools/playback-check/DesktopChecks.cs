@@ -1227,15 +1227,19 @@ internal static partial class DesktopChecks
             await Task.Delay(400);
             Check(pad.Capture && await Js("document.hasFocus() && !window.skinDragBlurs && !!document.querySelector('.desktop-cards')"),
                 "横拖后保持按住，轮播不闪退，网页没有失焦");
-            // 连续跨过两个落点，再在同一消息循环内模拟高频鼠标。静止截图看不出逐帧重裁切。
+            const string storedSkin = "localStorage.getItem('music-player.skin.v1')";
+            const string aqua = "!!document.querySelector('.queue-dock .player-frame > .aqua') && document.querySelector('#desktop-skin-scale')?.value === '85'";
+            const string classic = "!!document.querySelector('.queue-dock .player-frame > .mp-player') && document.querySelector('#desktop-skin-scale')?.value === '115'";
+            const string centerTitle = "document.querySelector('.desktop-cards [data-offset=\"0\"] .choose')?.title";
+            Check(await Js($"{centerTitle} === '蓝色随身听' && {aqua} && {storedSkin} === 'default'"),
+                "按住时播放器跟随红框显示蓝色随身听及其倍率，存档仍是经典简约");
+            // 同一卡位内不应重裁切；跨卡位后播放器的实际轮廓会变。
             async Task<string> CardBoxes() => (await browser.EvaluateScriptAsync("""
                 JSON.stringify([...document.querySelectorAll('[data-desktop-card]')].map(el => {
                   const r = el.getBoundingClientRect()
                   return [r.x, r.y, r.width, r.height]
                 }))
                 """)).Result.ToString()!;
-            const string centerTitle = "document.querySelector('.desktop-cards [data-offset=\"0\"] .choose').title";
-            var firstTitle = (await browser.EvaluateScriptAsync(centerTitle)).Result;
             var boxes = await CardBoxes();
             int playerClips = 0, padClips = 0, moves = 0;
             void PlayerClip(object? sender, EventArgs e) => playerClips++;
@@ -1245,20 +1249,24 @@ internal static partial class DesktopChecks
             pad.RegionChanged += PadClip;
             for (int i = 1; i <= 32; i++)
             {
-                Mouse(0x200, origin - step + i * step / 16);
+                Mouse(0x200, origin - step + i * step / 96);
                 await Task.Delay(24);
             }
-            await Wait(centerTitle + " !== " + System.Text.Json.JsonSerializer.Serialize(firstTitle));
+            form.RegionChanged -= PlayerClip;
+            pad.RegionChanged -= PadClip;
+            Check(playerClips == 0 && padClips == 0 && boxes == await CardBoxes(), "卡位内连续横拖期间外框固定，两个窗口均无需重裁切");
+            Mouse(0x200, origin + step);
+            await Wait("!!document.querySelector('.queue-dock .player-frame > .layout-player')");
+            Check(await Js($"{centerTitle}?.startsWith('横拖') && {storedSkin} === 'default'"), "跨过两款皮肤同步预览外部布局，不提前写入偏好");
             form.Desktop.SkinGesture += CountMove;
             for (int i = 1; i <= 120; i++) Mouse(0x200, origin + step - i * (step + step / 4) / 120);
             await Task.Delay(300);
             form.Desktop.SkinGesture -= CountMove;
-            form.RegionChanged -= PlayerClip;
-            pad.RegionChanged -= PadClip;
-            Console.WriteLine($"横拖中播放器/透明层重裁切 {playerClips}/{padClips}，120 次密集移动通知 {moves} 次");
+            Console.WriteLine($"同一卡位内播放器/透明层重裁切 {playerClips}/{padClips}，120 次密集移动通知 {moves} 次");
             Check(moves is > 0 and <= 2 && await Js("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=true]')"),
                 "密集移动合并通知，停下时显示最后累计位移对应的皮肤");
-            Check(playerClips == 0 && padClips == 0 && boxes == await CardBoxes(), "连续横拖期间卡片外框固定，两个窗口均无需重裁切");
+            Check(await Js($"{classic} && {storedSkin} === 'default'") && boxes == await CardBoxes(),
+                "反向拖回原皮肤后倍率恢复，红框位置不变");
             await Capture("desktop-skin-drag", ".desktop-cards");
             Mouse(0x200, origin + 15);
             await Wait("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=true]')");
@@ -1268,13 +1276,13 @@ internal static partial class DesktopChecks
             const string zooming = "!document.querySelector('.desktop-cards') && document.activeElement?.id === 'desktop-skin-scale'";
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '85'");
             await CheckAnchored(slider);
-            Check(true, "按住反向再拖，松手才选定皮肤并返回原位滑杆");
+            Check(await Js($"{aqua} && {storedSkin} === 'aqua'"), "松手才保存红框中的皮肤并返回原位滑杆");
             Mouse(0x201, origin);
             Mouse(0x200, origin + step);
-            await Wait("!!document.querySelector('.desktop-cards')");
+            await Wait($"{centerTitle} === '经典简约' && {classic}");
             pad.Capture = false;
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '85'");
-            Check(true, "失去指针捕获取消本次换肤，保留已选皮肤和倍率");
+            Check(await Js($"{aqua} && {storedSkin} === 'aqua'"), "失去指针捕获取消本次换肤，恢复已选皮肤和倍率");
             Mouse(0x201, origin);
             Mouse(0x200, origin + 16);
             Mouse(0x200, origin + step);
@@ -1297,12 +1305,14 @@ internal static partial class DesktopChecks
             pad = form.OwnedForms.OfType<SkinDragSurface>().Single();
             Mouse(0x201, origin);
             Mouse(0x200, origin - step);
-            await Wait("!!document.querySelector('.desktop-cards')");
+            await Wait($"{centerTitle} === '蓝色随身听' && {aqua}");
             var keys = browser.GetBrowser().GetHost();
             keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.RawKeyDown, WindowsKeyCode = (int)Keys.Escape });
             keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.KeyUp, WindowsKeyCode = (int)Keys.Escape });
             await Wait("!document.querySelector('.scale-panel')", () => pad.IsDisposed);
             await Visible(zoom);
+            Check(await Js($"!!document.querySelector('.queue-dock .player-frame > .mp-player') && {storedSkin} === 'default'"),
+                "Esc 退出换肤，真实播放器和偏好均保持原皮肤");
             await Menu("settings");
             await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]')?.title === '经典简约'");
             Check(!form.OwnedForms.OfType<SkinDragSurface>().Any(), "横拖时 Esc 取消选择，设置页不捕获桌面空白区域");

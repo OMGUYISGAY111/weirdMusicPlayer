@@ -109,13 +109,18 @@ export const useSettingsStore = defineStore('settings', () => {
   // 目录迟到或皮肤暂时移除时只回退视图，不改写用户偏好。
   const mainSkin = computed(() => catalog.resolveSkin(selectedSkinId.value))
   const variant = ref<SkinId>()
-  const activeSkin = computed(() => {
+  const selectedSkin = computed(() => {
     const child = variant.value && catalog.getSkin(variant.value)
     return child?.kind === 'external' && child.family?.root === mainSkin.value.id ? child : mainSkin.value
   })
-  watch(activeSkin, skin => {
+  watch(selectedSkin, skin => {
     if (skin.id !== variant.value) variant.value = undefined
   }, { flush: 'sync' })
+
+  // 横拖只覆盖显示，不改变轮播起点、已选子皮肤或本机偏好。
+  const desktopPreviewId = ref<SkinId>()
+  const activeSkin = computed(() =>
+    (desktopPreviewId.value && catalog.getSkin(desktopPreviewId.value)) || selectedSkin.value)
 
   function switchSkin(key: string) {
     const main = mainSkin.value
@@ -218,7 +223,7 @@ export const useSettingsStore = defineStore('settings', () => {
     open.value = false
   }
 
-  return { skinCss, toggleSkinCss, selectedSkinId, mainSkin, activeSkin, selectSkin, switchSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
+  return { skinCss, toggleSkinCss, selectedSkinId, mainSkin, selectedSkin, desktopPreviewId, activeSkin, selectSkin, switchSkin, skinSaveFailed, compact, canToggleCompact, toggleCompact, playerOnly,
     desktopScaleLimit, scaleMin, scaleMax, skinScale, skinFactor, setSkinScale, scaleSaveFailed,
     desktop, pinned, setDesktop, restoreDesktop,
     update, updateNotice, autoCheck, toggleAutoCheck, playerUpdate, initUpdates,
