@@ -1175,11 +1175,13 @@ internal static partial class DesktopChecks
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_SKIN_DRAG") == "1")
         {
-            // 凑齐五个可同时显示的卡片，覆盖按钮与远端卡片重叠的情况。
-            foreach (var name in new[] { "横拖左", "横拖右" })
+            // 用真实的窄高和横向皮肤验证镜框切点，不假设缩略图占满卡片。
+            await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "no-preference" }]);
+            foreach (var name in new[] { "夜航唱片", "橘色磁带" })
             {
-                var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), name));
-                File.WriteAllText(Path.Combine(dir.FullName, "skin.ini"), "[Window]\nWidth=480\nHeight=120\n[Play]\n");
+                var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "横拖" + name));
+                foreach (var file in Directory.GetFiles(Path.Combine("examples", "skins", name)))
+                    File.Copy(file, Path.Combine(dir.FullName, Path.GetFileName(file)));
             }
             await Click(".refresh-skins");
             await Wait("document.querySelectorAll('.skin-card').length === 5");
@@ -1252,12 +1254,70 @@ internal static partial class DesktopChecks
                 Mouse(0x200, origin - step + i * step / 96);
                 await Task.Delay(24);
             }
+            // 靠近半张时，左卡右端进入镜内，当前卡右端移到镜外。对照同一切面两侧的素材坐标。
+            const string lensCheck = """
+                window.lensSplit = (side) => {
+                  const lens = document.querySelector('.desktop-cards .inside')
+                  if (!lens) return false
+                  const bounds = lens.getBoundingClientRect()
+                  return [side, 0].every(slot => {
+                    const edge = (slot ? side : -side) < 0 ? bounds.left : bounds.right
+                    const slice = layer => {
+                      const r = document.querySelector('.desktop-cards .' + layer + ' [data-slot="' + slot + '"] .model').getBoundingClientRect()
+                      return { width: r.width, at: (edge - r.left) / r.width }
+                    }
+                    const a = slice('inside'), b = slice('outside')
+                    return a.width > b.width * 1.35 && a.at > .05 && a.at < .95 && Math.abs(a.at - b.at) < .02
+                  })
+                }
+                """;
+            await Js(lensCheck + "; true");
+            Mouse(0x200, origin - step + step * 47 / 100);
+            await Task.Delay(200);
+            await Capture("desktop-lens-left", ".desktop-cards");
+            Check(await Js($"lensSplit(-1) && {aqua}"), "左邻卡和当前卡跨过红框，内外两段在同一位置衔接");
             form.RegionChanged -= PlayerClip;
             pad.RegionChanged -= PadClip;
             Check(playerClips == 0 && padClips == 0 && boxes == await CardBoxes(), "卡位内连续横拖期间外框固定，两个窗口均无需重裁切");
+            await Js("""
+                window.lensZoom = false;
+                document.querySelector('.desktop-cards .inside').addEventListener('transitionstart', e => {
+                  if (e.propertyName === 'transform' && e.target.dataset.slot === '0') window.lensZoom = true
+                }); true
+                """);
+            Mouse(0x200, origin - step * 45 / 100);
+            await Wait($"window.lensZoom && {classic}");
+            await Task.Delay(220);
+            Check(await Js("""
+                (() => {
+                  const lens = document.querySelector('.desktop-cards .inside')
+                  const r = lens.getBoundingClientRect()
+                  const el = lens.querySelector('[data-slot="0"]')
+                  const art = el.getBoundingClientRect()
+                  return Math.abs(art.left + art.right - r.left - r.right) < 1 &&
+                    Math.abs(art.width - el.offsetWidth) < 1
+                })()
+                """), "切换后入框的预览快速放大到正中");
+            await Capture("desktop-lens-center", ".desktop-cards");
+            Mouse(0x200, origin);
+            await Task.Delay(70);
+            Mouse(0x200, origin - step * 47 / 100);
+            await Task.Delay(200);
+            await Capture("desktop-lens-right", ".desktop-cards");
+            Check(await Js($"lensSplit(1) && {classic}"), "反向拖动时从右侧入框，切换前仍预览当前皮肤");
             Mouse(0x200, origin + step);
             await Wait("!!document.querySelector('.queue-dock .player-frame > .layout-player')");
-            Check(await Js($"{centerTitle}?.startsWith('横拖') && {storedSkin} === 'default'"), "跨过两款皮肤同步预览外部布局，不提前写入偏好");
+            Check(await Js($"{centerTitle} === '橘色磁带' && {storedSkin} === 'default'"), "跨过两款皮肤同步预览外部布局，不提前写入偏好");
+            Mouse(0x200, origin + step + step * 48 / 100);
+            await Task.Delay(200);
+            await Capture("desktop-lens-tape", ".desktop-cards");
+            Check(await Js("lensSplit(-1)"), "窄高唱片从左边进入，横向磁带从右边移出");
+            Mouse(0x200, origin + 2 * step);
+            await Wait($"{centerTitle} === '夜航唱片'");
+            await Task.Delay(220);
+            await Capture("desktop-lens-record", ".desktop-cards");
+            Mouse(0x200, origin + step);
+            await Wait($"{centerTitle} === '橘色磁带'");
             form.Desktop.SkinGesture += CountMove;
             for (int i = 1; i <= 120; i++) Mouse(0x200, origin + step - i * (step + step / 4) / 120);
             await Task.Delay(300);
@@ -1288,10 +1348,14 @@ internal static partial class DesktopChecks
             Mouse(0x200, origin + step);
             Mouse(0x202, origin + step);
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '115'");
+            await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "reduce" }]);
             Mouse(0x201, origin);
-            Mouse(0x200, origin + 16);
+            Mouse(0x200, origin + step * 47 / 100);
             await Wait("!!document.querySelector('.desktop-cards')");
-            Mouse(0x202, origin + 16);
+            Check(await Js("!lensSplit(-1) && !document.querySelector('.lens').getAnimations({subtree:true}).some(a => a instanceof CSSTransition)"),
+                "减少动态效果时不分割或放大预览");
+            Mouse(0x202, origin + step * 47 / 100);
+            await devTools.Emulation.SetEmulatedMediaAsync(features: []);
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '115'");
             Check(true, "短拖不足半张卡时松手回到滑杆，皮肤不变");
             Mouse(0x201, origin);

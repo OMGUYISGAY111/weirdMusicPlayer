@@ -26,7 +26,8 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <div ref="frame" class="thumbnail" inert aria-hidden="true">
+  <div ref="frame" class="thumbnail" inert aria-hidden="true"
+    :style="{ '--preview-width': skin.desktopWidth * factor + 'px' }">
     <div ref="model" class="model" :style="{ width: skin.desktopWidth + 'px', transform: 'translate(-50%, -50%) scale(' + factor + ')' }">
       <SkinView :skin="skin" :player="player" :css-enabled="css" :draft-css="skin.kind === 'external' ? skin.css ?? '' : ''" />
     </div>

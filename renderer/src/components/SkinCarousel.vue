@@ -22,7 +22,8 @@ let drag: { id: number; start: number; origin: number; step: number } | undefine
 const swiped = ref(false)
 
 const skinCards = computed(() => {
-  const count = Math.min(5, total.value)
+  // 桌面仅有两款时，两侧都要能从边缘露出另一款。
+  const count = props.desktop && total.value === 2 ? 3 : Math.min(5, total.value)
   const center = Math.round(position.value)
   return Array.from({ length: count }, (_, i) => {
     const offset = i - Math.floor((count - 1) / 2)
@@ -54,6 +55,8 @@ const skinCards = computed(() => {
     return { offset, skin, index, style, art, label }
   })
 })
+
+const lensCards = computed(() => skinCards.value.filter(card => Math.abs(card.offset) <= 1))
 
 function stopMotion() {
   cancelAnimationFrame(frame)
@@ -161,12 +164,25 @@ if (props.desktop) {
   onBeforeUnmount(() => { settings.desktopPreviewId = undefined })
 }
 let desktopStep = 0
+let restingDelta = 0
 function desktopSlide(dx: number, commit: boolean) {
   if (!track.value || total.value < 2) return
   desktopStep ||= cardStep()
+  const previous = position.value
   slide(current.value, dx, desktopStep)
   if (commit) return select(position.value, true)
-  if (!reduced.matches) track.value.style.setProperty('--card-drag', String(position.value - target))
+  if (reduced.matches) return
+  // 过半卡后，余下行程用于吸入中央，不能把刚离开的预览从反方向拉回来。
+  const changed = previous !== position.value
+  const delta = position.value - target
+  if (changed) restingDelta = Math.sign(position.value - previous) * .5
+  // 未到整数卡位就反向时，从刚才停下的位置开始把相邻卡拉回。
+  if (delta * restingDelta <= 0) restingDelta = 0
+  else if (Math.abs(delta) < Math.abs(restingDelta)) restingDelta = delta
+  const travel = (delta - restingDelta) / Math.max(.05, .5 - Math.abs(restingDelta))
+  track.value.classList.toggle('snapping', changed || travel === 0)
+  track.value.style.setProperty('--card-drag', String(travel / 2))
+  track.value.style.setProperty('--direction', String(Math.sign(delta)))
 }
 function cancelSlide() {
   stopMotion()
@@ -202,16 +218,24 @@ function finish(e: PointerEvent) {
       <button v-if="!desktop" type="button" class="arrow previous" aria-label="上一款皮肤" :disabled="total < 2" @click="shift(-1)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
       </button>
-      <div ref="track" class="track" :class="{ dragging: swiped, pair: total === 2 }"
+      <div ref="track" class="track" :class="{ dragging: swiped, pair: !desktop && total === 2 }"
         @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture.self="finish">
-        <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="skin.id"
+        <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="desktop ? offset : skin.id"
           class="skin-card" :data-offset="offset" :data-desktop-card="desktop && style.opacity ? '' : undefined"
           :style="style" :inert="desktop || !style.opacity">
-          <div class="art" :style="art"><SkinThumbnail :skin="skin" :css="settings.skinCss" /></div>
+          <div v-if="!desktop || Math.abs(offset) > 1" class="art" :style="art">
+            <SkinThumbnail :key="skin.id" :skin="skin" :css="settings.skinCss" />
+          </div>
           <button type="button" class="choose" :aria-pressed="skin.id === settings.mainSkin.id" :tabindex="offset ? -1 : 0"
             :title="skin.label" @click="select(index)">
             <span :style="label">{{ skin.label }}</span>
           </button>
+        </div>
+        <div v-if="desktop" class="lens" aria-hidden="true">
+          <div v-for="layer in ['outside', 'inside']" :key="layer" :class="layer">
+            <SkinThumbnail v-for="{ skin, offset, index } in lensCards" :key="index"
+              :skin="skin" :css="settings.skinCss" :data-slot="offset" />
+          </div>
         </div>
       </div>
       <button v-if="!desktop" type="button" class="arrow next" aria-label="下一款皮肤" :disabled="total < 2" @click="shift(1)">
@@ -229,11 +253,45 @@ function finish(e: PointerEvent) {
   visibility: visible; pointer-events: none;
 }
 .desktop-cards .track { overflow: visible; }
-.desktop-cards .art, .desktop-cards .choose span { translate: calc(var(--card-drag, 0) * 18px) 0; }
+.desktop-cards .choose span { translate: calc(var(--card-drag, 0) * 18px) 0; }
 .desktop-cards [data-offset="0"]::after {
   content: ""; position: absolute; bottom: 5px; left: 50%; width: 14%; height: 3px;
   border-radius: 2px; background: var(--mp-accent);
   transform: translateX(calc(-50% + var(--card-drag, 0) * 500%));
+}
+/* 两层共用同一个切点。外层夹在邻卡与中央卡之间，内层只显示红框内的部分。 */
+.lens {
+  inset: 0; margin: auto; pointer-events: none;
+  --travel: calc(2 * var(--card-drag, 0));
+  --amount: calc(var(--travel) * var(--direction, 0));
+  --small: .54;
+}
+.lens > div, .lens [data-slot] { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.lens > div { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.lens .outside { z-index: 80; }
+.lens .inside { z-index: 101; overflow: hidden; margin-inline: -10px; padding-inline: 10px; }
+.lens [data-slot] {
+  --radius: calc(50% + 10px);
+  --edge: calc(var(--side) * var(--radius));
+  --gap: calc((var(--step) * 1cqw + 10% - var(--radius)) / var(--small));
+  --enter: max(0, -1 * var(--side) * var(--travel));
+  --leave: max(0, var(--side) * var(--travel));
+  --distance: calc(var(--side) * (var(--gap) * (1 - var(--enter)) + var(--preview-width) * .2 * var(--enter)));
+  --zoom: .82;
+  transform: translateX(var(--edge)) scale(var(--zoom)) translateX(var(--distance));
+  opacity: clamp(0, 1.6 - 2 * var(--leave), 1);
+}
+.lens [data-slot="-1"] { --side: -1; }
+.lens [data-slot="1"] { --side: 1; }
+.lens [data-slot="0"] {
+  --side: var(--direction, 0);
+  --zoom: calc(1 - .18 * var(--amount));
+  --distance: calc(-1 * var(--edge) * (1 - var(--amount)) - var(--preview-width) * .2 * var(--travel));
+  opacity: 1;
+}
+.lens .outside [data-slot] { --zoom: var(--small); }
+@media (prefers-reduced-motion: no-preference) {
+  .snapping .lens [data-slot] { transition: transform 155ms cubic-bezier(.2,.8,.2,1), opacity 120ms; }
 }
 .heading, .jump { display: flex; align-items: center; }
 .heading { justify-content: space-between; }
@@ -247,9 +305,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .jump select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .carousel { position: relative; isolation: isolate; }
 .track { --step: 26; isolation: isolate; position: relative; margin-inline: 22px; container-type: inline-size; height: clamp(142px, 29cqw, 180px); overflow: hidden; touch-action: pan-y; cursor: grab; }
-.skin-card {
-  position: absolute; top: 50%; left: 50%; width: 38cqw; height: calc(100% - 22px);
+.skin-card, .lens {
+  position: absolute; width: 38cqw; height: calc(100% - 22px);
   display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 13px 12px 40px;
+}
+.skin-card {
+  top: 50%; left: 50%;
   border-radius: 14px; overflow: hidden; background: var(--mp-panel);
   box-shadow: var(--mp-shadow-sm); will-change: transform;
 }
@@ -281,7 +342,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .jump:focus-within, .carousel button:focus-visible { outline: 2px solid var(--mp-text); outline-offset: -5px; }
 @container (max-width: 440px) {
   .track { --step: 34; margin-inline: 8px; }
-  .skin-card { width: 52cqw; }
+  .skin-card, .lens { width: 52cqw; }
   .track.pair { --step: 42; }
 }
 </style>
