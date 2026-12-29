@@ -57,10 +57,15 @@ const skinCards = computed(() => {
 })
 
 // 固定预览节点的顺序，跨目录首尾也只更新它所在的卡位。两款时左右有同一皮肤。
-const lensCards = computed(() => skinCards.value.filter(card => card.style.opacity)
-  .sort((a, b) => wrap(a.index) - wrap(b.index)))
 const direction = ref(0)
 const snapShift = ref(0)
+const lensCards = computed(() => {
+  const visible = skinCards.value.filter(card => card.style.opacity)
+  return visible.sort((a, b) => wrap(a.index) - wrap(b.index)).map(({ skin, offset, index }) => ({
+    skin, offset, key: total.value === 2 ? index : skin.id,
+    wrapped: Math.abs(offset + snapShift.value) > Math.floor(visible.length / 2),
+  }))
+})
 function atRim(offset: number) {
   return Math.abs(offset) === 2 || (lensCards.value.length === 5 && offset !== 0 && offset === direction.value)
 }
@@ -247,16 +252,17 @@ function finish(e: PointerEvent) {
           </div>
           <button type="button" class="choose" :aria-pressed="skin.id === settings.mainSkin.id" :tabindex="offset ? -1 : 0"
             :title="skin.label" @click="select(index)">
-            <span :style="label">{{ skin.label }}</span>
+            <span v-if="desktop && offset === 0" class="name-strip" aria-hidden="true">
+              <span v-for="card in lensCards" :key="card.key" :class="{ wrapped: card.wrapped }"
+                :data-name-slot="card.offset" :style="{ '--slot': card.offset }">{{ card.skin.label }}</span>
+            </span>
+            <span v-else :style="label">{{ skin.label }}</span>
           </button>
         </div>
         <div v-if="desktop" class="lens" aria-hidden="true">
           <div v-for="layer in ['outside', 'inside']" :key="layer" :class="layer">
-            <div v-for="{ skin, offset, index } in lensCards" :key="total === 2 ? index : skin.id"
-              class="slice" :class="{
-                rim: atRim(offset), distant: Math.abs(offset) === 2,
-                wrapped: Math.abs(offset + snapShift) > Math.floor(lensCards.length / 2),
-              }">
+            <div v-for="{ skin, offset, key, wrapped } in lensCards" :key="key"
+              class="slice" :class="{ rim: atRim(offset), distant: Math.abs(offset) === 2, wrapped }">
               <SkinThumbnail :skin="skin" :css="settings.skinCss" :data-slot="offset" />
             </div>
           </div>
@@ -277,16 +283,30 @@ function finish(e: PointerEvent) {
   visibility: visible; pointer-events: none;
 }
 .desktop-cards .track { overflow: visible; }
-.desktop-cards .choose span { translate: calc(var(--card-drag, 0) * 18px) 0; }
+.desktop-cards .choose > span:not(.name-strip) { translate: calc(var(--card-drag, 0) * 18px) 0; }
+/* 文字沿用预览的半卡行程。三次曲线让当前名称在前段保持居中，接近切换点时让出位置。 */
+.name-strip {
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-self: center;
+  width: min(100%, 7.5em); line-height: 1.5;
+  mask-image: linear-gradient(to right, transparent, black 15% 85%, transparent);
+  --shift: calc(var(--travel) * var(--travel) * var(--travel) * .5);
+}
+.name-strip > span {
+  grid-area: 1 / 1; padding-inline: 9%;
+  --x: calc(var(--slot) + var(--shift));
+  --depth: max(var(--x), -1 * var(--x));
+  transform: translateX(calc(var(--x) * 86%)) scale(calc(1 - .34 * var(--depth)));
+  opacity: clamp(0, 1.36 - 1.36 * var(--depth), 1);
+}
 .desktop-cards [data-offset="0"]::after {
   content: ""; position: absolute; bottom: 5px; left: 50%; width: 14%; height: 3px;
   border-radius: 2px; background: var(--mp-accent);
   transform: translateX(calc(-50% + var(--card-drag, 0) * 500%));
 }
 /* 每张预览最多跨一道边界。近景层裁在两侧卡片内，另一层在中央与远景间复用。 */
+.lens, .name-strip { --travel: calc(2 * var(--card-drag, 0)); }
 .lens {
   inset: 0; margin: auto; pointer-events: none;
-  --travel: calc(2 * var(--card-drag, 0));
   --amount: calc(var(--travel) * var(--direction, 0));
   --near-scale: .54;
   --far-scale: .21;
@@ -344,9 +364,9 @@ function finish(e: PointerEvent) {
 }
 .lens .outside [data-slot] { --zoom: var(--near-scale); }
 @media (prefers-reduced-motion: no-preference) {
-  .snapping .lens [data-slot] { transition: transform 155ms cubic-bezier(.2,.8,.2,1), opacity 120ms; }
+  .snapping .lens [data-slot], .snapping .name-strip > span { transition: transform 155ms cubic-bezier(.2,.8,.2,1), opacity 120ms; }
   /* 从队尾绕回另一侧的预览不能横穿整个轮播。 */
-  .snapping .lens .wrapped [data-slot] { transition: opacity 120ms; }
+  .snapping .lens .wrapped [data-slot], .snapping .name-strip > .wrapped { transition: opacity 120ms; }
 }
 .heading, .jump { display: flex; align-items: center; }
 .heading { justify-content: space-between; }

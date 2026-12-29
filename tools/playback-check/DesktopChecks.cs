@@ -1271,6 +1271,41 @@ internal static partial class DesktopChecks
                 Mouse(0x200, origin - step + i * step / 96);
                 await Task.Delay(24);
             }
+            await Js("""
+                window.namePose = slot => {
+                  const strip = document.querySelector('.desktop-cards .name-strip')
+                  const name = strip.querySelector('[data-name-slot="' + slot + '"]')
+                  const r = strip.getBoundingClientRect(), b = name.getBoundingClientRect()
+                  return {
+                    text: name.textContent,
+                    x: (b.left + b.right - r.left - r.right) / (2 * r.width),
+                    scale: b.width / r.width, alpha: Number(getComputedStyle(name).opacity)
+                  }
+                }
+                window.nameEntering = side => {
+                  const a = namePose(0), b = namePose(side)
+                  const adjacent = document.querySelector('.desktop-cards [data-offset="' + side + '"] .choose')
+                  return a.x * side < -.25 && b.x * side > .3 && b.x * side < .6 &&
+                    a.alpha < .95 && a.alpha > b.alpha && b.alpha > .3 && b.text === adjacent.title
+                }
+                window.nameCentered = () => {
+                  const a = namePose(0)
+                  return a.text === document.querySelector('.desktop-cards [data-offset="0"] .choose').title &&
+                    Math.abs(a.x) < .01 && a.scale > .99 && a.alpha === 1 && namePose(1).alpha === 0 && namePose(-1).alpha === 0
+                }
+                true
+                """);
+            await Wait("namePose(0).x > .08");
+            Check(await Js("""
+                (() => {
+                  const strip = document.querySelector('.name-strip')
+                  const css = getComputedStyle(strip), current = namePose(0)
+                  return css.overflow === 'hidden' && css.maskImage.includes('linear-gradient') &&
+                    strip.offsetWidth <= strip.closest('.skin-card').offsetWidth * .55 &&
+                    current.text === '蓝色随身听' && current.x < .18 && current.alpha === 1 && current.scale > .9
+                })()
+                """), "拖到切换行程的三分之二，中央名称保持清晰，渐隐区只占卡片中间约一半");
+            await Capture("desktop-lens-label", ".desktop-cards");
             // 靠近半张时，左卡右端进入镜内，当前卡右端移到镜外。对照同一切面两侧的素材坐标。
             const string lensCheck = """
                 window.lensSplit = (side) => {
@@ -1308,6 +1343,7 @@ internal static partial class DesktopChecks
             Mouse(0x200, origin - step + step * 47 / 100);
             await Task.Delay(200);
             await Capture("desktop-lens-left", ".desktop-cards");
+            Check(await Js("nameEntering(-1)"), "接近切换点时当前名称向右淡出，左侧名称渐入");
             Check(await Js($"lensSplit(-1) && {aqua}"), "左邻卡和当前卡跨过红框，内外两段在同一位置衔接");
             Check(await Js("sideSplit(-1)"), "左远卡进入近卡时切点对齐，近处轻微模糊、远处更模糊");
             form.RegionChanged -= PlayerClip;
@@ -1333,11 +1369,13 @@ internal static partial class DesktopChecks
                 })()
                 """), "切换后入框的预览快速放大到正中");
             await Capture("desktop-lens-center", ".desktop-cards");
+            Check(await Js("nameCentered()"), "过半卡后名称与新预览一起恢复居中");
             Mouse(0x200, origin);
             await Task.Delay(70);
             Mouse(0x200, origin - step * 47 / 100);
             await Task.Delay(200);
             await Capture("desktop-lens-right", ".desktop-cards");
+            Check(await Js("nameEntering(1)"), "反向拖动时右侧名称从右边进入");
             Check(await Js($"lensSplit(1) && {classic}"), "反向拖动时从右侧入框，切换前仍预览当前皮肤");
             Check(await Js("sideSplit(1)"), "右远卡反向进入近卡时放大并减弱模糊");
             Mouse(0x200, origin + step);
@@ -1392,8 +1430,8 @@ internal static partial class DesktopChecks
             Mouse(0x201, origin);
             Mouse(0x200, origin + step * 47 / 100);
             await Wait("!!document.querySelector('.desktop-cards')");
-            Check(await Js("!lensSplit(-1) && !document.querySelector('.lens').getAnimations({subtree:true}).some(a => a instanceof CSSTransition)"),
-                "减少动态效果时不分割或放大预览");
+            Check(await Js("nameCentered() && !lensSplit(-1) && !document.querySelector('.lens').getAnimations({subtree:true}).some(a => a instanceof CSSTransition)"),
+                "减少动态效果时名称保持居中，预览不分割或放大");
             Mouse(0x202, origin + step * 47 / 100);
             await devTools.Emulation.SetEmulatedMediaAsync(features: []);
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '115'");
