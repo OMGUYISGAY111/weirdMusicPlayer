@@ -1999,11 +1999,17 @@ test('首个子皮肤加入后原稿立即可绑定新目标，撤销和重做�
 
 test('音乐课七组课件和欣赏页分别循环，跨视图按页配对且不切歌', async () => {
   const root = new URL('../../examples/skins/我们的音乐会/', import.meta.url)
+  const { buttonKeys } = await vite.ssrLoadModule('/src/skins/artwork.ts')
+  const speakerKeys = ['play', 'pause'].flatMap(name => Object.values(buttonKeys(name)))
+  const speaker = readFileSync(new URL('play.png', root))
   function readFolder(name, path) {
     const dir = new URL(path, root)
     const assets = {}
     for (const file of readdirSync(dir)) {
       if (file.endsWith('.png')) assets[file.slice(0, -4)] = 'skin://images/' + 'a'.repeat(64)
+    }
+    for (const key of speakerKeys) {
+      assert.deepEqual(readFileSync(new URL(key + '.png', dir)), speaker, name + '/' + key)
     }
     // CSSOM 及实际图片解码由客户端 MP_CHECK_CLASSROOM 覆盖。
     const ini = readFileSync(new URL('skin.ini', dir), 'utf8')
@@ -2016,7 +2022,7 @@ test('音乐课七组课件和欣赏页分别循环，跨视图按页配对且�
   })
   assert.deepEqual(issues, [])
   assert.equal(definitions[0].family.options.length, 14)
-  assert.ok(definitions.every(d => d.assets.play && !d.assets.pause), '所有课件和欣赏页使用喇叭播放图，保留默认暂停键')
+  assert.ok(definitions.every(d => speakerKeys.every(key => d.assets[key])), '所有课件和欣赏页的播放和暂停六态均使用黄色喇叭')
   const layouts = new Map(definitions.map(d => [d.family.current, d.layout.items]))
   const covers = new Set()
   const changes = []

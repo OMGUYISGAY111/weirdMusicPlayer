@@ -1216,11 +1216,16 @@ internal static partial class DesktopChecks
             await LoadDemo("我们的音乐会");
             await Menu("compact");
             await Wait("!!document.querySelector('.queue-dock.compact')");
-            await Wait("document.querySelector('.queue-dock .mp-play .mp-art-normal')?.naturalWidth > 0");
+            async Task WaitSpeaker(string action)
+            {
+                await Wait($"['normal','hover','pressed'].every(state => document.querySelector('.queue-dock .mp-play[aria-label={action}] .mp-art-' + state)?.naturalWidth > 0)");
+            }
+            await WaitSpeaker("播放");
             await Capture("classroom-speaker", ".queue-dock .mp-play");
             await Click(".queue-dock .mp-play");
-            await Wait("!!document.querySelector('.queue-dock .mp-play[aria-label=暂停] svg')");
-            Check(true, "黄色喇叭播放后切换为暂停图标");
+            await WaitSpeaker("暂停");
+            await Capture("classroom-speaker-playing", ".queue-dock .mp-play");
+            Check(true, "播放切换为暂停操作后，常态、悬停和按下仍加载黄色喇叭");
             await Wait("!!document.querySelector('.layout-player.is-playing')");
             await Js("""
                 window.lessonTime = () => Number(getComputedStyle(part('play')).getPropertyValue('--mp-current-time'))
