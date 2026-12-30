@@ -1122,6 +1122,83 @@ internal static partial class DesktopChecks
             await CheckComponents();
             return;
         }
+        string CachedCoverPath(string url)
+        {
+            var hash = typeof(CoverCache).GetMethod("Hash", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [CoverCache.NormalizeSource(url)]);
+            return Path.Combine(form.Options.UserDataDir, CoverCache.DirectoryName, hash + ".png");
+        }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_THUMBNAIL") == "1")
+        {
+            await Click(".settings-close");
+            const string red = "https://example.invalid/test-red.png", green = "https://example.invalid/test-green.png";
+            WritePng(CachedCoverPath(red), 50, 50, Color.Red);
+            WritePng(CachedCoverPath(green), 50, 50, Color.Lime);
+            await SeedQueue([red, green]);
+            await Wait("document.querySelector('.queue-dock .mp-cover img')?.naturalWidth === 50");
+            await SetUpAudio();
+            await Js("""
+                window.draws = 0
+                const draw = CanvasRenderingContext2D.prototype.drawElementImage
+                CanvasRenderingContext2D.prototype.drawElementImage = function(...args) {
+                  draws++
+                  return draw.apply(this,args)
+                }
+                window.coverPixels = (channel) => {
+                  const img = document.querySelector('.skin-card[data-offset="0"] img.snapshot')
+                  if (!img?.naturalWidth) return 0
+                  const c = document.createElement('canvas')
+                  c.width = img.naturalWidth
+                  c.height = img.naturalHeight
+                  const ctx = c.getContext('2d')
+                  ctx.drawImage(img,0,0)
+                  const data = ctx.getImageData(0,0,c.width,c.height).data
+                  let count = 0
+                  for(let i=0;i<data.length;i+=4) if (data[i+channel]>240 && data[i+1-channel]<10 && data[i+2]<10) count++
+                  return count
+                }
+                """);
+            await Menu("settings");
+            await Wait("coverPixels(0)>100 && !document.querySelector('canvas.capture')");
+            await Capture("thumbnail-red", ".skin-carousel");
+            Check(await Js("document.querySelectorAll('.skin-card img.snapshot').length === 3 && !document.querySelector('.thumbnail [data-state]')"),
+                "三款皮肤以 PNG 显示，红色封面已绘入缩略图，绘制后释放预览组件");
+            await Js("window.cachedDraws = draws");
+            await Click(".settings-close");
+            await Menu("settings");
+            await Wait("coverPixels(0)>100");
+            Check(await Js("draws === cachedDraws && !document.querySelector('canvas.capture')"), "重开设置不重绘已缓存皮肤");
+            await Click(".queue-dock .mp-controls [aria-label=下一首]");
+            await Wait("coverPixels(1)>100 && !document.querySelector('canvas.capture')");
+            await Capture("thumbnail-green", ".skin-carousel");
+            Check(await Js("coverPixels(0)===0 && draws>cachedDraws"), "预览打开时切歌，绿色封面替换红色封面");
+            await Js("""
+                window.currentPreview = () => [...document.querySelectorAll('.skin-card')]
+                  .find(el => el.querySelector('.choose').title === '小 测试')?.querySelector('img.snapshot')?.src
+                window.oldPreview = currentPreview()
+                window.savedDefault = document.querySelector('.skin-card[data-offset="0"] img.snapshot').src
+                """);
+            WritePng(background, 24, 24, Color.Gold);
+            await Click(".refresh-skins");
+            await Wait("!!currentPreview() && currentPreview() !== oldPreview && !document.querySelector('canvas.capture')");
+            Check(await Js("document.querySelector('.skin-card[data-offset=\"0\"] img.snapshot').src === savedDefault"),
+                "修改外部皮肤素材后只更新对应缩略图");
+            await Js("""
+                window.toggleCss = () => [...document.querySelectorAll('.settings-check')]
+                  .find(el => el.textContent.includes('自定义 CSS')).querySelector('input').click()
+                window.drawsBeforeCss = draws
+                toggleCss()
+                """);
+            await Wait("draws > drawsBeforeCss && !document.querySelector('canvas.capture') && coverPixels(1)>100");
+            Check(true, "切换皮肤 CSS 后重新绘制并保留当前封面");
+            await Js("""
+                CanvasRenderingContext2D.prototype.drawElementImage = function() { throw Error('模拟不可用') }
+                toggleCss()
+                """);
+            await Wait("document.querySelectorAll('.skin-card .thumbnail [data-state]').length === 3");
+            Check(await Js("!document.querySelector('canvas.capture')"), "画布不能绘制时回退到原预览");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_CLASSROOM") == "1")
         {
             await Click(".settings-close");
@@ -1129,10 +1206,7 @@ internal static partial class DesktopChecks
             string CachedCover(string file, string lesson)
             {
                 var url = "https://example.invalid/" + file;
-                var hash = typeof(CoverCache).GetMethod("Hash", BindingFlags.NonPublic | BindingFlags.Static)!
-                    .Invoke(null, [CoverCache.NormalizeSource(url)]);
-                File.Copy(Path.Combine("examples", "skins", "我们的音乐会", "variants", lesson, file),
-                    Path.Combine(form.Options.UserDataDir, CoverCache.DirectoryName, hash + ".png"));
+                File.Copy(Path.Combine("examples", "skins", "我们的音乐会", "variants", lesson, file), CachedCoverPath(url));
                 return url;
             }
             await SeedQueue([CachedCover("art-6.png", "06-lesson"), CachedCover("art-2.png", "02-lesson")]);
@@ -1464,6 +1538,14 @@ internal static partial class DesktopChecks
             var slider = await ScreenBox(".scale-panel");
             const string warmed = "document.querySelectorAll('.desktop-cards.warming .model').length === 10";
             await Wait(warmed);
+            await Wait("document.querySelectorAll('.desktop-cards img.snapshot').length === 10 && !document.querySelector('canvas.capture')");
+            Check(await Js("""
+                [...document.querySelectorAll('.desktop-cards .inside img.snapshot')].every(img => {
+                  const slot = img.closest('[data-slot]').dataset.slot
+                  const other = document.querySelector('.desktop-cards .outside [data-slot="' + slot + '"] img.snapshot')
+                  return img.naturalWidth && other?.src === img.src
+                }) && !document.querySelector('.desktop-cards .model [data-state]')
+                """), "预热后两层轮播共用五张缩略图，不保留完整皮肤视图");
             Check(await Js("""
                 (() => {
                   const deck = document.querySelector('.desktop-cards')
@@ -2045,7 +2127,7 @@ internal static partial class DesktopChecks
             await CheckInputs();
             return;
         }
-        await Wait("document.querySelectorAll('.skin-card .thumbnail [data-state]').length === 3");
+        await Wait("document.querySelectorAll('.skin-card .thumbnail img.snapshot').length === 3");
         await MouseClick(".skin-carousel .previous");
         await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]').title === '小 测试'");
         await Scale(125);

@@ -110,6 +110,9 @@ internal static class Program
         // 播放器必须能在没有用户手势的情况下自动播放
         settings.CefCommandLineArgs["autoplay-policy"] = "no-user-gesture-required";
 
+        // 仅启用把画布子元素绘成图片的能力，供轮播缓存皮肤缩略图。
+        settings.CefCommandLineArgs["enable-blink-features"] = "CanvasDrawElement";
+
         if (!string.IsNullOrWhiteSpace(options.Proxy))
         {
             // 显式代理：CEF 和 yt-dlp 用同一个（--proxy）。本机地址必须 bypass，

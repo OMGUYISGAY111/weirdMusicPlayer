@@ -11,7 +11,7 @@ import { usePlayer } from './usePlayer'
 // 编辑时需要随意跳转、切换错误/加载状态，不能改动真实音源和队列。
 // 只模拟控制器的快照，沿用 usePlayer 的静音、时长和播放键语义。
 export function useSkinPreview() {
-  const track = usePlaylistStore().currentTrack
+  const playlist = usePlaylistStore()
   const state = reactive<PlaybackSnapshot & { resolving: boolean }>({
     resolving: false,
     playing: true, loading: false, error: null, muted: false, volume: DEFAULT_VOLUME,
@@ -37,8 +37,11 @@ export function useSkinPreview() {
     state.error = value === 'error' ? '无法播放此曲目' : null
   }
   const player = usePlayer(controller, {
-    src: 'preview', title: track?.title || '潮起时分', artist: track?.artist || '播放器预览',
-    cover: track?.cover, transport: true, canPrevious: true, canNext: true,
+    src: 'preview',
+    get title() { return playlist.currentTrack?.title || '潮起时分' },
+    get artist() { return playlist.currentTrack?.artist || '播放器预览' },
+    get cover() { return playlist.currentTrack?.cover },
+    transport: true, canPrevious: true, canNext: true,
   }, () => {}, status)
   const entries = playerFeatures(useQueueFeatures())
   provideFeatures(player, () => entries)

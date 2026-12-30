@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import SkinView from '@/skins/SkinView.vue'
 import type { Skin } from '@/skins/types'
-import { useSkinPreview } from '@/skins/useSkinPreview'
+import { useThumbnail } from '@/skins/thumbnail'
+import SkinThumbnailView from './SkinThumbnailView.vue'
 
-defineProps<{ skin: Skin; css: boolean }>()
-// 每张卡片独立占用功能插槽。暂停模拟时间轴，不连接真实播放控制器。
-const { player, state } = useSkinPreview()
-state.playing = false
+const props = defineProps<{ skin: Skin; css: boolean }>()
+const { entry, capture } = useThumbnail(props)
 const frame = ref<HTMLElement>()
 const model = ref<HTMLElement>()
 const factor = ref(0)
@@ -29,7 +27,9 @@ onBeforeUnmount(() => observer?.disconnect())
   <div ref="frame" class="thumbnail" inert aria-hidden="true"
     :style="{ '--preview-width': skin.desktopWidth * factor + 'px' }">
     <div ref="model" class="model" :style="{ width: skin.desktopWidth + 'px', transform: 'translate(-50%, -50%) scale(' + factor + ')' }">
-      <SkinView :skin="skin" :player="player" :css-enabled="css" :draft-css="skin.kind === 'external' ? skin.css ?? '' : ''" />
+      <img v-if="entry.image && !entry.failed" class="snapshot" :src="entry.image.src" :height="entry.image.height" alt="" />
+      <SkinThumbnailView v-if="capture || entry.failed" :key="entry.key" :skin="skin" :css="css" :capture="capture"
+        @snapshot="entry.image = $event" @fallback="entry.failed = true" />
     </div>
   </div>
 </template>
@@ -37,5 +37,5 @@ onBeforeUnmount(() => observer?.disconnect())
 <style scoped>
 .thumbnail { position: relative; min-width: 0; min-height: 0; pointer-events: none; }
 .model { position: absolute; left: 50%; top: 50%; --mp-skin-factor: 1; }
-.model :deep(.layout-player) { width: 100%; }
+.snapshot { display: block; width: 100%; }
 </style>
