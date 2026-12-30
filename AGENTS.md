@@ -103,7 +103,7 @@
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
 | 59 | 分组动作与动画串联 | `skins/interactions.ts` 的 `groupActions`、`runActions` 和 `WAIT_DRAWER` 定义动作顺序，`skins/useSkinMotion.ts` 的 `useSkinMotion` 按实例和分组管理过渡等待与取消 | 1 处执行 | ✅ 已收编 |
 | 60 | 皮肤速查表与播放变量 | `skins/reference.ts` 的 `referenceSections` 汇总现有注册表，`referenceText` 从同一份分类生成 Markdown 和 TXT，`skinCss.ts` 的 `PLAYBACK_VARIABLES` 复用 `BIND_SOURCES` 提供变量说明与取值，`layout.ts` 的 `PART_NAMES` 共用组件名 | 两个编辑器共用 `SkinCheatSheet.vue` | ✅ 已收编 |
-| 61 | 设置页和桌面皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`DesktopBar.vue` 通过 `desktopSlide` 接入桌面横拖，按帧应用最新位移，居中卡片提供临时预览，`lensCards` 按皮肤复用中央、近侧与远侧预览，`mountedCards` 在打开滑杆时分帧预热，`previewCards` 复用已有预览，`PREVIEW_DWELL_MS` 控制停留后更新播放器和补齐缩略图的时机，`DesktopBar.vue` 的 `busy` 汇总预览准备、`SkinView.vue` 的 `loadingArtwork` 与第 27 项的窗口布局请求，中央名称沿用同一组卡位和横拖进度，`SkinThumbnail.vue` 提供缩略图实际宽度并复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
+| 61 | 设置页和桌面皮肤卡片 | `components/SkinCarousel.vue` 的 `skinCards` 从皮肤目录和临时滑动位置派生，`DesktopBar.vue` 通过 `desktopSlide` 接入桌面横拖，按帧应用最新位移，居中卡片提供临时预览，`lensCards` 按皮肤复用中央、近侧与远侧预览，`mountedCards` 在打开滑杆时分帧预热，横拖时立即跟随 `lensCards` 更新缩略图，`PREVIEW_DWELL_MS` 只控制后方播放器的停留预览，`DesktopBar.vue` 的 `busy` 汇总预览准备、`SkinView.vue` 的 `loadingArtwork` 与第 27 项的窗口布局请求，中央名称沿用同一组卡位和横拖进度，`SkinThumbnail.vue` 提供缩略图实际宽度并复用 `useSkinPreview` 和 `SkinView` | 滚轮和拖动吸附后通过 `selectSkin` 保存落点，不单独保存位置 | ✅ 已收编 |
 | 62 | IRIS 实验与试听音频 | `experiments/Iris.vue` 的 `irisForm` 从播放与展开状态派生，`playback/demoTone.ts` 的 `createDemoTone` 生成试听文件 | 复用 `usePlayer` 与 `useProgress`，测试页共用琶音 | ✅ 已收编 |
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
 | 64 | 分组伸缩画布 | `skins/layout.ts` 的 `parseLayout` 校验 `SkinLayout.fold`，`skins/layoutGeometry.ts` 的 `partExtent` 计算控件边界，`LayoutPlayer.vue` 的 `canvasSize` 从 `groupProgress` 派生可见尺寸 | 共用分组行程与展开坐标系 | ✅ 已收编 |
@@ -240,7 +240,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 60 皮肤速查表与播放变量
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function referenceSections\(','function referenceText\(','const REFERENCE_FORMATS =','const PLAYBACK_VARIABLES =','const PART_NAMES =','function skinParts\(','const CSS_STATES =','const CSS_PROPERTIES:','const CSS_FUNCTIONS:','const COLOR_VARIABLES ='
 # 61 设置页皮肤卡片
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern '<SkinCarousel','<SkinThumbnail','const skinCards =','const lensCards =','const mountedCards =','const previewCards =','const PREVIEW_DWELL_MS','const loadingArtwork =','class="skin-loading"','function desktopSlide\(','function turnByWheel\('
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern '<SkinCarousel','<SkinThumbnail','const skinCards =','const lensCards =','const mountedCards =','const PREVIEW_DWELL_MS','const loadingArtwork =','class="skin-loading"','function desktopSlide\(','function turnByWheel\('
 # 62 IRIS 实验与试听音频
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const irisForm =','function createDemoTone\('
 # 63 抽屉拖动与行程

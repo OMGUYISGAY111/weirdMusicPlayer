@@ -1800,25 +1800,36 @@ internal static partial class DesktopChecks
                 """;
             await Wait(ready + " && " + warmed);
             await Js("""
-                window.fastViews = new Set(document.querySelectorAll('.desktop-cards .model'))
                 window.fastTitles = []
+                window.fastCounts = []
                 window.fastStable = true
                 function sweep(indices) {
-                  const index = indices.shift()
-                  slideTo(index)
+                  slideTo(indices.shift())
                   requestAnimationFrame(() => {
-                    fastTitles.push(document.querySelector('.desktop-cards [data-offset="0"] .choose').title)
-                    fastStable &&= !!document.querySelector('.queue-dock .player-frame > .aqua') &&
-                      !document.querySelector('.skin-loading') && [...fastViews].every(el => el.isConnected)
+                    // 下一帧先检查刚画出的缩略图，再处理下一次移动，跳出预热范围也必须有图。
+                    requestAnimationFrame(() => {
+                      const deck = document.querySelector('.desktop-cards')
+                      fastTitles.push(deck.querySelector('[data-offset="0"] .choose').title)
+                      fastStable &&= !!document.querySelector('.queue-dock .player-frame > .aqua') &&
+                        !document.querySelector('.skin-loading')
+                      const slots = [...deck.querySelectorAll('.inside [data-slot]')].filter(el => {
+                        const rect = el.querySelector('.model').getBoundingClientRect()
+                        return getComputedStyle(el).visibility === 'visible' && rect.width > 0 && rect.height > 0
+                      })
+                      fastCounts.push(new Set(slots.map(el => el.dataset.slot)).size)
+                    })
                     if (indices.length) sweep(indices)
                   })
                 }
                 sweep([5, 6, 1])
                 """);
             await Wait("fastTitles.length === 3");
+            Console.WriteLine("快速跨卡各帧可见缩略图数 " + (await browser.EvaluateScriptAsync("fastCounts.join(',')")).Result);
+            Check(await Js("new Set(fastTitles).size === 3 && fastCounts.every(n => n === 5)"),
+                "快速划出预热范围再反向，中央和两侧五张卡片始终有预览");
             await Task.Delay(250);
-            Check(await Js($"fastStable && new Set(fastTitles).size === 3 && [...fastViews].every(el => el.isConnected) && {aqua} && {ready}"),
-                "快速连续跨卡仅更新卡片和名称，拖回后无过时预览，也不重复挂载");
+            Check(await Js($"fastStable && {aqua} && {ready}"),
+                "快速跨卡不切换大播放器，拖回后无过时预览或加载提示");
             await Js("slideTo(concertIndex)");
             await Wait($"{centerTitle} === '我们的音乐会' && {busy}");
             await Task.Delay(350);
