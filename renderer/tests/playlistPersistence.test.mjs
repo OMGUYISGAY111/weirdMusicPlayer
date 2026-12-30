@@ -191,3 +191,23 @@ test('没有队列存档时返回 null（由仓库按当前歌单种一份）', 
   const storage = memoryStorage()
   assert.equal(createQueuePersistence(() => storage).load(), null)
 })
+
+test('旧分 P 存档按链接恢复曲目、当前项和历史，保留自定义 ID', () => {
+  const storage = memoryStorage()
+  const id = 'bilibili:BV1GJ411x7h7'
+  const source = { kind: 'bilibili', url: 'https://www.bilibili.com/video/BV1GJ411x7h7/?p=2' }
+  const items = [{ id, title: '第二段', source }, { id: 'custom', title: '自定义', source }]
+  const old = { items, currentId: id, history: ['custom', id], mode: 'shuffle' }
+  storage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(old))
+  storage.setItem(LEGACY_PLAYLIST_STORAGE_KEY, JSON.stringify(old))
+  const queue = createQueuePersistence(() => storage)
+  const saved = queue.load()
+  const list = createPlaylistLibraryPersistence(() => storage).load().playlists[0]
+  for (const data of [saved, list]) {
+    assert.deepEqual(data.items.map(item => item.id), [id + ':p2', 'custom'])
+    assert.equal(data.currentId, id + ':p2')
+    assert.deepEqual(data.history, ['custom', id + ':p2'])
+  }
+  queue.save({ ...saved, items: [...saved.items, { id, title: '第一段', source: { ...source, url: source.url.split('?')[0] } }] })
+  assert.deepEqual(queue.load().items.map(item => item.id), [id + ':p2', 'custom', id])
+})

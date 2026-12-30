@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -94,7 +95,28 @@ internal static class BilibiliResolver
         return ParseVideoInfo(data, input);
     }
 
-    internal static MediaSearchItem ParseVideoInfo(JsonElement data, string input)
+    private static int RequestedPage(string input)
+    {
+        var url = input.Split('#', 2)[0];
+        var query = url.IndexOf('?');
+        if (query < 0) return 1;
+        int? page = null;
+        foreach (var field in url[(query + 1)..].Split('&'))
+        {
+            var pair = field.Split('=', 2);
+            if (Uri.UnescapeDataString(pair[0]) != "p") continue;
+            if (page != null || pair.Length != 2 || !int.TryParse(Uri.UnescapeDataString(pair[1]),
+                    NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number < 1)
+                throw new InvalidOperationException("B站分 P 参数无效，请使用 p=1、p=2 等正整数。");
+            page = number;
+        }
+        return page ?? 1;
+    }
+
+    internal static MediaSearchItem ParseVideoInfo(JsonElement data, string input) => ParseVideo(data, input).Item;
+
+    // 信息、播放、恢复和下载都按 page 选同一 P。只有单 P 旧响应才可回退到顶层 cid。
+    internal static (MediaSearchItem Item, long Cid) ParseVideo(JsonElement data, string input)
     {
         var bvid = SearchJson.ReadString(data, "bvid");
         if (string.IsNullOrEmpty(bvid)) bvid = ExtractBvid(input) ?? throw new InvalidOperationException("视频信息缺少 BV 号。");
@@ -107,28 +129,49 @@ internal static class BilibiliResolver
         if (cover.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) cover = "https://" + cover[7..];
         var playCount = data.TryGetProperty("stat", out var stat) && stat.ValueKind == JsonValueKind.Object
             ? SearchJson.ReadLong(stat, "view") : 0;
-        return new MediaSearchItem(BilibiliSource.Id, bvid, title, artist, input, cover,
-            SearchJson.ReadDouble(data, "duration"), playCount);
+        var requested = RequestedPage(input);
+        var duration = SearchJson.ReadDouble(data, "duration");
+        var cid = SearchJson.ReadLong(data, "cid");
+        var parts = new SortedDictionary<int, (VideoPart Info, long Cid)>();
+        if (data.TryGetProperty("pages", out var pages) && pages.ValueKind == JsonValueKind.Array && pages.GetArrayLength() > 0)
+        {
+            foreach (var page in pages.EnumerateArray())
+            {
+                if (page.ValueKind != JsonValueKind.Object) continue;
+                var number = SearchJson.ReadLong(page, "page");
+                if (number is < 1 or > int.MaxValue) continue;
+                var part = SearchJson.ReadString(page, "part").Trim();
+                var label = $"P{number} · {(part.Length > 0 ? part : title)}";
+                var info = new VideoPart((int)number, label, SearchJson.ReadDouble(page, "duration"));
+                parts.TryAdd(info.Page, (info, SearchJson.ReadLong(page, "cid")));
+            }
+            if (!parts.TryGetValue(requested, out var selected))
+                throw new InvalidOperationException($"视频没有 P{requested}，请重新选择分 P。");
+            cid = selected.Cid;
+            if (parts.Count > 1) title = selected.Info.Title;
+            if (parts.Count > 1 || selected.Info.Duration > 0) duration = selected.Info.Duration;
+        }
+        else if (requested != 1 || SearchJson.ReadLong(data, "videos") > 1)
+            throw new InvalidOperationException($"无法获取 P{requested} 的分 P 信息，请检查链接。");
+
+        var item = new MediaSearchItem(BilibiliSource.Id, bvid, title, artist, input, cover, duration, playCount)
+            { Parts = parts.Count > 1 ? parts.Values.Select(p => p.Info).ToArray() : [] };
+        return (item, cid);
     }
 
     /// <summary>只解析视频信息和音轨，不下载或缓存音频</summary>
     public static async Task<RemoteAudioTrack> ResolveAsync(string input, CancellationToken cancellationToken = default)
     {
-        var bvid = ExtractBvid(input) ?? throw new InvalidOperationException("没找到 BV 号，请粘贴视频地址或 BV 号。");
-        var viewData = await GetVideoDataAsync(input, cancellationToken);
-        var cid = viewData.GetProperty("cid").GetInt64();
-        var title = viewData.GetProperty("title").GetString() ?? bvid;
-        var artist = viewData.TryGetProperty("owner", out var owner) && owner.TryGetProperty("name", out var ownerName)
-            ? ownerName.GetString() ?? string.Empty
-            : string.Empty;
-        var duration = viewData.TryGetProperty("duration", out var durationProp) ? durationProp.GetDouble() : 0;
+        var (info, cid) = ParseVideo(await GetVideoDataAsync(input, cancellationToken), input);
+        if (cid <= 0) throw new InvalidOperationException("B站未返回该分 P 的音轨编号。");
+        var duration = info.Duration;
 
         // 2. wbi 签名拿播放地址
         var mixinKey = await GetMixinKeyAsync(cancellationToken);
         var query = BuildSignedQuery(new Dictionary<string, string>
         {
-            ["bvid"] = bvid,
-            ["cid"] = cid.ToString(),
+            ["bvid"] = info.Id,
+            ["cid"] = cid.ToString(CultureInfo.InvariantCulture),
             ["fnval"] = "16",
             ["fnver"] = "0",
             ["fourk"] = "1",
@@ -157,11 +200,11 @@ internal static class BilibiliResolver
         var audioUrl = picked.GetProperty("baseUrl").GetString()
             ?? throw new InvalidOperationException("播放地址为空。");
 
-        if (playJson.GetProperty("data").TryGetProperty("timelength", out var timeLength) && timeLength.TryGetDouble(out var milliseconds))
-            duration = milliseconds / 1000;
+        var milliseconds = SearchJson.ReadDouble(playJson.GetProperty("data"), "timelength");
+        if (milliseconds > 0) duration = milliseconds / 1000;
 
         var codec = picked.TryGetProperty("codecs", out var codecValue) ? codecValue.GetString() : "";
-        return new RemoteAudioTrack(bvid, title, artist, duration, audioUrl,
+        return new RemoteAudioTrack(info.Id, info.Title, info.Author, duration, audioUrl,
             codec == "mp4a.40.2" ? "audio/mp4; codecs=\"mp4a.40.2\"" : "", new Dictionary<string, string>
             {
                 ["User-Agent"] = UserAgent,

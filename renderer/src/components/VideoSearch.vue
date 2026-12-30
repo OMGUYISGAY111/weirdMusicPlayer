@@ -9,6 +9,7 @@ import type { PlaylistOption } from '@/playlist/library'
 import { useSearchStore, type SearchPanel } from '@/stores/search'
 import { host, type MediaSearchItem } from '@/bridge/host'
 import CoverImage from './CoverImage.vue'
+import VideoParts from './VideoParts.vue'
 
 /**
  * 搜索页和播放条共用的结果面板，把「立即播放 / 加入列表」交给 SearchResults。
@@ -129,6 +130,7 @@ function panelFallback(panel: SearchPanel): string {
             </p>
           </div>
         </div>
+        <VideoParts :key="search.resultScope" :item="linkItem" />
         <p class="vs-state">{{ linkItem.url }}</p>
         <div class="vs-item-actions">
           <button type="button" class="vs-play" @click="emit('play', linkItem)">立即播放</button>
@@ -216,6 +218,7 @@ function panelFallback(panel: SearchPanel): string {
                 <span v-if="item.author" class="vs-author" :title="item.author">{{ item.author }}</span>
                 <span v-for="text in metaText(panel, item)" :key="text">{{ text }}</span>
               </p>
+              <VideoParts :item="item" />
               <div class="vs-item-actions">
                 <button type="button" class="vs-play" @click="emit('play', item)">立即播放</button>
                 <button type="button" class="vs-add" aria-haspopup="menu" @click="targetMenu?.open(item, $event)">加入列表</button>
@@ -438,6 +441,7 @@ function panelFallback(panel: SearchPanel): string {
 }
 
 .vs-info {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 4px;

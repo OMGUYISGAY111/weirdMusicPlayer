@@ -26,6 +26,11 @@ export interface SourceInfo {
   searchUrl: (keyword: string) => string
   /** 从视频页链接里取出本站视频 ID；不是本站链接返回 null */
   matchId: (url: URL) => string | null
+  /** 支持分 P 的站点在此读写视频页参数。 */
+  parts?: {
+    number: (url: URL) => number
+    link: (url: URL, page: number) => string
+  }
   /** 只有 ID、还没读到真实标题时的占位标题 */
   placeholderTitle: (id: string) => string
   /** 链接识别失败时补充的站点提示（可选） */
@@ -61,6 +66,13 @@ const bilibili: SourceInfo = {
   },
   placeholderTitle: (id) => `B站 视频 · ${id}`,
   linkHint: 'B站短链请先打开后复制完整视频页地址',
+  parts: {
+    number: url => Number(url.searchParams.get('p') ?? 1),
+    link(url, page) {
+      url.searchParams.set('p', String(page))
+      return url.href
+    },
+  },
   formatMeta: playCountMeta,
 }
 
@@ -90,6 +102,15 @@ export const SOURCE_INFOS: readonly SourceInfo[] = [bilibili, youtube]
 
 export function findSourceInfo(key: string | null | undefined): SourceInfo | undefined {
   return SOURCE_INFOS.find((source) => source.key === key)
+}
+
+/** 无分 P 与 P1 共用原来的曲目 ID。其他查询参数不影响去重。 */
+export function remoteTrackId(source: RemoteSourceKey, id: string, url?: string): string {
+  const base = `${source}:${id}`
+  const parts = findSourceInfo(source)?.parts
+  if (!parts || !url) return base
+  const page = parts.number(new URL(url))
+  return Number.isSafeInteger(page) && page > 1 ? `${base}:p${page}` : base
 }
 
 /** 按 key 过滤站点描述，未知 key 忽略；顺序跟随传入的 key 顺序 */

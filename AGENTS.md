@@ -129,6 +129,7 @@
 | 84 | 播放器更新 | `host/PlayerUpdates.cs` 负责更新源、下载、校验和重启，`renderer/src/stores/settings.ts` 保存启动检查偏好并供设置页和入口共用状态 | 1 处更新流程 | ✅ 已收编 |
 | 85 | 桌面动态透明裁切 | `skins/layout.ts` 的 `canDynamicClip` 限定图层，`skins/DynamicGif.vue` 按 GIF 帧时长绘制并发布帧号，`host/DesktopWindow.cs` 的 `GifMasks` 按素材快照和帧号缓存原图轮廓 | 复用第 27、53 项的坐标和透明度扫描，宿主不独立计时 | ✅ 已收编 |
 | 86 | 播放与音源恢复的请求取消 | `renderer/src/playlist/playlist.ts` 的 `beginPlayback` 和 `playback/streamRecovery.ts` 各自持有操作信号，`renderer/src/bridge/host.ts` 的 `invokeMedia` 统一关联请求，`host/HostApi.cs` 登记和撤销请求 ID | 1 处跨进程取消 | ✅ 已收编 |
+| 87 | B 站分 P 选曲与曲目标识 | `host/Bilibili.cs` 的 `ParseVideo` 按页码选取分 P 信息和音轨，`renderer/src/search/sources.ts` 的 `parts` 和 `remoteTrackId` 处理链接和曲目 ID，`stores/search.ts` 的 `loadParts` 和 `selectPart` 管理结果 | 搜索和链接共用，沿用第 5 项恢复存档 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -282,6 +283,8 @@ Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'InstalledFontCol
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const BASE_FIELDS','const MOTION_FIELDS','const STATE_STYLE_FIELDS','function appearanceFields\(','function partColorFields\(','<SkinPropertyInput'
 # 83 设置弹窗移动和尺寸
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function useSettingsWindow\(','<SettingsDialog',':data-resize="edge"'
+# 87 B 站分 P 选曲与曲目标识
+rg -n 'int RequestedPage\(|record VideoPart\(|function remoteTrackId\(|function loadParts\(|function selectPart\(' host renderer/src
 # 86 播放与音源恢复的请求取消
 rg -n 'function beginPlayback\(|function invokeMedia\(|string BeginMediaRequest\(|Task CancelMediaRequest\(|class MediaSourceRegistry' host renderer/src
 # 85 桌面动态透明裁切

@@ -19,11 +19,12 @@ foreach (var useCookies in new[] { true, false })
 
 using var biliJson = JsonDocument.Parse("""
 {"data":{"result":[null,{},
-  {"bvid":"BV1GJ411x7h7","title":"<em>晴天</em> &amp; MV","author":"歌手","pic":"//i.example/cover.jpg","duration":"1:02:03","play":"12000"},
+  {"bvid":"BV1GJ411x7h7","videos":3,"title":"<em>晴天</em> &amp; MV","author":"歌手","pic":"//i.example/cover.jpg","duration":"1:02:03","play":"12000"},
   {"bvid":"BV1234567890","title":"第二条"}]}}
 """);
 var bili = BilibiliSearch.Parse(biliJson.RootElement, 1);
 Check(bili.Count == 1 && bili[0].Title == "晴天 & MV", "B站标题/数量解析失败");
+Check(bili[0].PartCount == 3 && bili[0].Parts == null, "关键词搜索应只返回分 P 数量提示");
 Check(bili[0].Duration == 3723 && bili[0].PlayCount == 12000, "B站时长/播放量解析失败");
 Check(bili[0].Url == "https://www.bilibili.com/video/BV1GJ411x7h7", "B站视频链接错误");
 Check(bili[0].Thumbnail == "https://i.example/cover.jpg", "B站封面协议错误");
@@ -73,10 +74,34 @@ using (var videoInfo = JsonDocument.Parse("""
  "owner":{"name":"UP 主"},"duration":123,"stat":{"view":456}}
 """))
 {
-    var info = BilibiliResolver.ParseVideoInfo(videoInfo.RootElement, "https://www.bilibili.com/video/BV1GJ411x7h7/?p=2");
+    var info = BilibiliResolver.ParseVideoInfo(videoInfo.RootElement, "https://www.bilibili.com/video/BV1GJ411x7h7/?p=1");
     Check(info.Title == "视频原始标题 & 音乐" && info.Author == "UP 主", "视频标题和作者读取失败");
     Check(info.Thumbnail == "https://i.example/cover.jpg" && info.Duration == 123 && info.PlayCount == 456, "封面、时长和播放量读取失败");
-    Check(info.Url.EndsWith("?p=2"), "视频信息不应丢失原链接参数");
+    Check(info.Url.EndsWith("?p=1") && info.Parts is { Count: 0 }, "单 P 视频信息保留原链接");
+}
+using (var multi = JsonDocument.Parse("""
+{"bvid":"BV1GJ411x7h7","title":"合集","owner":{"name":"UP 主"},"duration":600,"cid":111,
+ "pages":[{"page":2,"part":"第二段","cid":5000000002,"duration":120},
+          {"page":1,"part":"第一段","cid":111,"duration":60},{"page":3,"cid":333}]}
+"""))
+{
+    const string video = "https://www.bilibili.com/video/BV1GJ411x7h7/";
+    var (part, cid) = BilibiliResolver.ParseVideo(multi.RootElement, video + "?t=9&p=2#reply");
+    Check(cid == 5000000002 && part.Duration == 120 && part.Title == "P2 · 第二段" && part.Author == "UP 主"
+        && part.Url.EndsWith("?t=9&p=2#reply"), "多 P 必须按编号取标题、时长和 64 位 cid");
+    Check(part.Parts is [{ Page: 1 }, { Page: 2 }, { Page: 3, Title: "P3 · 合集", Duration: 0 }],
+        "分 P 应按编号排序，缺失时长不能用合集总时长");
+    Check(BilibiliResolver.ParseVideo(multi.RootElement, video).Cid == 111
+        && BilibiliResolver.ParseVideo(multi.RootElement, video + "?spm_id_from=test#?p=2").Cid == 111
+        && BilibiliResolver.ParseVideo(multi.RootElement, "BV1GJ411x7h7?p=02").Cid == cid,
+        "默认选 P1，支持裸 BV 号带分 P，忽略片段里的参数");
+    foreach (var query in new[] { "p=0", "p=-1", "p=", "p=4", "p=abc", "p=2&p=1", "p=999999999999" })
+    {
+        try { BilibiliResolver.ParseVideoInfo(multi.RootElement, video + "?" + query); }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("P")) { continue; }
+        throw new Exception("无效分 P 不能默默改播 P1：" + query);
+    }
+    Console.WriteLine("PASS: B站分 P 列表、默认 P1、指定音轨和无效参数");
 }
 using (var missingInfo = JsonDocument.Parse("""{"owner":null,"stat":null,"pic":null}"""))
 {

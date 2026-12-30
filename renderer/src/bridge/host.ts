@@ -122,6 +122,12 @@ export interface CefHostApi {
 /** 搜索来源：键表在 search/sourceKeys.ts（加站点只改那一处） */
 export type MediaSearchSource = RemoteSourceKey
 
+export interface VideoPart {
+  page: number
+  title: string
+  duration: number
+}
+
 /** 宿主搜索结果里的单条视频 */
 export interface MediaSearchItem {
   source: MediaSearchSource
@@ -138,6 +144,9 @@ export interface MediaSearchItem {
   duration: number
   /** 播放量；YouTube 偶尔拿不到，为 0 */
   playCount: number
+  /** 搜索只给数量提示，0 表示未知。详情的空数组表示单 P。 */
+  partCount?: number
+  parts?: VideoPart[]
 }
 
 /** 一次搜索的结果信封（单个平台） */

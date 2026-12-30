@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveVideoLink, videoItemFromLink } from '../src/search/videoLink.ts'
-import { findSourceInfo } from '../src/search/sources.ts'
+import { findSourceInfo, remoteTrackId } from '../src/search/sources.ts'
 
 /** 测试用：拿站点描述 + 假的信息读取函数，组成可注入的站点能力 */
 const linkSource = (key, info) => ({ ...findSourceInfo(key), info })
@@ -56,6 +56,18 @@ test('B站 BV 链接保留参数，并与搜索结果使用相同视频 ID', () 
   assert.equal(item.source, 'bilibili')
   assert.equal(item.id, 'BV1GJ411x7h7')
   assert.equal(item.url, 'https://www.bilibili.com/video/BV1GJ411x7h7/?p=2')
+})
+
+test('分 P 只改变曲目 ID，P1 与原搜索结果相同，复制链接保留其他参数', () => {
+  const base = 'https://www.bilibili.com/video/BV1GJ411x7h7/'
+  const { parts } = findSourceInfo('bilibili')
+  const key = url => remoteTrackId('bilibili', 'BV1GJ411x7h7', url)
+  assert.equal(key(base), key(base + '?p=1'))
+  const second = parts.link(new URL(base + '?t=59&p=1#anchor'), 2)
+  assert.equal(second, base + '?t=59&p=2#anchor')
+  assert.notEqual(key(second), key(base))
+  assert.equal(key(second), key(base + '?p=02'))
+  assert.equal(remoteTrackId('youtube', 'dQw4w9WgXcQ', 'https://youtu.be/dQw4w9WgXcQ?p=2'), 'youtube:dQw4w9WgXcQ')
 })
 
 test('YouTube watch、短链接、Shorts、直播和嵌入链接识别为同一视频', () => {

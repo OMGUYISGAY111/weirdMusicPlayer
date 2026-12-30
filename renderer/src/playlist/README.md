@@ -93,6 +93,8 @@ playlist.addTo('某个歌单 id', track)
 await playlist.playNow(track)
 ```
 
+B 站的站内视频 ID 仍为 BV 号。`search/sources.ts` 的 `remoteTrackId` 让默认分 P 和 P1 共用 `bilibili:BV号`，P2 起使用 `bilibili:BV号:p2` 等独立曲目 ID。播放、下载和音源恢复使用保存了分 P 的原链接。读取旧存档或导入时，`library.ts` 根据链接更新旧版自动生成的 ID，同步修正当前曲目和历史记录，保留自定义 ID。
+
 ID 在歌单内唯一，重复添加返回原 ID 并补全元信息。解析或播放失败时保留当前项，支持重试或手动切歌；移除队列里的曲目会播放相邻曲目，暂停或切歌时，桥接层按请求 ID 通知宿主中止站点解析。独立的搜索和下载继续执行。
 
 ## 存储行为

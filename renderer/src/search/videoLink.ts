@@ -28,7 +28,7 @@ export function videoItemFromLink(input: string, sources: readonly SourceInfo[] 
     throw new Error(`请输入 ${sourceLabels(sources)} 视频页链接${hints.length ? `；${hints.join('；')}` : ''}`)
   }
 
-  // 保留分 P、播放列表和时间等参数；视频 ID 用于列表去重。
+  // 保留分 P、播放列表和时间等参数；站内视频 ID 保持原值，曲目去重由 remoteTrackId 处理。
   return {
     source: source.key,
     id,

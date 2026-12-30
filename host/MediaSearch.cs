@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,7 +31,16 @@ internal sealed record MediaSearchItem(
     string Url,
     string Thumbnail,
     double Duration,
-    long PlayCount);
+    long PlayCount)
+{
+    // 关键词搜索只带分 P 数量提示，展开时才查询视频详情。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PartCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<VideoPart>? Parts { get; init; }
+}
+
+internal sealed record VideoPart(int Page, string Title, double Duration);
 
 /// <summary>两个平台搜索结果共用的 JSON 读取小工具（接口字段经常缺，统一兜底）</summary>
 internal static class SearchJson
@@ -299,7 +309,10 @@ internal static class BilibiliSearch
                 $"https://www.bilibili.com/video/{bvid}",
                 thumbnail,
                 ParseClock(SearchJson.ReadString(entry, "duration")),
-                SearchJson.ReadLong(entry, "play")));
+                SearchJson.ReadLong(entry, "play"))
+            {
+                PartCount = SearchJson.ReadLong(entry, "videos"),
+            });
         }
 
         return items;

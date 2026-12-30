@@ -1,4 +1,5 @@
 import type { PlaylistData, PlaylistTrack } from './playlist'
+import { findSourceInfo, remoteTrackId } from '../search/sources.ts'
 import { isRemoteSourceKey } from '../search/sourceKeys.ts'
 import { DEFAULT_PLAYBACK_MODE, isPlaybackMode, type PlaybackMode } from './modes.ts'
 
@@ -77,10 +78,8 @@ export function createRecord(
   return {
     id,
     name: normalizeName(name),
-    items: normalizeItems(options.items ?? []),
+    ...normalizeCursor(options.items, options.currentId, options.history),
     mode: isPlaybackMode(options.mode) ? options.mode : DEFAULT_PLAYBACK_MODE,
-    currentId: options.currentId ?? null,
-    history: [...(options.history ?? [])],
     createdAt: options.createdAt ?? Date.now(),
   }
 }
@@ -124,12 +123,24 @@ export function trackFromData(value: unknown): PlaylistTrack | null {
 }
 
 /** 条目数组：丢弃坏条目和重复 id，顺序保留 */
-export function normalizeItems(values: unknown): PlaylistTrack[] {
+export function normalizeItems(values: unknown, renamed?: Map<string, string>): PlaylistTrack[] {
   const items: PlaylistTrack[] = []
   const ids = new Set<string>()
   for (const entry of Array.isArray(values) ? values : []) {
     const item = trackFromData(entry)
-    if (!item || ids.has(item.id)) continue
+    if (!item) continue
+    // 旧版本保存了 ?p=，但 ID 只有站点和 BV。只修正自动生成的 ID，保留自定义 ID。
+    const { kind, url } = item.source
+    if (kind !== 'audio' && url.includes('?')) {
+      const source = findSourceInfo(kind)
+      const video = source?.parts && source.matchId(new URL(url))
+      if (video && item.id === remoteTrackId(kind, video)) {
+        const next = remoteTrackId(kind, video, url)
+        if (next !== item.id) renamed?.set(item.id, next)
+        item.id = next
+      }
+    }
+    if (ids.has(item.id)) continue
     ids.add(item.id)
     items.push(item)
   }
@@ -176,11 +187,14 @@ export function normalizeCursor(
   currentIdValue: unknown,
   historyValue: unknown,
 ): TrackCursor {
-  const items = normalizeItems(itemsValue)
+  const renamed = new Map<string, string>()
+  const items = normalizeItems(itemsValue, renamed)
   const ids = new Set(items.map((item) => item.id))
-  const currentId = typeof currentIdValue === 'string' && ids.has(currentIdValue) ? currentIdValue : null
+  const restoreId = (id: unknown) => typeof id === 'string' ? renamed.get(id) ?? id : null
+  const current = restoreId(currentIdValue)
+  const currentId = current && ids.has(current) ? current : null
   const history = Array.isArray(historyValue)
-    ? historyValue.filter((id): id is string => typeof id === 'string' && ids.has(id))
+    ? historyValue.map(restoreId).filter((id): id is string => id !== null && ids.has(id))
     : []
   return { items, currentId, history: pushHistory(history, currentId) }
 }

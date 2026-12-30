@@ -1,6 +1,7 @@
 import type { MediaSearchItem } from '../bridge/host'
 import type { PlaylistTrack } from './playlist'
 import type { PlaybackSource } from '../playback/types'
+import { remoteTrackId } from '../search/sources'
 import { findSearchSource } from '../search/hostSources'
 
 /**
@@ -11,7 +12,7 @@ import { findSearchSource } from '../search/hostSources'
 
 export function trackFromSearch(item: MediaSearchItem): PlaylistTrack {
   return {
-    id: `${item.source}:${item.id}`,
+    id: remoteTrackId(item.source, item.id, item.url),
     title: item.title,
     artist: item.author,
     cover: item.thumbnail,

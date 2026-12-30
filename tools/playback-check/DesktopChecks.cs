@@ -81,7 +81,8 @@ internal static partial class DesktopChecks
         var result = 1;
         try
         {
-            var media = Environment.GetEnvironmentVariable("MP_CHECK_MEDIA") == "1" ? new SlowMediaSource() : null;
+            IMediaSource? media = Environment.GetEnvironmentVariable("MP_CHECK_PARTS") == "1" ? new MultipartSource()
+                : Environment.GetEnvironmentVariable("MP_CHECK_MEDIA") == "1" ? new SlowMediaSource() : null;
             using var form = new MainForm(target, options, media == null ? null : new MediaSourceRegistry(media)) { ShowInTaskbar = false, Opacity = 0 };
             var browser = form.Browser;
             browser.ConsoleMessage += (_, e) =>
@@ -104,7 +105,7 @@ internal static partial class DesktopChecks
         return result;
     }
 
-    private static async Task Verify(MainForm form, SlowMediaSource? media)
+    private static async Task Verify(MainForm form, IMediaSource? fixture)
     {
         var browser = form.Browser;
         async Task<bool> Js(string expression)
@@ -261,7 +262,53 @@ internal static partial class DesktopChecks
                 """);
             browser.Reload();
         }
-        if (media != null)
+        if (fixture is MultipartSource parts)
+        {
+            async Task Search(string value)
+            {
+                await Js($$"""
+                    (() => {
+                      const input = document.querySelector('.app-header .search-capsule input')
+                      input.value = '{{value}}'
+                      input.dispatchEvent(new Event('input', { bubbles: true }))
+                    })()
+                    """);
+                await Click(".app-header .search-submit");
+            }
+            await Search("分 P 测试");
+            await Wait("!!document.querySelector('.vs-item .parts-toggle')");
+            Check(parts.Lookups == 0, "关键词搜索不逐条加载分 P 详情");
+            await Click(".vs-item .parts-toggle");
+            await Click(".parts-list button:nth-child(2)");
+            await Wait("document.querySelector('.vs-item-title').textContent.includes('P2 · 第二段')");
+            await Click(".vs-add");
+            await Click(".add-menu-item");
+            await Click(".vs-play");
+            await Wait("!!document.querySelector('.mp-play[aria-label=暂停]')", () => parts.SelectedCid == 202);
+            await Click(".mp-play[aria-label=暂停]");
+            await Click(".parts-toggle");
+            await Click(".parts-list button:first-child");
+            await Click(".vs-add");
+            await Click(".add-menu-item");
+            Check(parts.Lookups == 1 && await Js("""
+                (() => {
+                  const list = JSON.parse(localStorage.getItem('music-player.playlists.v2')).playlists[0].items
+                  return list.length === 2 && list[0].source.url.endsWith('?p=2') && list[1].source.url.endsWith('?p=1')
+                })()
+                """), "选 P2 后播放使用第二段 cid，同一 BV 两段可并存，重复展开复用详情");
+            await Click(".app-header .mode-button:not(.selected)");
+            await Search("https://www.bilibili.com/video/BV1GJ411x7h7/?t=30&p=2");
+            await Wait("document.querySelector('.vs-link-summary')?.textContent.includes('P2 · 第二段')");
+            await Click(".parts-toggle");
+            await Click(".parts-list button:first-child");
+            Check(parts.Lookups == 2 && await Js("document.querySelector('.vs-panel .vs-state').textContent.includes('?t=30&p=1')"),
+                "链接自动选中 P2，改选 P1 保留其他参数");
+            await Click(".vs-play");
+            await Wait("true", () => parts.SelectedCid == 101);
+            await Click(".mp-play[aria-label=暂停]");
+            return;
+        }
+        if (fixture is SlowMediaSource media)
         {
             await SeedQueue();
             await Wait("!!document.querySelector('.mp-play:enabled')");

@@ -4,11 +4,13 @@ import { trackFromSearch } from '@/playlist/hostAdapter'
 import { defineStore } from 'pinia'
 import { SEARCH_SOURCES, sourcesForMode, type SearchSource } from '@/search/hostSources'
 import { searchSongVideos, songKeyword, DEFAULT_LIMIT } from '@/search/songVideoSearch'
+import { findSourceInfo } from '@/search/sources'
 import { resolveVideoLink } from '@/search/videoLink'
 import type { SearchModeKey } from '@/search/modes'
 import {
   hostBridge,
   type MediaSearchItem,
+  type VideoPart,
   type MediaSearchResult,
   type MediaSearchSource,
 } from '@/bridge/host'
@@ -21,12 +23,17 @@ import {
 
 type PanelState = 'idle' | 'loading' | 'done' | 'empty' | 'error'
 
+export interface SearchHit extends MediaSearchItem {
+  loadingParts?: boolean
+  partsError?: string
+}
+
 /** 一个站点的结果面板；站点能力全在 source 里，面板只存状态 */
 export interface SearchPanel {
   source: SearchSource
   key: MediaSearchSource
   state: PanelState
-  items: MediaSearchItem[]
+  items: SearchHit[]
   error: string
 }
 
@@ -45,7 +52,7 @@ export const useSearchStore = defineStore('search', () => {
   const limit = ref(DEFAULT_LIMIT)
 
   // ── 链接模式：解析出的单条视频 ──────────────────────────────────────
-  const linkItem = ref<MediaSearchItem | null>(null)
+  const linkItem = ref<SearchHit | null>(null)
   const linkError = ref('')
   const linkLoading = ref(false)
   let linkSequence = 0
@@ -152,6 +159,33 @@ export const useSearchStore = defineStore('search', () => {
     )
   }
 
+  /** 只给点开的结果查详情。旧请求只能修改原条目，不会覆盖下一次搜索。 */
+  async function loadParts(item: SearchHit): Promise<void> {
+    if (item.parts || item.loadingParts) return
+    item.loadingParts = true
+    item.partsError = ''
+    try {
+      const info = await resolveVideoLink(item.url, SEARCH_SOURCES)
+      item.parts = info.parts ?? []
+      if (item.parts.length) {
+        item.title = info.title
+        item.duration = info.duration
+      }
+    } catch (error) {
+      item.partsError = error instanceof Error ? error.message : String(error)
+    } finally {
+      item.loadingParts = false
+    }
+  }
+
+  function selectPart(item: SearchHit, part: VideoPart): void {
+    const parts = findSourceInfo(item.source)?.parts
+    if (!parts) return
+    item.url = parts.link(new URL(item.url), part.page)
+    item.title = part.title
+    item.duration = part.duration
+  }
+
   /** 清空关键词、结果和链接解析状态 */
   function clear(): void {
     requestSeq.value += 1
@@ -173,6 +207,6 @@ export const useSearchStore = defineStore('search', () => {
     song, artist, album, videoUrl, mode, limit,
     linkItem, linkError, linkLoading,
     panels, activePanels, keyword, searching, canSearch, inHost,
-    search, clear, results, resultScope, feedback,
+    search, clear, results, resultScope, feedback, loadParts, selectPart,
   }
 })

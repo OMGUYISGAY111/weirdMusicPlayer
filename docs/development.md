@@ -40,6 +40,8 @@ pnpm build:web
 dotnet run --project tools/playback-check -c Release -- desktop
 ```
 
+只检查 B 站分 P 时，在运行桌面测试前设置 `$env:MP_CHECK_PARTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_PARTS`。测试在真实 CEF 窗口使用模拟的搜索和视频详情，检查按需展开、重复展开复用详情、同一 BV 的两段分别加入歌单、播放选中段的 `cid` 和带参链接换 P。测试在选轨后停止，不请求音频。
+
 只检查慢请求期间的交互时，在运行桌面测试前设置 `$env:MP_CHECK_MEDIA='1'`，结束后运行 `Remove-Item Env:MP_CHECK_MEDIA`。测试使用真实 CEF 页面与窗口，模拟站点保持解析、恢复、搜索、视频信息和下载解析未完成。检查拖窗调用往返、换肤、缩放、置顶、最小化、进度禁用、独立搜索、切歌及暂停取消。拖窗计时只覆盖宿主请求，不模拟系统鼠标移动。
 
 单独检查桌面工具条缩放和连续输入时，在运行桌面测试前设置 `$env:MP_CHECK_INPUTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_INPUTS`。测试使用「调音台」和「经典简约」，检查长滑杆与打开前工具条的屏幕中心对齐、靠边时完整可见、底板在按下与松开时的透明度、拖动时滑杆位置与皮肤实际宽度、重置、按皮肤记忆倍率、上下限和 Esc 关闭，再检查 75% 倍率下的推杆操作、边缘命中和表面间隙穿透。
