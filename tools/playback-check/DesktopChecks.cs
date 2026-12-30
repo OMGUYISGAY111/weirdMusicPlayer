@@ -1400,10 +1400,19 @@ internal static partial class DesktopChecks
             void CountMove(string phase, int dx) { if (phase == "move") moves++; }
             form.RegionChanged += PlayerClip;
             pad.RegionChanged += PadClip;
+            await Js("""
+                window.lineScale = () => {
+                  const center = document.querySelector('.desktop-cards [data-offset="0"]')
+                  return new DOMMatrixReadOnly(getComputedStyle(center, '::after').transform).a
+                }
+                true
+                """);
+            Check(await Js("lineScale() === 1"), "中央卡静止时指示线为原长");
             for (int i = 1; i <= 32; i++)
             {
                 Mouse(0x200, origin - step + i * step / 96);
                 await Task.Delay(24);
+                if (i == 16) await Wait("lineScale() > .90 && lineScale() < .98");
             }
             await Js("""
                 window.namePose = slot => {
@@ -1430,6 +1439,8 @@ internal static partial class DesktopChecks
                 true
                 """);
             await Wait("namePose(0).x > .08");
+            await Wait("lineScale() > .48 && lineScale() < .62");
+            Check(true, "指示线前段缓慢收短，到切换行程三分之二时约为原长一半");
             Check(await Js("""
                 (() => {
                   const strip = document.querySelector('.name-strip')
@@ -1477,6 +1488,7 @@ internal static partial class DesktopChecks
             Mouse(0x200, origin - step + step * 47 / 100);
             await Task.Delay(200);
             await Capture("desktop-lens-left", ".desktop-cards");
+            Check(await Js("lineScale() >= .09 && lineScale() < .15"), "接近切换点时指示线收至约一成");
             Check(await Js("nameEntering(-1)"), "接近切换点时当前名称向右淡出，左侧名称渐入");
             Check(await Js($"lensSplit(-1) && {aqua}"), "左邻卡和当前卡跨过红框，内外两段在同一位置衔接");
             Check(await Js("sideSplit(-1)"), "左远卡进入近卡时切点对齐，近处轻微模糊、远处更模糊");
@@ -1503,12 +1515,13 @@ internal static partial class DesktopChecks
                 })()
                 """), "切换后入框的预览快速放大到正中");
             await Capture("desktop-lens-center", ".desktop-cards");
-            Check(await Js("nameCentered()"), "过半卡后名称与新预览一起恢复居中");
+            Check(await Js("nameCentered() && lineScale() === 1"), "过半卡后名称与新预览一起恢复居中，指示线恢复原长");
             Mouse(0x200, origin);
             await Task.Delay(70);
             Mouse(0x200, origin - step * 47 / 100);
             await Task.Delay(200);
             await Capture("desktop-lens-right", ".desktop-cards");
+            Check(await Js("lineScale() >= .09 && lineScale() < .15"), "反向拖动接近切换点时指示线同样收短");
             Check(await Js("nameEntering(1)"), "反向拖动时右侧名称从右边进入");
             Check(await Js($"lensSplit(1) && {classic}"), "反向拖动时从右侧入框，切换前仍预览当前皮肤");
             Check(await Js("sideSplit(1)"), "右远卡反向进入近卡时放大并减弱模糊");
@@ -1564,7 +1577,7 @@ internal static partial class DesktopChecks
             Mouse(0x201, origin);
             Mouse(0x200, origin + step * 47 / 100);
             await Wait("!!document.querySelector('.desktop-cards')");
-            Check(await Js("nameCentered() && !lensSplit(-1) && !document.querySelector('.lens').getAnimations({subtree:true}).some(a => a instanceof CSSTransition)"),
+            Check(await Js("nameCentered() && lineScale() === 1 && !lensSplit(-1) && !document.querySelector('.lens').getAnimations({subtree:true}).some(a => a instanceof CSSTransition)"),
                 "减少动态效果时名称保持居中，预览不分割或放大");
             Mouse(0x202, origin + step * 47 / 100);
             await devTools.Emulation.SetEmulatedMediaAsync(features: []);

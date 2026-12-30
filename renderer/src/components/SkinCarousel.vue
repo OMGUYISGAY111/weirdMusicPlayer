@@ -298,16 +298,23 @@ function finish(e: PointerEvent) {
   transform: translateX(calc(var(--x) * 86%)) scale(calc(1 - .34 * var(--depth)));
   opacity: clamp(0, 1.36 - 1.36 * var(--depth), 1);
 }
+/* 预览、名称与指示线共用到切换点的行程。amount 只取长度，不区分左右。 */
+.lens, .name-strip, .desktop-cards [data-offset="0"]::after {
+  --travel: calc(2 * var(--card-drag, 0));
+  --amount: calc(var(--travel) * var(--direction, 0));
+}
 .desktop-cards [data-offset="0"]::after {
   content: ""; position: absolute; bottom: 5px; left: 50%; width: 14%; height: 3px;
   border-radius: 2px; background: var(--mp-accent);
-  transform: translateX(calc(-50% + var(--card-drag, 0) * 500%));
+  translate: calc(-50% + var(--card-drag, 0) * 500%) 0;
+  /* 两段距离按 1:2 加权后取平方，收缩在行程 2/3 处过半，到阈值保留一成。 */
+  --passed: calc(var(--amount) * var(--amount));
+  --remaining: calc(4 * (1 - var(--amount)) * (1 - var(--amount)));
+  transform: scaleX(calc(1 - .9 * var(--passed) / (var(--passed) + var(--remaining))));
 }
 /* 每张预览最多跨一道边界。近景层裁在两侧卡片内，另一层在中央与远景间复用。 */
-.lens, .name-strip { --travel: calc(2 * var(--card-drag, 0)); }
 .lens {
   inset: 0; margin: auto; pointer-events: none;
-  --amount: calc(var(--travel) * var(--direction, 0));
   --near-scale: .54;
   --far-scale: .21;
 }
@@ -364,6 +371,7 @@ function finish(e: PointerEvent) {
 }
 .lens .outside [data-slot] { --zoom: var(--near-scale); }
 @media (prefers-reduced-motion: no-preference) {
+  .snapping [data-offset="0"]::after { transition: transform 155ms cubic-bezier(.2,.8,.2,1); }
   .snapping .lens [data-slot], .snapping .name-strip > span { transition: transform 155ms cubic-bezier(.2,.8,.2,1), opacity 120ms; }
   /* 从队尾绕回另一侧的预览不能横穿整个轮播。 */
   .snapping .lens .wrapped [data-slot], .snapping .name-strip > .wrapped { transition: opacity 120ms; }
