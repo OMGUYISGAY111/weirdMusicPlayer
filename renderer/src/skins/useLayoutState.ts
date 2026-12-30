@@ -10,6 +10,7 @@ import type { SkinPlayer } from './usePlayer'
 export interface LayoutPlayerProps {
   skinId: SkinId
   layout: SkinLayout
+  desktop?: boolean
   player: SkinPlayer
   editing?: boolean
   preview?: boolean

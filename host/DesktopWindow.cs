@@ -10,7 +10,7 @@ namespace MusicPlayer.Host;
 internal sealed class DesktopWindow
 {
     private sealed record Saved(Rectangle Bounds, Size Minimum, FormBorderStyle Border, FormWindowState State, bool TopMost);
-    private sealed record Part(int X, int Y, int Width, int Height, int RadiusX, int RadiusY, string? Mask);
+    private sealed record Part(int X, int Y, int Width, int Height, int RadiusX, int RadiusY, string? Mask, int? Frame);
     private sealed record Layout(int Width, int Height, bool Pinned, Part[] Parts, bool FullWorkArea, bool SkinDrag);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly Form _form;
@@ -45,9 +45,70 @@ internal sealed class DesktopWindow
     private readonly SkinLibrary _skins;
     private sealed record Mask(Size Size, Rectangle[]? Runs);
     private readonly ConditionalWeakTable<byte[], Mask> _masks = new();
+    private readonly Dictionary<string, GifMasks> _animations = new();
+
+    // 只解码实际显示过的帧。缩放复用源图坐标，眨眼等相同轮廓共用一份扫描结果。
+    private sealed class GifMasks(byte[] bytes) : IDisposable
+    {
+        private readonly MemoryStream _stream = new(bytes, false);
+        private Bitmap? _image;
+        private Mask?[]? _frames;
+        private int _loaded;
+        private readonly List<Mask> _shapes = new();
+        private int _runs;
+
+        public Mask? Frame(int index)
+        {
+            if (index < 0) return null;
+            try
+            {
+                if (_frames == null)
+                {
+                    _image = new Bitmap(_stream);
+                    _frames = new Mask?[_image.GetFrameCount(FrameDimension.Time)];
+                }
+                if (index >= _frames.Length) return null;
+                if (_frames[index] is { } cached) return cached;
+                _image!.SelectActiveFrame(FrameDimension.Time, index);
+                var rows = AlphaRuns(_image);
+                var mask = _shapes.Find(m => m.Runs != null && rows != null && m.Runs.AsSpan().SequenceEqual(rows));
+                if (mask == null)
+                {
+                    // 限制高噪声动图的累计缓存，超过预算的帧沿用矩形回退。
+                    if (rows != null && (_runs += rows.Length) > 262144) rows = null;
+                    mask = new Mask(_image.Size, rows);
+                    _shapes.Add(mask);
+                }
+                _frames[index] = mask;
+                if (++_loaded == _frames.Length) Dispose();
+                return mask;
+            }
+            catch (Exception e) when (e is ArgumentException or ExternalException or OutOfMemoryException)
+            {
+                _frames = [];
+                Dispose();
+                return null;
+            }
+        }
+
+        public void Dispose()
+        {
+            _image?.Dispose();
+            _image = null;
+            _stream.Dispose();
+        }
+    }
+
+    private void ReleaseAnimations(Part[] parts)
+    {
+        foreach (var url in _animations.Keys.ToArray())
+            if (!parts.Any(p => p.Frame != null && p.Mask == url) && _animations.Remove(url, out var animation))
+                animation.Dispose();
+    }
 
     internal DesktopWindow(Form form, SkinLibrary skins)
     {
+        form.FormClosed += (_, _) => ReleaseAnimations([]);
         _form = form;
         _skins = skins;
         _drag.Tick += (_, _) =>
@@ -137,12 +198,14 @@ internal sealed class DesktopWindow
             || layout.Parts.Any(p => p == null || p.Width is < 1 or > 16384 || p.Height is < 1 or > 16384
                 || p.X is < -16384 or > 16384 || p.Y is < -16384 or > 16384)) return false;
 
+        ReleaseAnimations(layout.Parts);
+        bool hasDynamic = layout.Parts.Any(part => part.Frame != null);
         using var shape = new Region();
         shape.MakeEmpty();
         foreach (var part in layout.Parts)
         {
-            using var path = MaskOutline(part) ?? Outline(part);
-            shape.Union(path);
+            using var path = MaskOutline(part, hasDynamic) ?? Outline(part);
+            if (path.PointCount != 0) shape.Union(path);
         }
         shape.Intersect(new Rectangle(0, 0, layout.Width, layout.Height));
         if (!shape.IsVisible(new Rectangle(0, 0, layout.Width, layout.Height))) return false;
@@ -163,7 +226,13 @@ internal sealed class DesktopWindow
         var size = new Size(layout.Width, layout.Height);
         var target = new Rectangle(Place(_anchor, size, area), size);
         if (_form.Bounds != target) _form.Bounds = target;
-        _form.Region = shape.Clone();
+        // 即使播放帧不同，轮廓也可能相同。避免无效的原生窗口重绘。
+        if (_animations.Count > 0 && _form.Region is { } current)
+        {
+            using var graphics = _form.CreateGraphics();
+            if (!current.Equals(shape, graphics)) _form.Region = shape.Clone();
+        }
+        else _form.Region = shape.Clone();
         if (_form.TopMost != layout.Pinned) _form.TopMost = layout.Pinned;
         _pin.Enabled = layout.Pinned;
         if (layout.SkinDrag && layout.FullWorkArea && target == area)
@@ -182,10 +251,17 @@ internal sealed class DesktopWindow
     }
 
     // 缓存原图的水平不透明段。缩放时统一舍入相邻边，避免出现像素缝隙。
-    private GraphicsPath? MaskOutline(Part part)
+    private GraphicsPath? MaskOutline(Part part, bool hasDynamic)
     {
         if (part.Mask == null || _skins.FindImage(part.Mask) is not { } bytes) return null;
-        var mask = _masks.GetValue(bytes, static png =>
+        Mask? mask;
+        if (part.Frame is int index && SkinImage.IsGif(part.Mask))
+        {
+            if (!_animations.TryGetValue(part.Mask, out var animation))
+                _animations.Add(part.Mask, animation = new GifMasks(bytes));
+            mask = animation.Frame(index);
+        }
+        else mask = _masks.GetValue(bytes, static png =>
         {
             try
             {
@@ -198,7 +274,9 @@ internal sealed class DesktopWindow
                 return new Mask(Size.Empty, null);
             }
         });
-        if (mask.Runs == null) return null;
+        if (mask?.Runs == null) return null;
+        // 空白帧不能回退成一整块白色矩形。原有静态空背景仍按原规则处理。
+        if (mask.Runs.Length == 0 && !hasDynamic) return null;
         int X(int x) => part.X + (int)Math.Round((double)x * part.Width / mask.Size.Width);
         int Y(int y) => part.Y + (int)Math.Round((double)y * part.Height / mask.Size.Height);
         var path = new GraphicsPath(FillMode.Winding);
@@ -207,7 +285,7 @@ internal sealed class DesktopWindow
             var rect = Rectangle.FromLTRB(X(run.Left), Y(run.Top), X(run.Right), Y(run.Bottom));
             if (rect.Width > 0 && rect.Height > 0) path.AddRectangle(rect);
         }
-        if (path.PointCount > 0) return path;
+        if (path.PointCount > 0 || hasDynamic) return path;
         path.Dispose();
         return null;
     }
@@ -234,7 +312,7 @@ internal sealed class DesktopWindow
                     if (rows.Count > 16384) return null;
                 }
             }
-            return rows.Count == 0 ? null : rows.ToArray();
+            return rows.ToArray();
         }
         finally { image.UnlockBits(data); }
     }
@@ -261,6 +339,7 @@ internal sealed class DesktopWindow
     {
         if (_saved is not { } saved || _form.IsDisposed) return;
         _saved = null;
+        ReleaseAnimations([]);
         CloseSkinDrag();
         _drag.Stop();
         _pin.Stop();

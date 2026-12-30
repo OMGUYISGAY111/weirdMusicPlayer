@@ -8,7 +8,7 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
-import { isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
+import { isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canDynamicClip, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
 import { useNumberDrag } from '@/skins/editor/useNumberDrag'
 import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, removeLayers, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
 import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
@@ -614,6 +614,11 @@ defineExpose({ requestClose })
           <p v-if="item.source" class="full">已设置图层图片，显示图片时会遮住文本。</p>
           <p v-else-if="item.textBind === 'queuesource'" class="full">显示播放队列来自哪个歌单，浏览其他歌单不会改变这里。</p>
         </div>
+        <label v-if="item && canDynamicClip(item.kind)" class="hot-toggle">
+          <input type="checkbox" name="dynamicClip" :checked="item.dynamicClip"
+            @change="change(editSection(doc, selected, { DynamicClip: item.dynamicClip ? 0 : 1 }))" />动态透明裁切
+        </label>
+        <p v-if="item?.dynamicClip">桌面模式下需开启画布的「按背景裁切」，并在 background.png 留出透明区域。静图和 GIF 当前帧都会计入窗口轮廓。</p>
         <label v-if="item && canHotspot(item.kind)" class="hot-toggle">
           <input type="checkbox" :checked="item.hotspot"
             @change="change(editSection(doc, selected, { Hotspot: item.hotspot ? 0 : 1 }))" />透明热区

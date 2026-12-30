@@ -16,4 +16,4 @@ ASCII 文本使用 Consolas。字符按钮叠在原生控件的透明热区下�
 
 `art-1.png` 是原包的 `surface0.png`。`art-2.gif` 按原包 `surfaces.txt` 的叠图位置，使用 0、400、600 三张底图和 105、200、408、409、614、615、8191、8192 八张表情图，重新编排成 20 帧、4.88 秒的循环。人物沿用原画，没有 AI 绘图。动画按固定时间播放，不跟随歌曲节拍。
 
-`[Image.steampunk]` 用 `State1When=Playing` 切换静图和 GIF。`background.png` 包含对话框和三种姿势共用的浅色轮廓，供桌面窗口按透明度裁切。更换人物时请同步调整轮廓。
+`[Image.steampunk]` 用 `State1When=Playing` 切换静图和 GIF，用 `DynamicClip=1` 把当前帧的人物轮廓加入桌面窗口。帽檐摆动时，空出来的位置可以点到下方窗口。`background.png` 只保留对话框，更换透明人物图时无需再画轮廓。需要支持[动态透明裁切](../../../docs/skin-layout.md#动态透明裁切)的新版 Windows 客户端。

@@ -1621,6 +1621,7 @@ for (const [name, key] of [['樱音', 'image.sakura'], ['发条星夜', 'image.s
     const layout = definitions[0].layout
     assert.ok(layout.alphaClip)
     const girl = layout.items.find(p => p.key === key)
+    assert.equal(girl.dynamicClip, name === '发条星夜')
     const source = playing => resolveState(girl, { playing }).values.Source ?? girl.source
     assert.deepEqual([false, true, false, true].map(source), ['art-1', 'art-2', 'art-1', 'art-2'])
     assert.equal(readFileSync(new URL('art-2.gif', folder)).toString('ascii', 0, 6), 'GIF89a')
@@ -2290,6 +2291,18 @@ test('Alpha 背景与独立表面取并集，缺图给出提示，旧布局仍�
   assert.match(readLayout(ini).issues[0], /background\.png/)
   assert.throws(() => layoutDocument(ini.replace('true', 'yes')), /alphaclip/)
   assert.throws(() => layoutDocument(ini.replace('true', 'false')), /独立表面/)
+})
+
+test('动态裁切只对选中的图片生效，编辑后重载，关闭画布裁切有提示', () => {
+  const ini = '[Window]\nWidth=300\nHeight=100\n[Play]\n[Image.pet]\nX=60\nSource=art-1.png'
+  const doc = layoutDocument(ini)
+  assert.equal(doc.layout.items[1].dynamicClip, false)
+  const enabled = editSection(doc, 'image.pet', { DynamicClip: 1 })
+  assert.equal(layoutDocument(enabled).layout.items[1].dynamicClip, true)
+  assert.match(readLayout(enabled).issues[0], /动态透明裁切.*AlphaClip/)
+  assert.equal(layoutDocument(editSection(layoutDocument(enabled), 'image.pet', { DynamicClip: 0 })).layout.items[1].dynamicClip, false)
+  assert.throws(() => layoutDocument(ini + '\nDynamicClip=yes'), /dynamicclip/)
+  assert.throws(() => layoutDocument(ini.replace('[Play]', '[Play]\nDynamicClip=1')), /dynamicclip.*Image/)
 })
 
 test('可视化默认律动条，可改为旋涡，错误效果有行号', () => {

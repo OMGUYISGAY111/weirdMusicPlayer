@@ -785,10 +785,46 @@ internal static partial class DesktopChecks
             var prefix = clockwork ? "clockwork" : "sakura";
             var character = clockwork ? "image.steampunk" : "image.sakura";
             await LoadDemo(clockwork ? "发条星夜" : "樱音");
+            if (clockwork)
+            {
+                await Menu("settings");
+                const string option = ".inspect input[name=dynamicClip]";
+                foreach (var before in new[] { true, false })
+                {
+                    await Click(".edit-layout");
+                    await Click("[data-layer=\"image.steampunk\"]");
+                    await Wait($"document.querySelector('{option}')?.checked === {(before ? "true" : "false")}");
+                    await Click(option);
+                    await Click(".save-layout");
+                    await Wait("!document.querySelector('.layout-editor')");
+                }
+                await Click(".settings-close");
+                Check(true, "布局编辑器关闭动态裁切、保存重开后再启用");
+            }
             var girl = $".queue-dock [data-part=\"{character}\"]";
             await Js($"window.pet = () => part('{character}')?.querySelector('img')");
             const string still = "!!pet()?.naturalWidth && !pet().src.endsWith('.gif')";
-            const string dancing = "!!document.querySelector('.layout-player.is-playing') && !!pet()?.naturalWidth && pet().src.endsWith('.gif')";
+            var dancing = "!!document.querySelector('.layout-player.is-playing') && " + (clockwork
+                ? "!!part('image.steampunk')?.querySelector('canvas[data-desktop-frame]')"
+                : "!!pet()?.naturalWidth && pet().src.endsWith('.gif')");
+            // 原图的 (200, 47) 只在帽檐向右摆动时有色，静态合并轮廓会使这里一直不穿透。
+            Task<bool> Brim() => InRegion((378 + 182 * 200d / 242) / 560, (2 + 264 * 47d / 352) / 268);
+            async Task CheckBrim()
+            {
+                var seen = false;
+                for (int i = 0; i < 120; i++)
+                {
+                    var inside = await Brim();
+                    if (seen && !inside)
+                    {
+                        Check(true, "桌面帽檐伸出时命中、收回后穿透");
+                        return;
+                    }
+                    seen |= inside;
+                    await Task.Delay(35);
+                }
+                throw new Exception("帽檐没有随 GIF 切换命中和穿透");
+            }
             await Wait(still);
             await Menu("desktop");
             await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active && form.Region != null);
@@ -820,6 +856,7 @@ internal static partial class DesktopChecks
                 return false;
             }
             await CheckPetRegion();
+            if (clockwork) Check(!await Brim(), "待机人物没有合并轮廓的白边");
             await Capture(prefix + "-rest");
             await MouseClick(girl);
             await Wait(dancing);
@@ -834,6 +871,12 @@ internal static partial class DesktopChecks
             await Capture(prefix + "-playing");
             if (clockwork)
             {
+                await CheckBrim();
+                // 等到第一轮结束，验证复用已缓存的轮廓时仍能正确切换。
+                const string frameIndex = "Number(part('image.steampunk')?.querySelector('canvas')?.dataset.desktopFrame)";
+                await Wait(frameIndex + " >= 17");
+                await Wait(frameIndex + " < 5");
+                await CheckBrim();
                 await MouseClick(".queue-dock .mp-progress input");
                 await Wait("Number(document.querySelector('.queue-dock .mp-progress input').value) >= 59");
                 await MouseClick(".queue-dock [data-part=\"mute\"]");
@@ -848,6 +891,7 @@ internal static partial class DesktopChecks
             var pausedPose = await Screenshot(girl);
             await Task.Delay(500);
             Check(await Js(still) && !PoseChanged(pausedPose, await Screenshot(girl)), "暂停后少女保持静止");
+            if (clockwork) Check(!await Brim(), "暂停后恢复 PNG 裁切");
             await Click(".desktop-bar [aria-label=皮肤缩放]");
             await Scale(125);
             await Click(".scale-panel [aria-label=关闭皮肤缩放]");
@@ -856,6 +900,7 @@ internal static partial class DesktopChecks
             await CheckPetRegion();
             await MouseClick(".mp-play");
             await Wait(dancing);
+            if (clockwork) await CheckBrim();
             await Task.Delay(600);
             await Capture(prefix + "-125");
             await MouseClick(girl);

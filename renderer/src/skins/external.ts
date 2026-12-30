@@ -143,6 +143,8 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
         if (layout.alphaClip && isGif(assets.background)) warn('GIF 背景不参与异形裁切，已回退为矩形')
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
         for (const item of layout.items) {
+          if (item.dynamicClip && !layout.alphaClip)
+            warn(`${sections.get(item.key)!.at('dynamicclip')} 动态透明裁切需要在 [Window] 开启 AlphaClip=1`)
           for (const field of imageFields()) {
             const key = layerImage(item, field)
             if (field === 'positionMap' && key && isGif(assets[key])) warn('灰度位置图只支持 PNG，已忽略 ' + key + '.gif')

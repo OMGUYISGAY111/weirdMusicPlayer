@@ -19,7 +19,7 @@ import { assetKeys, COLOR_VARIABLES, type SkinAssets } from './external'
 import { numericOutputs, actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
-  DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canHotspot, repeatablePart, type SkinPart,
+  DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canDynamicClip, canHotspot, repeatablePart, type SkinPart,
 } from './layout'
 import {
   CSS_FILTERS, CSS_FUNCTIONS, CSS_PROPERTIES, CSS_PSEUDO_CLASSES, CSS_PSEUDO_ELEMENTS, PLAYBACK_VARIABLES,
@@ -72,6 +72,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
       rows: LAYOUT_PARTS.map(kind => entry(`[${kind}${repeatablePart(kind) ? '.1' : ''}]`, [
         PART_NAMES[kind], repeatablePart(kind) && '可重复', canBind(kind) && '手势', canHide(kind) && '条件显示',
         canHotspot(kind) && '热区', canInput(kind) && '连续输入', canAnimate(kind) && '数值绑定',
+        canDynamicClip(kind) && '桌面动态裁切 DynamicClip=1（需 AlphaClip=1）',
       ].filter(Boolean).join(' · '))),
     },
     {

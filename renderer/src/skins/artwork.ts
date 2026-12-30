@@ -65,12 +65,16 @@ function dataUrl(blob: Blob) {
 }
 
 // GIF 必须保留原始帧，不能通过 canvas 转存。
-export async function gifData(url: string) {
+export async function gifBlob(url: string, signal?: AbortSignal) {
   if (!isArtworkUrl(url) || !isGif(url)) throw Error('无效的 GIF 素材地址')
-  const response = await fetch(url)
+  const response = await fetch(url, { signal })
   const blob = await response.blob()
   if (!response.ok || blob.type !== 'image/gif') throw Error('无法读取 GIF 素材，请刷新皮肤。')
-  return dataUrl(blob)
+  return blob
+}
+
+export async function gifData(url: string) {
+  return dataUrl(await gifBlob(url))
 }
 
 export async function readArtwork(file: File, pngOnly = false) {

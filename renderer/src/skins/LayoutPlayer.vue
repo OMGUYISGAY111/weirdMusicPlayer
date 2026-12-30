@@ -13,6 +13,7 @@ import { host } from '@/bridge/host'
 import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinPart } from './layout'
 import { musicFrameKey, resolvePose } from './bindings'
 import LayoutLayer from './LayoutLayer.vue'
+import DynamicGif from './DynamicGif.vue'
 import PlayerTransport from './PlayerTransport.vue'
 import { useProgress } from './useProgress'
 import PositionMap from './PositionMap.vue'
@@ -53,6 +54,7 @@ const splitVolume = computed(() => hasSeparateMute(props.layout))
 // 容器宽度是唯一缩放基准。命中区、圆角和文字都使用同一套设计坐标。
 const units = (value: number) => `${value / props.layout.width * 100}cqw`
 const mask = computed(() => props.layout.alphaClip && !isGif(art.value.background) ? art.value.background : undefined)
+const clipImages = computed(() => !!(mask.value && props.desktop && !props.editing && !props.preview))
 // 保持外层容器宽度作为 cqw 标尺，只有可见画布参与伸缩。
 const canvasSize = computed(() => {
   const size = fold.value
@@ -197,7 +199,11 @@ useLayoutSupply(props, features, visible, clipped)
           <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" draggable="false" />
           <template v-else-if="!item.hotspot">{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
         </button>
+        <DynamicGif v-else-if="clipImages && item.dynamicClip && item.source && isGif(art[item.source])"
+          :key="art[item.source]" :src="art[item.source]!" :playing="player.playing" class="decoration" />
         <img v-else-if="item.source && art[item.source]" class="decoration"
+          :data-desktop-mask="clipImages && item.dynamicClip ? art[item.source] : undefined"
+          :data-desktop-frame="clipImages && item.dynamicClip ? 0 : undefined"
           :src="art[item.source]" alt="" draggable="false" />
         <div v-else-if="item.kind === 'cover'" class="mp-cover" aria-hidden="true">
           <span>♫</span>

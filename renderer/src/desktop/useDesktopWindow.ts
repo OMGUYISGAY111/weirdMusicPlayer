@@ -15,6 +15,7 @@ function surface(el: Element, scale: number) {
   return {
     x, y, width: Math.round(rect.right * scale) - x, height: Math.round(rect.bottom * scale) - y,
     mask: el.getAttribute('data-desktop-mask') ?? undefined,
+    frame: el.hasAttribute('data-desktop-frame') ? Number(el.getAttribute('data-desktop-frame')) : undefined,
     radiusX: radius(rx, rect.width), radiusY: radius(ry, rect.height),
   }
 }
@@ -169,7 +170,15 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       // CSS 平移不改变尺寸，ResizeObserver 无法感知中间帧。
       if (visible.some(el => el.hasAttribute('data-slide') &&
         el.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === 'translate'))) schedule()
+      // 动画只扩展当前播放器的区域，不纳入设置卡片、缩略图或窗口尺寸测量。
       const parts = visible.map(el => surface(el, scale)).filter(p => p.width && p.height)
+      if (!dialog || preview) {
+        for (const el of skin.querySelectorAll('[data-desktop-frame]')) {
+          if (parts.length >= 24) break
+          const part = surface(el, scale)
+          if (part.width && part.height) parts.push(part)
+        }
+      }
       const layout = JSON.stringify({
         width: position?.width ?? Math.ceil(width * scale),
         height: position?.height ?? Math.ceil(height * scale),
@@ -183,8 +192,11 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
       void send(layout)
     }
 
-    const changes = new MutationObserver(schedule)
-    changes.observe(root, { childList: true, subtree: true, attributeFilter: ['data-desktop-mask', 'data-desktop-surface', 'data-slide'] })
+    const changes = new MutationObserver(records => {
+      if (!frame && records.some(r => r.attributeName === 'data-desktop-frame')) measure()
+      else schedule()
+    })
+    changes.observe(root, { childList: true, subtree: true, attributeFilter: ['data-desktop-mask', 'data-desktop-surface', 'data-desktop-frame', 'data-slide'] })
     changes.observe(document.body, { childList: true })
     const off = watch(() => [settings.activeSkin, settings.skinFactor, settings.pinned, settings.open], schedule, { flush: 'post' })
     window.addEventListener('resize', schedule)

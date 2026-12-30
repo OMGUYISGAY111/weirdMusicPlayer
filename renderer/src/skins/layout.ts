@@ -135,6 +135,7 @@ export function partColorFields(part: SkinPart) {
 }
 export function canAnimate(kind: Part) { return !!PART_DEFINITIONS[kind].animate }
 export function canHotspot(kind: Part) { return !!PART_DEFINITIONS[kind].hotspot || isButtonArt(kind) }
+export function canDynamicClip(kind: Part) { return kind === 'image' }
 export function isLayoutFeature(kind: Part): kind is keyof typeof features {
   return Object.hasOwn(features, kind)
 }
@@ -200,6 +201,7 @@ export interface SkinPart extends Box, Typography {
   y: number
   opacity: number
   hotspot: boolean
+  dynamicClip?: boolean
   rotation: number
   spinRPM: number
   motion?: Motion
@@ -415,6 +417,8 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     }
     const src = artworkStem(f.values.get('source') ?? '') || undefined
     const hotspot = f.flag('hotspot', false)
+    const dynamicClip = f.flag('dynamicclip', false)
+    if (dynamicClip && !canDynamicClip(kind)) f.invalid('dynamicclip', '仅支持 Image 装饰图')
     if (hotspot && !canHotspot(kind)) f.invalid('hotspot', '仅支持按钮、进度和音量')
     const source = (kind !== 'toggle' && canHotspot(kind)) || kind === 'visualizer' ? undefined : isDecoration(src) ? src : undefined
     if (PART_DEFINITIONS[kind].requiresImage && !source) f.invalid('source')
@@ -471,7 +475,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     return {
       ...form,
       ...typography,
-      parent, clip, states, input, hiddenByOpacity,
+      parent, clip, states, input, hiddenByOpacity, dynamicClip,
       scope: container?.local ? container.key : container?.scope ?? 'window',
       local, page, detailWhen, component: local ? readComponent(f.values) : undefined,
       rows, inline,
