@@ -774,46 +774,90 @@ internal static partial class DesktopChecks
             Check(await Js("Math.round(document.querySelector('.settings-card').getBoundingClientRect().height) === originalSizes[0]"), "换成小皮肤后设置窗口尺寸不变");
             return;
         }
-        if (Environment.GetEnvironmentVariable("MP_CHECK_SAKURA") == "1")
+        var clockwork = Environment.GetEnvironmentVariable("MP_CHECK_CLOCKWORK") == "1";
+        if (clockwork || Environment.GetEnvironmentVariable("MP_CHECK_SAKURA") == "1")
         {
             await Click(".settings-close");
             await SeedQueue();
             await Wait("!!document.querySelector('.queue-dock .mp-play:not(:disabled)')");
             await SetUpAudio();
             await SetUpInputs();
-            await LoadDemo("樱音");
-            const string girl = ".queue-dock [data-part=\"image.sakura\"]";
-            const string still = "!!part('image.sakura')?.querySelector('img')?.naturalWidth && !part('image.sakura').querySelector('img').src.endsWith('.gif')";
-            const string dancing = "!!document.querySelector('.layout-player.is-playing') && part('image.sakura').querySelector('img').src.endsWith('.gif')";
+            var prefix = clockwork ? "clockwork" : "sakura";
+            var character = clockwork ? "image.steampunk" : "image.sakura";
+            await LoadDemo(clockwork ? "发条星夜" : "樱音");
+            var girl = $".queue-dock [data-part=\"{character}\"]";
+            await Js($"window.pet = () => part('{character}')?.querySelector('img')");
+            const string still = "!!pet()?.naturalWidth && !pet().src.endsWith('.gif')";
+            const string dancing = "!!document.querySelector('.layout-player.is-playing') && !!pet()?.naturalWidth && pet().src.endsWith('.gif')";
             await Wait(still);
             await Menu("desktop");
             await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active && form.Region != null);
             await Task.Delay(400);
-            Check(!await InRegion(.04, .08) && await InRegion(.38, .14) && await InRegion(.50, .38)
-                && await InRegion(.12, .8), "樱音桌面透明角穿透，猫耳、脸和播放键在窗口内");
-            await Capture("sakura-rest");
+            async Task CheckPetRegion()
+            {
+                if (clockwork)
+                    Check(!await InRegion(.04, .04) && !await InRegion(.64, .55) && await InRegion(.85, .21)
+                        && await InRegion(.19, .63) && await InRegion(.54, .63), "人物和对话框按键在窗口内，外角和间隙穿透");
+                else
+                    Check(!await InRegion(.04, .08) && await InRegion(.38, .14) && await InRegion(.50, .38)
+                        && await InRegion(.12, .8), "樱音桌面透明角穿透，猫耳、脸和播放键在窗口内");
+            }
+            // CEF 合成透明区域时可能有一个色阶的舍入差异。
+            static bool PoseChanged(byte[] before, byte[] after)
+            {
+                using var left = new MemoryStream(before);
+                using var right = new MemoryStream(after);
+                using var a = new Bitmap(left);
+                using var b = new Bitmap(right);
+                if (a.Size != b.Size) throw new Exception("人物截图尺寸不一致");
+                for (int y = 0; y < a.Height; y++)
+                for (int x = 0; x < a.Width; x++)
+                {
+                    var p = a.GetPixel(x, y);
+                    var q = b.GetPixel(x, y);
+                    if (Math.Abs(p.R - q.R) > 2 || Math.Abs(p.G - q.G) > 2 || Math.Abs(p.B - q.B) > 2) return true;
+                }
+                return false;
+            }
+            await CheckPetRegion();
+            await Capture(prefix + "-rest");
             await MouseClick(girl);
             await Wait(dancing);
             var firstPose = await Screenshot(girl);
-            await Task.Delay(380);
-            Check(!firstPose.SequenceEqual(await Screenshot(girl)), "点击少女播放测试音频，GIF 画面变化");
-            await Capture("sakura-playing");
+            var changed = false;
+            for (var i = 0; i < 8 && !changed; i++)
+            {
+                await Task.Delay(180);
+                changed = PoseChanged(firstPose, await Screenshot(girl));
+            }
+            Check(changed, "点击少女播放测试音频，GIF 画面变化");
+            await Capture(prefix + "-playing");
+            if (clockwork)
+            {
+                await MouseClick(".queue-dock .mp-progress input");
+                await Wait("Number(document.querySelector('.queue-dock .mp-progress input').value) >= 59");
+                await MouseClick(".queue-dock [data-part=\"mute\"]");
+                await Wait("!!part('label.muteon') && !part('label.mutekey')");
+                await MouseClick(".queue-dock [data-part=\"mute\"]");
+                await Wait("!!part('label.mutekey') && !part('label.muteon')");
+                Check(await Js("!!part('label.playon') && !!part('label.sing')"), "ASCII 进度跳转、静音切换和播放提示生效");
+            }
             await MouseClick(".mp-play");
             await Wait(still);
-            await Task.Delay(200);
+            await Task.Delay(500);
             var pausedPose = await Screenshot(girl);
             await Task.Delay(500);
-            Check(pausedPose.SequenceEqual(await Screenshot(girl)), "暂停后少女保持静止");
+            Check(await Js(still) && !PoseChanged(pausedPose, await Screenshot(girl)), "暂停后少女保持静止");
             await Click(".desktop-bar [aria-label=皮肤缩放]");
             await Scale(125);
             await Click(".scale-panel [aria-label=关闭皮肤缩放]");
-            await Wait("document.querySelector('.layout-canvas').getBoundingClientRect().width > 480");
+            await Wait($"Math.round(document.querySelector('.layout-canvas').getBoundingClientRect().width) === {(clockwork ? 700 : 495)}");
             await Task.Delay(300);
-            Check(!await InRegion(.04, .08) && await InRegion(.38, .14) && await InRegion(.12, .8),
-                "樱音放大后保留透明角和可操作区域");
+            await CheckPetRegion();
             await MouseClick(".mp-play");
             await Wait(dancing);
-            await Capture("sakura-125");
+            await Task.Delay(600);
+            await Capture(prefix + "-125");
             await MouseClick(girl);
             await Wait(still);
             Check(true, "播放键恢复动图，再点少女暂停");

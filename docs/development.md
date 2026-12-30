@@ -56,7 +56,7 @@ dotnet run --project tools/playback-check -c Release -- desktop
 
 只检查桌面浮动设置与高画布缩放时使用环境变量 `MP_CHECK_FLOAT=1`。验证普通模式边角缩放、移动边界、双击复位、桌面设置平移和原生命中、54% 到 62% 的实际高度、设置卡片高度、滑杆上限、工具条与更多菜单命中，结束后清除该变量。
 
-在桌面测试命令前设置 `$env:MP_CHECK_SAKURA='1'` 可单独检查[樱音](../examples/skins/樱音)，结束后运行 `Remove-Item Env:MP_CHECK_SAKURA`。使用测试队列与本地 WAV，在 Windows 桌面模式点击人物和播放键，比较播放、暂停时的人物截图，并检查透明角和放大后的按钮区域。
+在桌面测试命令前设置 `$env:MP_CHECK_SAKURA='1'` 检查[樱音](../examples/skins/樱音)，或设置 `$env:MP_CHECK_CLOCKWORK='1'` 检查[发条星夜](../examples/skins/发条星夜)。每次只设一个变量，结束后用 `Remove-Item Env:MP_CHECK_SAKURA` 或 `Remove-Item Env:MP_CHECK_CLOCKWORK` 清除对应变量。测试使用临时队列与本地 WAV，在 Windows 桌面模式点击人物和播放键，比较播放、暂停时的人物截图，并检查透明角和放大后的按钮区域。
 
 只检查 GIF 时，在桌面测试命令前设置 `$env:MP_CHECK_GIF='1'`，结束后运行 `Remove-Item Env:MP_CHECK_GIF`。测试模拟选择文件，在 Windows 客户端中换图、撤销、重做、批量导入和保存。重开后对按钮截图取样，检查两帧颜色，再封装组件并插入另一款皮肤，核对原始字节和文件名。
 
