@@ -115,7 +115,7 @@ const off = controller.on('timeupdate', () => {
   └─ handleFailure(recoverable: true)
        └─ recovery.start(url)
             ├─ suspend()    暂停、记住 position、++generation、清错误、置 loading
-            ├─ 循环：等待（1.5s 起、翻倍、封顶 15s）→ host.recoverStream(url)
+            ├─ 循环：等待（1.5s 起、翻倍、封顶 15s）→ host.recoverStream(url, signal)
             │    ├─ 拿到新地址 → restore()
             │    │    ├─ el.src = 新地址
             │    │    ├─ 等 loadedmetadata
@@ -128,7 +128,7 @@ const off = controller.on('timeupdate', () => {
 
 几条约定：
 
-- `cancel()` 之后任何旧结果都不许继续播——`AbortSignal` 会同时中止等待、元数据、seek 和 `play()`。
+- `cancel()` 之后任何旧结果都不许继续播——`AbortSignal` 会同时中止退避等待、宿主音源解析、元数据、seek 和 `play()`。
 - 恢复期间调 `seek()` 只更新“要回到的位置”，真正的跳转发生在 `restore()` 里。
 - `recoverable === false`（文件被删、权限、解码配置）必须立刻报错，不能无限重试。
 - `restore()` 失败时会先问 `sourceError` 要原因；媒体错误码 3 兜底成「音频无法解码」。

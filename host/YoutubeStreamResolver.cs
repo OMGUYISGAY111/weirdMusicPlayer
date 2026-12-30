@@ -58,11 +58,14 @@ internal static class YoutubeResolver
         start.ArgumentList.Add(input.Trim());
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
+        timeout.Token.ThrowIfCancellationRequested();
         using var process = Process.Start(start) ?? throw new InvalidOperationException("yt-dlp 启动失败。");
-        using var registration = timeout.Token.Register(() => { try { process.Kill(true); } catch { } });
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
         var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-        await process.WaitForExitAsync(timeout.Token);
+        var exit = process.WaitForExitAsync(timeout.Token);
+        // 取消回调按逆序执行。先终止进程树，再让等待退出的任务取消并释放注册。
+        using var registration = timeout.Token.Register(() => { try { process.Kill(true); } catch { } });
+        await exit;
         var json = await output;
         var stderr = await errors;
         if (process.ExitCode != 0) throw ResolutionFailure(stderr, process.ExitCode);

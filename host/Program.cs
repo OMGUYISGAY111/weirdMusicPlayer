@@ -91,6 +91,8 @@ internal static class Program
 
     private static CefSettings BuildSettings(StartupOptions options, WebTarget target)
     {
+        // CefSharp 154 的默认串行队列不接受 Task 返回值。必须在创建首个浏览器前启用。
+        CefSharpSettings.ConcurrentTaskExecution = true;
         var cacheRoot = Path.Combine(options.UserDataDir, "Cache");
         Directory.CreateDirectory(cacheRoot);
 

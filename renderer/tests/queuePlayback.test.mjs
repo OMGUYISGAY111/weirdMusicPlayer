@@ -172,6 +172,28 @@ test('切歌解析中立即清掉旧媒体、进度和缓冲，禁用拖动，�
   assert.equal(player.playing, true)
 })
 
+test('移除、清空、替换队列和卸载都会中止未完成的解析，不触发重试', async t => {
+  for (const action of ['remove', 'clear', 'replace', 'dispose']) {
+    await t.test(action, async t => {
+      let current
+      const { queue, audio } = mount(t, (item, signal) => {
+        current = signal
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+      })
+      queue.remove('b')
+      const pending = queue.play('a')
+      assert.equal(current.aborted, false)
+      if (action === 'remove') queue.remove('a')
+      else if (action === 'replace') queue.replace({ ...queue.snapshot(), items: [], currentId: null, history: [] })
+      else queue[action]()
+      assert.equal(current.aborted, true)
+      await pending
+      assert.equal(queue.snapshot().autoRetryIn, 0)
+      assert.equal(audio.attempts, 0)
+    })
+  }
+})
+
 test('没有可用音源时底部键仍能重试，暂停后继续复用当前音源', async t => {
   let resolves = 0
   const { queue, audio, player } = mount(t, async () => {

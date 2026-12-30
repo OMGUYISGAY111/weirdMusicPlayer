@@ -17,7 +17,7 @@ export interface SearchSource extends VideoLinkSource {
   /** 关键词搜索（宿主侧走各平台自己的实现） */
   search: (keyword: string, limit: number) => Promise<MediaSearchResult>
   /** 播放前解析音轨，返回 stream:// 地址 */
-  resolve: (url: string) => Promise<MediaResolveResult>
+  resolve: (url: string, signal: AbortSignal) => Promise<MediaResolveResult>
 }
 
 function bind(info: SourceInfo): SearchSource {
@@ -25,7 +25,7 @@ function bind(info: SourceInfo): SearchSource {
     ...info,
     search: (keyword, limit) => host.searchMedia(info.key, keyword, limit),
     info: (url) => host.getVideoInfo(info.key, url),
-    resolve: (url) => host.resolveMedia(info.key, url),
+    resolve: (url, signal) => host.resolveMedia(info.key, url, signal),
   }
 }
 

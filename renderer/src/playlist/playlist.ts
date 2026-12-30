@@ -56,7 +56,7 @@ const AUTO_RETRY_DELAYS = [5, 10, 20] as const
 
 /** 无 Vue、宿主或组件依赖。解析器和播放端均由调用方注入。 */
 export function createPlaylist(
-  resolve: (track: PlaylistTrack) => Promise<PlaybackSource>,
+  resolve: (track: PlaylistTrack, signal: AbortSignal) => Promise<PlaybackSource>,
   options: { random?: () => number; initial?: PlaylistData } = {},
 ) {
   const initial = options.initial
@@ -71,7 +71,14 @@ export function createPlaylist(
   }
   const random = options.random ?? Math.random
   let player: PlaylistPlayer | null = null
-  let generation = 0
+  let playback: AbortController | undefined
+  // 同一个信号既撤销宿主请求，也拦住已经返回、尚未应用的旧结果。
+  function beginPlayback(): AbortSignal {
+    playback?.abort()
+    playback = new AbortController()
+    return playback.signal
+  }
+
   // 只有队列的暂停命令会挂起音源。媒体自身也可能在报告错误前先发 pause。
   let pausedSource: 'ready' | 'failed' | null = null
   /** 出错时的播放进度；重试同一首时从这里继续（切歌/正常播放/播完后清空）。 */
@@ -154,27 +161,27 @@ export function createPlaylist(
       && (state.status === 'error' || !state.source || pausedSource === 'failed')
     if (!retry) retryAt = 0
     const resumeAt = retry ? retryAt : 0
-    const token = ++generation
+    const signal = beginPlayback()
     const target = player
     const hadSource = !!state.source
     const history = pushHistory(state.history, track.id)
     patch({ currentId: track.id, status: 'resolving', error: '', source: null, history })
     try {
-      if (token !== generation) return
+      if (signal.aborted) return
       if (!target) throw new Error('播放器尚未连接')
       // 在等待新音源前卸掉旧音源，清空时间、缓冲和恢复任务。重试位置已独立保存。
       if (hadSource) target.load({})
-      const source = await resolve(track)
-      if (token !== generation) return
+      const source = await resolve(track, signal)
+      if (signal.aborted) return
       if (!source.file && !source.url) throw new Error('没有可播放的音频地址')
       patch({ source, status: 'loading' })
-      if (token !== generation) return
+      if (signal.aborted) return
       target.load(source)
-      if (token !== generation) return
+      if (signal.aborted) return
       if (resumeAt > 0) target.seek?.(resumeAt)
-      await playLoaded(target, token, resumeAt)
+      await playLoaded(target, signal, resumeAt)
     } catch (error) {
-      if (token !== generation) return
+      if (signal.aborted) return
       const message = error instanceof Error ? error.message : String(error)
       if (!target) patch({ status: 'error', error: message, autoRetryIn: 0 })
       else if (state.source) fail(message)
@@ -184,7 +191,7 @@ export function createPlaylist(
 
   function pause(): void {
     stopAutoRetry(true)
-    ++generation
+    playback?.abort()
     const failed = state.status === 'error'
     if (state.source && !failed && !pausedSource) {
       pausedSource = 'ready'
@@ -197,19 +204,19 @@ export function createPlaylist(
   }
 
   /** 初播和继续共用同一条完成路径。媒体错误事件会使这次请求失效。 */
-  async function playLoaded(target: PlaylistPlayer, token: number, resumeAt = 0): Promise<void> {
-    if (token !== generation) return
+  async function playLoaded(target: PlaylistPlayer, signal: AbortSignal, resumeAt = 0): Promise<void> {
+    if (signal.aborted) return
     try {
       await target.play()
-      if (token !== generation || state.status === 'paused' || state.status === 'ended') return
+      if (signal.aborted || state.status === 'paused' || state.status === 'ended') return
       // 有的流会丢掉加载前设置的起播位置，播起来后校正一次。
       if (resumeAt > 0 && Math.abs((target.position?.() ?? 0) - resumeAt) > 1) target.seek?.(resumeAt)
-      if (token !== generation || state.status === 'buffering') return
+      if (signal.aborted || state.status === 'buffering') return
       patch({ status: 'playing' })
       retryAt = 0
       stopAutoRetry()
     } catch (error) {
-      if (token === generation) fail(error instanceof Error ? error.message : String(error))
+      if (!signal.aborted) fail(error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -218,10 +225,10 @@ export function createPlaylist(
     if (!player || !state.source || !state.currentId || state.status === 'error' || state.status === 'ended'
       || pausedSource === 'failed') return play()
     pausedSource = null
-    const token = ++generation
+    const signal = beginPlayback()
     const target = player
     patch({ status: 'loading' })
-    await playLoaded(target, token)
+    await playLoaded(target, signal)
   }
 
   async function toggle(): Promise<void> {
@@ -291,7 +298,7 @@ export function createPlaylist(
     const items = state.items.filter((item) => item.id !== id)
     const history = state.history.filter((entry) => entry !== id)
     if (!isCurrent) { patch({ items, history }); return }
-    ++generation
+    playback?.abort()
     retryAt = 0
     stopAutoRetry(true)
     player?.pause()
@@ -302,7 +309,7 @@ export function createPlaylist(
   }
 
   function clear(): void {
-    ++generation
+    playback?.abort()
     retryAt = 0
     stopAutoRetry(true)
     player?.pause()
@@ -325,7 +332,7 @@ export function createPlaylist(
    * 换上新的条目 / 当前曲目 / 模式 / 历史；播放端连接保持不变，无需重新 connect。
    */
   function replace(data: PlaylistData): void {
-    ++generation
+    playback?.abort()
     retryAt = 0
     stopAutoRetry(true)
     player?.pause()
@@ -343,6 +350,7 @@ export function createPlaylist(
 
   /** 停掉自动重试定时器并清空订阅（应用关闭/组件卸载时调用）。 */
   function dispose(): void {
+    playback?.abort()
     stopAutoRetry(true)
     listeners.clear()
   }
@@ -365,7 +373,7 @@ export function createPlaylist(
       return
     }
     // 一次请求可能同时收到 error 事件和 Promise 拒绝，第一条失败通知终结该请求。
-    ++generation
+    playback?.abort()
     // 断流时记下进度；即使之后重试的解析也失败，再次重试仍回到这里。
     retryAt = Math.max(retryAt, player?.position?.() ?? 0)
     // 先自动重试（5/10/20 秒），成功后从 retryAt 续播；用完后保留错误等用户手动重试。

@@ -5,7 +5,7 @@ import { createMediaElementController } from './mediaElementController'
 export function createHostMediaController(initialVolume?: number) {
   return createMediaElementController(initialVolume, {
     sourceError: (url) => host.getStreamFailure(url),
-    recoverSource: (url) => host.recoverStream(url),
+    recoverSource: host.recoverStream,
     log: (event, details) => { void host.recordPlaybackLog(event, details) },
   })
 }

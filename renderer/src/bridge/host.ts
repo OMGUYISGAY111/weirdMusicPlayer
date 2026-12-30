@@ -77,7 +77,9 @@ export interface CefHostApi {
   registerStream(url: string, headersJson: string): Promise<string>
   getStreamError(url: string): Promise<string>
   getStreamFailure(url: string): Promise<string>
-  recoverStream(url: string, supportedTypesJson: string): Promise<string>
+  beginMediaRequest(): Promise<string>
+  cancelMediaRequest(id: string): Promise<void>
+  recoverStream(url: string, supportedTypesJson: string, requestId: string): Promise<string>
   /**
    * 按关键词搜索某个站点，返回 MediaSearchResult 的 JSON 字符串。
    * 站点用字符串标识（bilibili / youtube，见 search/sourceKeys.ts），
@@ -87,7 +89,7 @@ export interface CefHostApi {
   /** 只读取某个站点的视频信息（标题/封面/作者），不解析音轨。 */
   getVideoInfo(source: string, url: string): Promise<string>
   /** 解析某个站点的音轨，返回可直接播放的 stream:// 地址。 */
-  resolveMedia(source: string, url: string, supportedTypesJson: string): Promise<string>
+  resolveMedia(source: string, url: string, supportedTypesJson: string, requestId: string): Promise<string>
   /** 用系统默认浏览器打开 http(s) 外链（视频页），避免把 CEF 窗口导航走 */
   openExternalUrl(url: string): Promise<void>
   /** 设置面板数据源：settings.json 里的值 + 环境变量回退 + 生效值 */
@@ -434,6 +436,30 @@ async function invoke<T>(call: (api: CefHostApi) => Promise<T>, fallback: T): Pr
   }
 }
 
+/** 只关联本次播放或断流恢复，切歌不影响搜索、下载和其他播放器。 */
+function invokeMedia(signal: AbortSignal, call: (api: CefHostApi, id: string) => Promise<string>): Promise<string> {
+  return invoke(async (api) => {
+    if (signal.aborted) return ''
+    // 浏览器测试桩和旧宿主没有取消接口。
+    if (!api.beginMediaRequest) return call(api, '')
+    const id = await api.beginMediaRequest()
+    const cancel = () => { void invoke(() => api.cancelMediaRequest(id), undefined) }
+    if (signal.aborted) {
+      cancel()
+      return ''
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      return await call(api, id)
+    } catch (error) {
+      cancel()
+      throw error
+    } finally {
+      signal.removeEventListener('abort', cancel)
+    }
+  }, '')
+}
+
 async function exportText(save: (api: CefHostApi) => Promise<string>, error: string): Promise<TextExportResult> {
   const failure = { ok: false, canceled: false, path: '', error }
   const raw = await invoke(save, '')
@@ -610,9 +636,9 @@ export const host = {
     return raw ? JSON.parse(raw) : { message: '', recoverable: false }
   },
 
-  async recoverStream(url: string): Promise<StreamRecoveryResult> {
+  async recoverStream(url: string, signal: AbortSignal): Promise<StreamRecoveryResult> {
     const types = JSON.stringify(supportedAudioTypes())
-    const raw = await invoke((api) => api.recoverStream(url, types), '')
+    const raw = await invokeMedia(signal, (api, id) => api.recoverStream(url, types, id))
     return raw ? JSON.parse(raw) : { recoverable: true }
   },
 
@@ -620,7 +646,7 @@ export const host = {
    * 解析某个站点的音轨：宿主只取流地址，按 CEF 解码能力选择直接代理或实时转码。
    * 浏览器预览模式没有宿主，直接返回失败对象。
    */
-  async resolveMedia(source: MediaSearchSource, url: string): Promise<MediaResolveResult> {
+  async resolveMedia(source: MediaSearchSource, url: string, signal: AbortSignal): Promise<MediaResolveResult> {
     const supported = JSON.stringify(supportedAudioTypes())
     const fallback: MediaResolveResult = {
       ok: false,
@@ -632,7 +658,7 @@ export const host = {
       cached: false,
       error: '浏览器预览模式没有宿主，无法解析视频音频',
     }
-    const raw = await invoke<string | null>((api) => api.resolveMedia(source, url, supported), null)
+    const raw = await invokeMedia(signal, (api, id) => api.resolveMedia(source, url, supported, id))
     if (!raw) return fallback
     try {
       return JSON.parse(raw) as MediaResolveResult

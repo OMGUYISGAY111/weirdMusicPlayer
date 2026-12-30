@@ -103,7 +103,7 @@ CefSharp 154 起绑定是**异步**的，必须显式绑定，且方法返回 Pr
 
 ```csharp
 // host/MainForm.cs
-_browser.JavascriptObjectRepository.Register("hostApi", new HostApi(this), BindingOptions.DefaultBinder);
+_browser.JavascriptObjectRepository.Register("hostApi", _host, BindingOptions.DefaultBinder);
 ```
 
 ```ts
@@ -117,6 +117,8 @@ const raw = await window.hostApi.getHostInfo()
 - 方法名自动 PascalCase → camelCase：`GetHostInfo` → `getHostInfo`。
 - 复杂结构统一返回 JSON 字符串，前端 `JSON.parse`，避免跨进程类型映射的坑。
 - 浏览器里（`pnpm dev:web`）没有宿主，桥接层自动降级成模拟值，页面照常开发。
+- 在创建浏览器前开启 `CefSharpSettings.ConcurrentTaskExecution`。音轨解析、断流恢复、搜索、视频信息和下载直接返回 `Task<string>`，相互独立。需要顺序的操作由调用方逐次等待，例如桌面布局一次只发送一帧。
+- 播放与恢复共用 `invokeMedia`。并发调用可能乱序，页面先通过 `BeginMediaRequest` 取得请求 ID，再传给解析或恢复。取消时调用 `CancelMediaRequest`，已撤销的 ID 即使晚到也不会启动解析。刷新页面或关闭窗口时回收未完成的请求。
 - UI 相关调用必须切到 WinForms 线程（`HostApi.OnUiThread`）。
 
 可用方法以 [HostApi.cs](../host/HostApi.cs) 的公开接口为准。[bridge/host.ts](../renderer/src/bridge/host.ts) 维护对应的前端类型和调用封装。

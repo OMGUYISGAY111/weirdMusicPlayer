@@ -27,12 +27,13 @@ internal sealed class HostApi
     private readonly ComponentLibrary _components;
     private readonly MediaSourceRegistry _sources;
     private readonly PlayerUpdates? _updates;
+    private readonly Dictionary<string, CancellationTokenSource> _mediaRequests = new();
 
-    public HostApi(MainForm form)
+    public HostApi(MainForm form, MediaSourceRegistry? sources = null)
     {
         _form = form;
         _components = new ComponentLibrary(form.Options.UserDataDir);
-        _sources = MediaSourceRegistry.CreateDefault(form.Options.Proxy);
+        _sources = sources ?? MediaSourceRegistry.CreateDefault(form.Options.Proxy);
         if (DataLocation.Packaged && !form.Options.Dev && form.Options.Url == null && form.Options.WebRoot == null)
             _updates = new PlayerUpdates(new Velopack.UpdateManager(PlayerUpdates.Feed), CloseWindow);
     }
@@ -730,23 +731,67 @@ internal sealed class HostApi
         message = StreamRegistry.GetError(url), recoverable = StreamRegistry.IsRecoverable(url),
     }, JsonOptions);
 
-    /// <summary>刷新原始来源并注册新流；恢复位置由播放器持有，不写音频文件。</summary>
-    public string RecoverStream(string url, string supportedTypesJson)
+    // 并发绑定不保证调用顺序。先登记再把 ID 交给页面，取消先到时后续解析也不会启动。
+    public string BeginMediaRequest()
     {
+        var id = Guid.NewGuid().ToString("N");
+        lock (_mediaRequests) _mediaRequests.Add(id, new CancellationTokenSource());
+        return id;
+    }
+
+    private CancellationToken MediaToken(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return CancellationToken.None;
+        lock (_mediaRequests)
+            return _mediaRequests.TryGetValue(id, out var request) ? request.Token : new CancellationToken(true);
+    }
+
+    private void EndMediaRequest(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return;
+        lock (_mediaRequests)
+            if (_mediaRequests.Remove(id, out var request)) request.Dispose();
+    }
+
+    public async Task CancelMediaRequest(string id)
+    {
+        CancellationTokenSource? request;
+        lock (_mediaRequests)
+            if (!_mediaRequests.Remove(id, out request)) return;
+        using (request) await request.CancelAsync();
+    }
+
+    internal void CancelPendingMedia()
+    {
+        string[] pending;
+        lock (_mediaRequests) pending = _mediaRequests.Keys.ToArray();
+        foreach (var id in pending) _ = CancelMediaRequest(id);
+    }
+
+    /// <summary>刷新原始来源并注册新流；恢复位置由播放器持有，不写音频文件。</summary>
+    public async Task<string> RecoverStream(string url, string supportedTypesJson, string requestId = "")
+    {
+        var token = MediaToken(requestId);
         PlaybackLog.Write("resolver", "recovery_requested", new { source = url });
         try
         {
+            token.ThrowIfCancellationRequested();
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "stream" || uri.Host != "media"
                 || !StreamRegistry.TryGet(uri.AbsolutePath.Trim('/'), out var descriptor))
                 throw new InvalidOperationException("播放来源已失效，请重新选择歌曲。");
             var track = descriptor.Track;
             if (descriptor.LocalPath != null) throw new InvalidOperationException("本地文件无法加载，请检查文件是否存在。");
             var supported = AudioStreamRegistration.SupportedTypes(supportedTypesJson);
-            if (track != null) track = _sources.RecoverAsync(track, supported).GetAwaiter().GetResult();
+            if (track != null) track = await _sources.RecoverAsync(track, supported, token);
+            token.ThrowIfCancellationRequested();
             var next = track == null ? StreamRegistry.Register(descriptor.Url, JsonSerializer.Serialize(descriptor.Headers))
                 : AudioStreamRegistration.Register(track, supported).Url;
             PlaybackLog.Write("resolver", "recovery_resolved", new { previousSource = url, source = next, trackId = track?.Id });
             return JsonSerializer.Serialize(new { url = next }, JsonOptions);
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            return JsonSerializer.Serialize(new { error = "恢复已取消", recoverable = false }, JsonOptions);
         }
         catch (Exception error)
         {
@@ -754,6 +799,7 @@ internal sealed class HostApi
             PlaybackLog.Exception("resolver", "recovery_failed", error, new { source = url, recoverable });
             return JsonSerializer.Serialize(new { error = ResolveMessage(error), recoverable }, JsonOptions);
         }
+        finally { EndMediaRequest(requestId); }
     }
 
     /// <summary>把解析异常转成界面上能看懂的一句话；完整异常仍然写进日志。</summary>
@@ -770,21 +816,28 @@ internal sealed class HostApi
     /// 不下载音频文件。未知站点返回明确的失败信封，不会被当成 YouTube。
     /// 返回 JSON：{ ok, bvid, title, artist, duration, streamUrl, cached, error }
     /// </summary>
-    public string ResolveMedia(string source, string url, string supportedTypesJson = "[]")
+    public async Task<string> ResolveMedia(string source, string url, string supportedTypesJson = "[]", string requestId = "")
     {
+        var token = MediaToken(requestId);
         try
         {
+            token.ThrowIfCancellationRequested();
             var supported = AudioStreamRegistration.SupportedTypes(supportedTypesJson);
             PlaybackLog.Write("resolver", $"{source}_start");
-            var track = _sources.ResolveAsync(source, url ?? string.Empty, new AudioRequest(supported))
-                .GetAwaiter().GetResult();
+            var track = await _sources.ResolveAsync(source, url ?? string.Empty, new AudioRequest(supported), token);
+            token.ThrowIfCancellationRequested();
             return SerializeResolveSuccess(track, AudioStreamRegistration.Register(track, supported));
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            return SerializeResolveFailure("解析已取消");
         }
         catch (Exception ex)
         {
             PlaybackLog.Exception("resolver", $"{source}_failed", ex);
             return SerializeResolveFailure(ResolveMessage(ex));
         }
+        finally { EndMediaRequest(requestId); }
     }
 
     private static string SerializeResolveSuccess(RemoteAudioTrack track, (string Url, string Mode) playback) =>
@@ -820,12 +873,12 @@ internal sealed class HostApi
     /// 和播放走同一条解析链路（B站 DASH 音轨 / yt-dlp 选音轨），但**不转码**：
     /// 保存的是站点给的原始音轨（m4a / webm），扩展名按 MIME 决定，文件名「歌手 - 标题」。
     /// </summary>
-    public string DownloadTrack(string source, string url, string title, string artist)
+    public async Task<string> DownloadTrack(string source, string url, string title, string artist)
     {
         try
         {
             PlaybackLog.Write("download", "started", new { source, url });
-            var track = _sources.ResolveAsync(source, url, AudioRequest.Download).GetAwaiter().GetResult();
+            var track = await _sources.ResolveAsync(source, url, AudioRequest.Download);
 
             // 标题/歌手以界面上的为准（解析结果偶尔是英文占位，界面上显示的是搜索里那条）
             if (!string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist))
@@ -834,7 +887,7 @@ internal sealed class HostApi
             }
 
             var directory = PlayerSettings.EffectiveDownloadDirectory;
-            var saved = TrackDownloader.SaveAsync(track, directory).GetAwaiter().GetResult();
+            var saved = await TrackDownloader.SaveAsync(track, directory);
             PlaybackLog.Write("download", "saved", new { path = saved.Path, bytes = saved.Bytes, source, trackId = track.Id });
             return JsonSerializer.Serialize(new
             {
@@ -867,11 +920,11 @@ internal sealed class HostApi
     /// 读取某个站点的视频信息（标题、封面、作者），不解析音轨。
     /// 返回 JSON：{ ok, item, error }
     /// </summary>
-    public string GetVideoInfo(string source, string url)
+    public async Task<string> GetVideoInfo(string source, string url)
     {
         try
         {
-            var item = _sources.Get(source).GetVideoInfoAsync(url ?? string.Empty).GetAwaiter().GetResult();
+            var item = await _sources.Get(source).GetVideoInfoAsync(url ?? string.Empty);
             return JsonSerializer.Serialize(new { ok = true, item, error = (string?)null }, JsonOptions);
         }
         catch (Exception ex)
@@ -884,7 +937,7 @@ internal sealed class HostApi
     /// 按关键词搜某个站点的视频（关键词由前端把歌名 / 作者 / 专辑拼好后传进来）。
     /// 返回 JSON：{ ok, source, keyword, items[], error }
     /// </summary>
-    public string SearchMedia(string source, string keyword, int limit)
+    public async Task<string> SearchMedia(string source, string keyword, int limit)
     {
         var text = (keyword ?? string.Empty).Trim();
         try
@@ -893,7 +946,7 @@ internal sealed class HostApi
             if (text.Length == 0)
                 return SerializeSearch(source, text, [], "请先填歌曲名（作者、专辑可以留空）。");
 
-            var items = site.SearchAsync(text, limit).GetAwaiter().GetResult();
+            var items = await site.SearchAsync(text, limit);
             return SerializeSearch(source, text, items, null);
         }
         catch (Exception ex)

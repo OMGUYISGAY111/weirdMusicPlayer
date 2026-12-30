@@ -19,11 +19,11 @@ export function trackFromSearch(item: MediaSearchItem): PlaylistTrack {
   }
 }
 
-export async function resolveTrack(track: PlaylistTrack): Promise<PlaybackSource> {
+export async function resolveTrack(track: PlaylistTrack, signal: AbortSignal): Promise<PlaybackSource> {
   if (track.source.kind === 'audio') return { file: track.source.file, url: track.source.url }
   const source = findSearchSource(track.source.kind)
   if (!source) throw new Error(`暂不支持的站点：${track.source.kind}`)
-  const result = await source.resolve(track.source.url)
+  const result = await source.resolve(track.source.url, signal)
   if (!result.ok || !result.streamUrl) throw new Error(result.error || '视频音频解析失败')
   return { url: result.streamUrl }
 }

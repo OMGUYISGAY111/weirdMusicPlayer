@@ -14,7 +14,7 @@ import { createStreamRecovery, type StreamRecoveryResult } from './streamRecover
  */
 export function createMediaElementController(initialVolume = DEFAULT_VOLUME, options: {
   sourceError?: (url: string) => Promise<string | { message: string; recoverable: boolean }>
-  recoverSource?: (url: string) => Promise<StreamRecoveryResult>
+  recoverSource?: (url: string, signal: AbortSignal) => Promise<StreamRecoveryResult>
   recoveryDelayMs?: number
   errorCheckIntervalMs?: number
   log?: (event: string, details: Record<string, unknown>) => void
@@ -50,7 +50,7 @@ export function createMediaElementController(initialVolume = DEFAULT_VOLUME, opt
   let lastPosition = 0, lastMovement = Date.now(), lastHeartbeat = Date.now(), reportedStall = false
   const listeners = new Map<PlaybackEventName, Set<() => void>>()
   const recovery = createStreamRecovery({
-    renew: (url) => options.recoverSource!(url),
+    renew: (url, signal) => options.recoverSource!(url, signal),
     delayMs: options.recoveryDelayMs,
     log: (event, details) => record(event, details),
     suspend() {

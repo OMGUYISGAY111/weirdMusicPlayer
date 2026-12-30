@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import { createDemoTone } from '@/playback/demoTone'
 import AudioPlayer from '@/components/AudioPlayer.vue'
@@ -19,7 +19,12 @@ const title = ref('')
 /** 歌手/作者（B站 解析结果里带） */
 const artist = ref('')
 /** 远端音轨解析中 */
-const biliBusy = ref(false)
+const pending = shallowRef<AbortController>()
+function cancelRemote() {
+  pending.value?.abort()
+  pending.value = undefined
+}
+onUnmounted(cancelRemote)
 const currentTime = ref(0)
 const duration = ref(0)
 const bufferedCount = ref(0)
@@ -31,6 +36,7 @@ function onFileChange(event: Event): void {
   const input = event.target as HTMLInputElement | null
   const picked = input?.files?.[0] ?? null
   if (!picked) return
+  cancelRemote()
   src.value = ''
   file.value = picked
   title.value = picked.name.replace(/\.[a-z0-9]+$/i, '')
@@ -45,6 +51,7 @@ function titleFromUrl(url: string): string {
 function playUrl(): void {
   const url = urlInput.value.trim()
   if (!url) return
+  cancelRemote()
   file.value = null
   src.value = url
   title.value = titleFromUrl(url)
@@ -59,6 +66,7 @@ function playUrl(): void {
 async function playViaProxy(): Promise<void> {
   const url = urlInput.value.trim()
   if (!url) return
+  cancelRemote()
   const proxied = await host.registerStream(url, {})
   if (!proxied || proxied === url) {
     status.value = '宿主未连接（浏览器预览模式），无法使用 stream:// 代理'
@@ -84,10 +92,13 @@ async function playYouTube(): Promise<void> {
 async function playRemote(kind: MediaSearchSource, label: string): Promise<void> {
   const input = urlInput.value.trim()
   if (!input) return
-  biliBusy.value = true
+  cancelRemote()
+  const task = new AbortController()
+  pending.value = task
   status.value = `正在获取 ${label} 音频流…`
   try {
-    const result = await host.resolveMedia(kind, input)
+    const result = await host.resolveMedia(kind, input, task.signal)
+    if (task.signal.aborted) return
     if (!result.ok || !result.streamUrl) {
       status.value = `${label} 解析失败：${result.error ?? '未知错误'}`
       return
@@ -99,11 +110,12 @@ async function playRemote(kind: MediaSearchSource, label: string): Promise<void>
     artist.value = result.artist ?? ''
     status.value = `${label} 播放：${result.title}（${result.playbackMode === 'direct' ? '直接流播放' : '实时转码'}）`
   } finally {
-    biliBusy.value = false
+    if (pending.value === task) pending.value = undefined
   }
 }
 
 function useDemo(): void {
+  cancelRemote()
   src.value = ''
   file.value = createDemoTone()
   title.value = 'demo-arpeggio'
@@ -168,10 +180,10 @@ onMounted(() => {
         />
         <button class="primary" type="button" @click="playUrl">以流式地址播放</button>
         <button type="button" @click="playViaProxy">走 stream:// 代理播放</button>
-        <button type="button" :disabled="biliBusy" @click="playBilibili">
-          {{ biliBusy ? '解析中…' : '解析 B站 音频' }}
+        <button type="button" :disabled="!!pending" @click="playBilibili">
+          {{ pending ? '解析中…' : '解析 B站 音频' }}
         </button>
-        <button type="button" :disabled="biliBusy" @click="playYouTube">解析 YouTube 音频</button>
+        <button type="button" :disabled="!!pending" @click="playYouTube">解析 YouTube 音频</button>
       </div>
       <p class="hint">{{ status }}</p>
       <p class="hint">

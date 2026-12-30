@@ -10,9 +10,10 @@ namespace MusicPlayer.Host;
 internal sealed class MainForm : Form
 {
     private readonly ChromiumWebBrowser _browser;
+    private readonly HostApi _host;
     private FileSystemWatcher? _skinWatcher;
 
-    public MainForm(WebTarget target, StartupOptions options)
+    public MainForm(WebTarget target, StartupOptions options, MediaSourceRegistry? sources = null)
     {
         Options = options;
 
@@ -38,11 +39,14 @@ internal sealed class MainForm : Form
         // 注册给前端的 hostApi：CefSharp 154 是异步绑定，
         // 前端需先 await CefSharp.BindObjectAsync('hostApi') 才会出现 window.hostApi。
         // 方法名从 PascalCase 自动转 camelCase（GetHostInfo -> getHostInfo）。
-        _browser.JavascriptObjectRepository.Register("hostApi", new HostApi(this), BindingOptions.DefaultBinder);
+        _host = new HostApi(this, sources);
+        _browser.JavascriptObjectRepository.Register("hostApi", _host, BindingOptions.DefaultBinder);
         // 刷新、导航或开发热重载不能把新页面困在无边框小窗里。
         _browser.FrameLoadStart += (_, e) =>
         {
-            if (e.Frame.IsMain && IsHandleCreated && !IsDisposed)
+            if (!e.Frame.IsMain) return;
+            _host.CancelPendingMedia();
+            if (IsHandleCreated && !IsDisposed)
                 BeginInvoke(() => { SetSkinPreview(false); Desktop.Restore(); });
         };
 
@@ -108,6 +112,7 @@ internal sealed class MainForm : Form
         try
         {
             SetSkinPreview(false);
+            _host.CancelPendingMedia();
             _browser.Dispose();
         }
         catch (Exception ex)

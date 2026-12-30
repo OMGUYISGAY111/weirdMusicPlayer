@@ -6,7 +6,7 @@ export interface StreamRecoveryResult {
 
 /** 恢复任务不依赖 DOM、宿主和队列；取消后任何旧结果都不能继续播放。 */
 export function createStreamRecovery(options: {
-  renew: (url: string) => Promise<StreamRecoveryResult>
+  renew: (url: string, signal: AbortSignal) => Promise<StreamRecoveryResult>
   suspend: () => number
   restore: (url: string, position: () => number, signal: AbortSignal) => Promise<void>
   resumed: () => void
@@ -40,7 +40,7 @@ export function createStreamRecovery(options: {
         const delayMs = Math.min((options.delayMs ?? 1500) * 2 ** Math.min(attempts++, 4), 15000)
         options.log?.('recovery_wait', { attempt: attempts, delayMs, position })
         await delay(delayMs, task.signal)
-        const result = await options.renew(currentUrl)
+        const result = await options.renew(currentUrl, task.signal)
         if (task.signal.aborted) return
         if (!result.url) {
           options.log?.('recovery_source_unavailable', { attempt: attempts, message: result.error, recoverable: result.recoverable })

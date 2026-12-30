@@ -113,15 +113,17 @@ test('等待恢复时暂停、切歌或卸载，旧恢复结果均不能重新�
       const network = deferred(), started = deferred()
       const controller = createMediaElementController(0.8, {
         sourceError: async (url) => url.endsWith('/old') ? '网络中断' : '',
-        recoverSource: async () => { started.resolve(); await network.promise; return { url: 'stream://media/restored' } },
+        recoverSource: async (_, signal) => { started.resolve(signal); await network.promise; return { url: 'stream://media/restored' } },
         recoveryDelayMs: 5, errorCheckIntervalMs: 5,
       })
       try {
         controller.load({ url: 'stream://media/old' }); await controller.play()
-        await started.promise
+        const signal = await started.promise
+        assert.equal(signal.aborted, false)
         const plays = controller.element.plays
         if (action === 'load') controller.load({ url: 'stream://media/another' })
         else controller[action]()
+        assert.equal(signal.aborted, true)
         network.resolve()
         await new Promise((resolve) => setTimeout(resolve, 20))
         assert.equal(controller.element.plays, plays)

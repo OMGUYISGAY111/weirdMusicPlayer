@@ -81,7 +81,8 @@ internal static partial class DesktopChecks
         var result = 1;
         try
         {
-            using var form = new MainForm(target, options) { ShowInTaskbar = false, Opacity = 0 };
+            var media = Environment.GetEnvironmentVariable("MP_CHECK_MEDIA") == "1" ? new SlowMediaSource() : null;
+            using var form = new MainForm(target, options, media == null ? null : new MediaSourceRegistry(media)) { ShowInTaskbar = false, Opacity = 0 };
             var browser = form.Browser;
             browser.ConsoleMessage += (_, e) =>
             {
@@ -91,7 +92,7 @@ internal static partial class DesktopChecks
             {
                 try
                 {
-                    await Verify(form).WaitAsync(TimeSpan.FromSeconds(150));
+                    await Verify(form, media).WaitAsync(TimeSpan.FromSeconds(150));
                     result = 0;
                 }
                 catch (Exception e) { Console.Error.WriteLine(e); }
@@ -103,7 +104,7 @@ internal static partial class DesktopChecks
         return result;
     }
 
-    private static async Task Verify(MainForm form)
+    private static async Task Verify(MainForm form, SlowMediaSource? media)
     {
         var browser = form.Browser;
         async Task<bool> Js(string expression)
@@ -246,6 +247,87 @@ internal static partial class DesktopChecks
         await Wait("!!document.querySelector('.app-header .search-capsule input')");
         Check(form.Text == "音乐播放器" && await Js("location.hash === '#/search' && !!document.querySelector('.side')"),
             "默认窗口启动进入音乐搜索，显示歌单侧栏和播放条");
+        async Task SeedQueue(string[]? covers = null)
+        {
+            await Js($$"""
+                const covers = {{System.Text.Json.JsonSerializer.Serialize(covers ?? [])}}
+                localStorage.setItem('music-player.queue.v1', JSON.stringify({
+                  version: 1, currentId: 'test', history: ['test'], mode: 'repeat-all',
+                  items: [
+                    { id: 'test', cover: covers[0], title: '暮色山脊', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/' } },
+                    { id: 'second', cover: covers[1], title: '林间晨光', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/second' } }
+                  ]
+                }))
+                """);
+            browser.Reload();
+        }
+        if (media != null)
+        {
+            await SeedQueue();
+            await Wait("!!document.querySelector('.mp-play:enabled')");
+            await Click(".mp-play");
+            var pending = media.Pending;
+            await Wait("true", () => pending.ContainsKey("first"));
+            Check(await Js("document.querySelector('.mp-progress')?.getAttribute('aria-disabled') === 'true'"),
+                "解析期间禁用播放进度");
+            await Js($$"""
+                const api = window.hostApi, site = '{{media.Key}}'
+                Promise.all([
+                  api.searchMedia(site, 'slow', 1), api.getVideoInfo(site, 'info'), api.downloadTrack(site, 'download', '', '')
+                ]).then(rows => window.completed = rows.map(raw => JSON.parse(raw).ok).join(','))
+                // EvaluateScriptAsync 会等待最后一个表达式返回的 Promise，恢复必须留在后台。
+                void api.beginMediaRequest().then(async id => {
+                  await api.cancelMediaRequest(id)
+                  const resolve = async key => JSON.parse(await api.resolveMedia(site, 'quick', '["audio/mpeg"]', key))
+                  window.earlyCancel = !(await resolve(id)).ok
+                  const result = await resolve(await api.beginMediaRequest())
+                  window.recoveryId = await api.beginMediaRequest()
+                  window.recovered = JSON.parse(await api.recoverStream(result.streamUrl, '[]', window.recoveryId))
+                })
+                """);
+            await Wait("window.earlyCancel", () => pending.Count == 5);
+            await Js("""
+                const start = performance.now()
+                window.hostApi.dragDesktopWindow().then(() => window.dragMs = performance.now() - start)
+                void window.hostApi.searchMedia(site, 'test', 1).then(raw => window.searchDone = JSON.parse(raw).ok)
+                """);
+            await Wait("window.dragMs >= 0 && window.searchDone");
+            var elapsed = (await browser.EvaluateScriptAsync("Math.round(window.dragMs)")).Result;
+            Check(!pending["first"].IsCancellationRequested, $"五个慢请求等待中，搜索已返回，拖窗请求往返 {elapsed} ms");
+            await Menu("settings");
+            await Click(".skin-carousel .next");
+            await Wait("!!document.querySelector('.queue-dock .aqua')");
+            await Click(".settings-close");
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+            var pinned = form.TopMost;
+            await Click(".desktop-bar .pin");
+            await Wait("true", () => form.TopMost != pinned);
+            await Click(".desktop-bar [aria-label=皮肤缩放]");
+            await Wait("!!document.querySelector('#desktop-skin-scale')");
+            await Js("""
+                const slider = document.querySelector('#desktop-skin-scale')
+                slider.value = '75'
+                slider.dispatchEvent(new Event('input', { bubbles:true }))
+                """);
+            await Wait("getComputedStyle(document.querySelector('.queue-dock .aqua')).zoom === '0.75'");
+            await Click("[aria-label=关闭皮肤缩放]");
+            await Click(".mp-controls [aria-label=下一首]");
+            await Wait("document.querySelector('.queue-dock').textContent.includes('林间晨光')", () => pending.ContainsKey("second"));
+            await Wait("true", () => pending["first"].IsCancellationRequested);
+            await Click(".mp-play[aria-label=暂停]");
+            await Wait("!!document.querySelector('.mp-play[aria-label=播放]')", () => pending["second"].IsCancellationRequested);
+            Check(!pending["recovery"].IsCancellationRequested && await Js("!window.completed"),
+                "换肤、置顶、缩放、切歌和暂停生效，仅取消两次队列解析");
+            await Js("window.hostApi.cancelMediaRequest(window.recoveryId)");
+            await Wait("window.recovered?.recoverable === false", () => pending["recovery"].IsCancellationRequested);
+            await Click(".desktop-bar [aria-label=最小化]");
+            await Wait("true", () => form.WindowState == FormWindowState.Minimized);
+            media.Release.SetResult();
+            await Wait("window.completed === 'true,true,false'");
+            Check(true, "恢复独立取消，最小化生效，搜索、视频信息和下载超时分别返回");
+            return;
+        }
         // 独立临时 profile。先验证只有一张图的皮肤，再更新素材、移除和恢复。
         var folder = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "小 测试")).FullName;
         var background = Path.Combine(folder, "background.png");
@@ -1884,20 +1966,6 @@ internal static partial class DesktopChecks
         await Wait("!document.querySelector('.mp-player[data-skin-assets]')");
         Check(await Js($"window.savedSkin.startsWith('external:') && {saved} === window.savedSkin"), "移除皮肤不改写存档");
         File.Move(background + ".bak", background);
-        async Task SeedQueue(string[]? covers = null)
-        {
-            await Js($$"""
-                const covers = {{System.Text.Json.JsonSerializer.Serialize(covers ?? [])}}
-                localStorage.setItem('music-player.queue.v1', JSON.stringify({
-                  version: 1, currentId: 'test', history: ['test'], mode: 'repeat-all',
-                  items: [
-                    { id: 'test', cover: covers[0], title: '暮色山脊', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/' } },
-                    { id: 'second', cover: covers[1], title: '林间晨光', artist: '北纬四十度', source: { kind: 'bilibili', url: 'https://example.invalid/second' } }
-                  ]
-                }))
-                """);
-            browser.Reload();
-        }
         await SeedQueue();
         await Wait("!!document.querySelector('.mp-player[data-skin-assets]')");
         Check(true, "重启页面后按原偏好自动恢复外部皮肤");
