@@ -2016,6 +2016,7 @@ test('音乐课七组课件和欣赏页分别循环，跨视图按页配对且�
   })
   assert.deepEqual(issues, [])
   assert.equal(definitions[0].family.options.length, 14)
+  assert.ok(definitions.every(d => d.assets.play && !d.assets.pause), '所有课件和欣赏页使用喇叭播放图，保留默认暂停键')
   const layouts = new Map(definitions.map(d => [d.family.current, d.layout.items]))
   const covers = new Set()
   const changes = []
