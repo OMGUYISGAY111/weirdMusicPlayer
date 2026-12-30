@@ -13,7 +13,7 @@ import { createHostMediaController } from '@/playback/hostMediaController'
 // 播放核心只有一个（切列表只换内容），所以这里连接一次即可。
 const settings = useSettingsStore()
 const dock = ref<HTMLElement | null>(null)
-const pointerX = useDesktopWindow(dock)
+const { pointerX, sending } = useDesktopWindow(dock)
 
 // 桌面窗口以底边中心为锚点，缩放时窗口本身也会移动，不能用 clientX 算位移。
 function resizeSkin(event: PointerEvent) {
@@ -88,8 +88,8 @@ onBeforeUnmount(() => { disconnect(); controller.dispose() })
       @previous="playlist.previous()"
       @next="playlist.next()"
     >
-      <template v-if="settings.desktop" #window>
-        <DesktopBar :status="status.label" :failed="!!playlist.state.error" />
+      <template v-if="settings.desktop" #window="{ loading }">
+        <DesktopBar :loading="loading || sending" :status="status.label" :failed="!!playlist.state.error" />
       </template>
     </AudioPlayer>
   </div>

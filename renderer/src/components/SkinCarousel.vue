@@ -169,9 +169,34 @@ function slide(origin: number, dx: number, step: number) {
   position.value = props.desktop ? Math.round(target) : target
 }
 // 桌面空白处由宿主捕获指针，仍按同一个轨道的卡距和落点选取皮肤。
+// 先画出卡位和等待提示，再挂载中央预览、近卡、远卡。换向只保留仍可见的实例。
+const mountedCards = ref(new Set<string | number>())
+const preparing = ref(!!props.desktop)
 if (props.desktop) {
-  watch(() => skinCards.value.find(card => card.offset === 0)?.skin.id, id => {
-    settings.desktopPreviewId = id
+  watch([() => Math.round(position.value), () => catalog.skins], (_, __, cleanup) => {
+    const cards = lensCards.value
+    const id = cards.find(card => card.offset === 0)?.skin.id
+    const mounted = mountedCards.value
+    for (const key of mounted) {
+      if (!cards.some(card => card.key === key)) mounted.delete(key)
+    }
+    preparing.value = true
+    let request = 0
+    function render(depth: number) {
+      if (depth === 0) settings.desktopPreviewId = id
+      for (const card of cards) {
+        if (Math.abs(card.offset) === depth) mounted.add(card.key)
+      }
+      request = requestAnimationFrame(() => {
+        if (mounted.size < cards.length) render(depth + 1)
+        else preparing.value = false
+      })
+    }
+    // 首次打开时等原生窗口裁出卡片。后续跨卡由桌面移动帧触发。
+    if (settings.desktopPreviewId === undefined) {
+      request = requestAnimationFrame(() => { request = requestAnimationFrame(() => render(0)) })
+    } else request = requestAnimationFrame(() => render(0))
+    cleanup(() => cancelAnimationFrame(request))
   }, { immediate: true })
   onBeforeUnmount(() => { settings.desktopPreviewId = undefined })
 }
@@ -212,7 +237,7 @@ function cancelSlide() {
   stopMotion()
   position.value = target = current.value
 }
-defineExpose({ desktopSlide })
+defineExpose({ desktopSlide, preparing })
 function finish(e: PointerEvent) {
   if (drag?.id !== e.pointerId) return
   drag = undefined
@@ -263,7 +288,7 @@ function finish(e: PointerEvent) {
           <div v-for="layer in ['outside', 'inside']" :key="layer" :class="layer">
             <div v-for="{ skin, offset, key, wrapped } in lensCards" :key="key"
               class="slice" :class="{ rim: atRim(offset), distant: Math.abs(offset) === 2, wrapped }">
-              <SkinThumbnail :skin="skin" :css="settings.skinCss" :data-slot="offset" />
+              <SkinThumbnail v-if="mountedCards.has(key)" :skin="skin" :css="settings.skinCss" :data-slot="offset" />
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { watch, type Ref } from 'vue'
+import { ref, watch, type Ref } from 'vue'
 import { host, type HostInfo } from '@/bridge/host'
 import { SKIN_SCALE, useSettingsStore } from '@/stores/settings'
 
@@ -25,11 +25,11 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
   let screenScale = 0
   // 同时只发一个请求。尺寸快速变化或退出时，只留下最后一份布局。
   let pending: string | undefined
-  let sending = false
+  const sending = ref(false)
   async function send(layout: string) {
     pending = layout
-    if (sending) return
-    sending = true
+    if (sending.value) return
+    sending.value = true
     try {
       while (pending !== undefined) {
         const current = pending
@@ -37,7 +37,7 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
         const ok = await host.setDesktopLayout(current)
         if (!ok && current && pending === undefined) settings.setDesktop(false)
       }
-    } finally { sending = false }
+    } finally { sending.value = false }
   }
 
   watch(() => settings.desktop, (active, _, cleanup) => {
@@ -225,5 +225,6 @@ export function useDesktopWindow(dock: Ref<HTMLElement | null>) {
 
   // CEF 注入的鼠标事件可能以物理像素报告 screenX。用客户区坐标叠加窗口的逻辑位置，
   // 同时补偿页面缩放，避免等比调整窗口时把窗口自身的移动算作鼠标位移。
-  return (event: PointerEvent) => event.clientX + window.screenX * (screenScale || window.devicePixelRatio) / window.devicePixelRatio
+  const pointerX = (event: PointerEvent) => event.clientX + window.screenX * (screenScale || window.devicePixelRatio) / window.devicePixelRatio
+  return { pointerX, sending }
 }

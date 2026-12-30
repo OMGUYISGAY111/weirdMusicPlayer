@@ -6,13 +6,24 @@ import { useFeatures } from '@/features/context'
 import { host } from '@/bridge/host'
 import { useSettingsStore } from '@/stores/settings'
 
-defineProps<{ status: string; failed: boolean }>()
+const props = defineProps<{ status: string; failed: boolean; loading: boolean }>()
 const settings = useSettingsStore()
 const { close: closeFeatures } = useFeatures()
 const scaling = ref(false)
 const panel = ref<HTMLDialogElement>()
 const switching = ref(false)
 const picker = ref<InstanceType<typeof SkinCarousel>>()
+
+// 仅横拖期间开启，松手后若素材或窗口裁切还没就绪，在滑杆上继续提示。
+const busy = ref(false)
+watch([scaling, () => picker.value?.preparing, () => props.loading], ([open, preparing, loading], _, cleanup) => {
+  if (!open) busy.value = false
+  else if (preparing) busy.value = true
+  else if (busy.value && !loading) {
+    const frame = requestAnimationFrame(() => { busy.value = false })
+    cleanup(() => cancelAnimationFrame(frame))
+  }
+}, { flush: 'post' })
 
 watch(scaling, (open, _, cleanup) => {
   if (!open) return
@@ -96,7 +107,8 @@ async function openScale() {
     <dialog v-if="scaling" ref="panel" class="scale-panel" :class="{ switching }" data-desktop-dialog data-skin-preview data-align-toolbar
       :aria-label="switching ? '切换皮肤' : '皮肤缩放'" @keydown.stop @click.self="panel?.close()" @close="scaling = false">
       <SkinScale input-id="desktop-skin-scale">
-        <span class="switch-tip" title="按住桌面空白处左右拖动，松开选中皮肤">空白处横拖换肤</span>
+        <span v-if="busy" class="skin-loading" role="status">加载皮肤中…</span>
+        <span v-else class="switch-tip" title="按住桌面空白处左右拖动，松开选中皮肤">空白处横拖换肤</span>
         <button type="button" class="mp-icon-btn" aria-label="关闭皮肤缩放" title="关闭" @click="panel?.close()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
@@ -146,6 +158,24 @@ button { width: 28px; height: 28px; flex: none; }
 .scale-panel::backdrop { background: transparent; }
 .scale-panel.switching { background: transparent; border-color: transparent; overflow: visible; backdrop-filter: none; }
 .scale-panel.switching .skin-scale { visibility: hidden; }
+.skin-loading {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap;
+  pointer-events: none; animation: show-loading 90ms step-end both;
+}
+.skin-loading::before {
+  content: ""; width: 12px; height: 12px; border: 2px solid var(--mp-accent-soft);
+  border-top-color: var(--mp-accent); border-right-color: var(--mp-accent); border-radius: 50%;
+}
+.switching .skin-loading {
+  visibility: visible; position: fixed; z-index: 2;
+  left: var(--picker-x, 50vw); top: var(--picker-y, 50vh); translate: -50% -50%;
+  padding: 7px 12px; border-radius: 18px; background: var(--mp-panel);
+  color: var(--mp-text); box-shadow: var(--mp-shadow-sm);
+}
+@keyframes show-loading { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .skin-loading::before { animation: mp-spin .75s linear infinite; }
+}
 .switch-tip { padding-left: 23px; font-size: 12px; background: url('./skin-editor/number-drag.svg') left center / 20px auto no-repeat; }
 @media (max-width: 560px) { .switch-tip { display: none; } }
 .scale-panel .skin-scale { padding: 6px 14px 6px 18px; }

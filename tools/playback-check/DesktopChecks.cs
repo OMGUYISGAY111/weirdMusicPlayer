@@ -1705,7 +1705,7 @@ internal static partial class DesktopChecks
             await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "reduce" }]);
             Mouse(0x201, origin);
             Mouse(0x200, origin + step * 47 / 100);
-            await Wait("!!document.querySelector('.desktop-cards')");
+            await Wait("document.querySelectorAll('.desktop-cards .model').length === 10 && !document.querySelector('.skin-loading')");
             Check(await Js("nameCentered() && lineScale() === 1 && !lensSplit(-1) && !document.querySelector('.lens').getAnimations({subtree:true}).some(a => a instanceof CSSTransition)"),
                 "减少动态效果时名称保持居中，预览不分割或放大");
             Mouse(0x202, origin + step * 47 / 100);
@@ -1735,13 +1735,29 @@ internal static partial class DesktopChecks
             await Wait("document.querySelector('.skin-card .choose[aria-pressed=true]')?.title === '经典简约'");
             Check(!form.OwnedForms.OfType<SkinDragSurface>().Any(), "横拖时 Esc 取消选择，设置页不捕获桌面空白区域");
 
-            for (int i = 0; i < 5; i++)
+            // 保留一批未完成的图片请求，验证等待、反向切换及松手后的反馈。
+            var concert = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "我们的音乐会"));
+            foreach (var file in Directory.GetFiles(Path.Combine("examples", "skins", concert.Name)))
+                File.Copy(file, Path.Combine(concert.FullName, Path.GetFileName(file)));
+            await Js("""
+                window.holdArtwork = new Promise(resolve => window.releaseArtwork = resolve)
+                HTMLImageElement.prototype.decode = function() {
+                  const result = originalDecode.call(this)
+                  return this.src.startsWith('skin://images/') ? result.then(() => holdArtwork) : result
+                }
+                """);
+            for (int i = 0; i < 4; i++)
             {
                 var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), $"补充{i}"));
                 File.WriteAllText(Path.Combine(dir.FullName, "skin.ini"), "[Window]\nWidth=480\nHeight=120\n[Play]\n");
             }
             await Click(".refresh-skins");
             await Wait("document.querySelectorAll('.skin-carousel .jump option').length === 10");
+            await Js("""
+                window.concertIndex = [...document.querySelectorAll('.skin-carousel .jump option')].findIndex(o => o.textContent === '我们的音乐会')
+                window.slideTo = (index, phase = 'move') => window.dispatchEvent(new CustomEvent('desktop-skin-drag',
+                  {detail:{phase, dx: (1 - index) * 155 * devicePixelRatio}}))
+                """);
             await Click(".settings-close");
             await WaitForPlayerWindow();
             await MouseClick(zoom);
@@ -1750,6 +1766,7 @@ internal static partial class DesktopChecks
             Mouse(0x201, origin);
             Mouse(0x200, origin + 15);
             await Wait($"{centerTitle} === '经典简约'");
+            await Wait("document.querySelectorAll('.desktop-cards .model').length === 10");
             await Js("window.beforeSlide = new Set(document.querySelectorAll('.desktop-cards .model')); true");
             Mouse(0x200, origin - step);
             await Wait($"{centerTitle} === '蓝色随身听' && {aqua}");
@@ -1759,6 +1776,36 @@ internal static partial class DesktopChecks
                 """), "十款皮肤跨一档时只创建新进入的远卡，复用其余四款预览");
             Mouse(0x202, origin - step);
             await Wait(zooming + " && " + aqua);
+            const string ready = "!document.querySelector('.skin-loading')";
+            const string busy = """
+                (() => {
+                  const hint = document.querySelector('.skin-loading')
+                  if (!hint || getComputedStyle(hint).visibility !== 'visible' || +getComputedStyle(hint).opacity !== 1) return false
+                  const box = hint.getBoundingClientRect()
+                  const card = document.querySelector('.desktop-cards [data-offset="0"]')?.getBoundingClientRect()
+                  return card && box.left > card.left && box.right < card.right && box.top > card.top && box.bottom < card.bottom &&
+                    getComputedStyle(hint, '::before').animationPlayState === 'running' && getComputedStyle(hint, '::before').animationName !== 'none'
+                })()
+                """;
+            await Wait(ready);
+            await Js("slideTo(concertIndex)");
+            await Wait($"{centerTitle} === '我们的音乐会' && {busy}");
+            await Task.Delay(350);
+            Check(await Js(busy), "外部皮肤素材未就绪，中央卡片持续显示加载动画");
+            await Capture("desktop-skin-loading", ".desktop-cards");
+            await Js("slideTo(1)");
+            await Wait($"{aqua} && {ready}");
+            Check(true, "拖回已加载皮肤时清除等待提示，无需等待上一款");
+            await Js("slideTo(concertIndex)");
+            await Wait(busy);
+            await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "reduce" }]);
+            await Wait("getComputedStyle(document.querySelector('.skin-loading'), '::before').animationName === 'none'");
+            Check(await Js("getComputedStyle(document.querySelector('.skin-loading')).opacity === '1'"), "减少动态效果时保留加载文字，停止旋转");
+            await Js("slideTo(concertIndex, 'commit')");
+            await Wait(zooming + " && !!document.querySelector('.skin-loading')");
+            await Js("HTMLImageElement.prototype.decode = originalDecode; releaseArtwork()");
+            await Wait(zooming + " && " + ready + " && !!document.querySelector('.queue-dock .layout-player[data-skin-assets]')");
+            Check(true, "松手后等待提示回到滑杆，素材就绪后自动消失");
             return;
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_ANCHOR") == "1")

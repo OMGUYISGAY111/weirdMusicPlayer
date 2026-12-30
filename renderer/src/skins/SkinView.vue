@@ -37,6 +37,8 @@ const view = computed(() => {
 
 // 只解码当前皮肤。单张损坏时保留对应的原控件，过期请求不能覆盖新皮肤。
 const artwork = shallowRef<SkinAssets>({})
+const loadingArtwork = shallowRef(false)
+defineExpose({ loadingArtwork })
 provide(artworkKey, artwork)
 // 素材目录也可放备用图。只解码布局或 CSS 引用的目录图片，图库缩略图由浏览器按需加载。
 const skinAssets = computed(() => props.skin.kind === 'external' ? props.skin.assets : undefined)
@@ -59,7 +61,8 @@ const usedPaths = computed(() => {
 watch([skinAssets, usedPaths], async ([assets, paths], _, cleanup) => {
   artwork.value = {}
   emit('artworkSizes', {})
-  if (!assets || typeof Image === 'undefined') return
+  loadingArtwork.value = !!assets && typeof Image !== 'undefined'
+  if (!assets || !loadingArtwork.value) return
   let cancelled = false
   cleanup(() => { cancelled = true })
   const loaded: Record<string, string> = {}
@@ -74,6 +77,7 @@ watch([skinAssets, usedPaths], async ([assets, paths], _, cleanup) => {
     } catch { /* 损坏的图片沿用模板。 */ }
   }))
   if (!cancelled) {
+    loadingArtwork.value = false
     artwork.value = loaded
     emit('artworkSizes', sizes)
   }
