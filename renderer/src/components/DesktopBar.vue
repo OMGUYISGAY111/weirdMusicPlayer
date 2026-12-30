@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, ref, watch, watchPostEffect } from 'vue'
 import SkinScale from './SkinScale.vue'
 import SkinCarousel from './SkinCarousel.vue'
 import { useFeatures } from '@/features/context'
@@ -16,14 +16,15 @@ const picker = ref<InstanceType<typeof SkinCarousel>>()
 
 // 仅横拖期间开启，松手后若素材或窗口裁切还没就绪，在滑杆上继续提示。
 const busy = ref(false)
-watch([scaling, () => picker.value?.preparing, () => props.loading], ([open, preparing, loading], _, cleanup) => {
-  if (!open) busy.value = false
-  else if (preparing) busy.value = true
-  else if (busy.value && !loading) {
+watchPostEffect(cleanup => {
+  const state = picker.value?.previewState
+  if (!scaling.value || state === 'waiting') busy.value = false
+  else if (state === 'loading') busy.value = true
+  else if (busy.value && !props.loading) {
     const frame = requestAnimationFrame(() => { busy.value = false })
     cleanup(() => cancelAnimationFrame(frame))
   }
-}, { flush: 'post' })
+})
 
 watch(scaling, (open, _, cleanup) => {
   if (!open) return
@@ -48,10 +49,9 @@ watch(scaling, (open, _, cleanup) => {
     cancelAnimationFrame(frame)
     frame = 0
     if (phase === 'commit') {
-      switching.value = true
-      await nextTick()
-      if (!panel.value?.open || !switching.value) return
+      // 松手直接用最终位移选中，绕过停留计时。
       picker.value?.desktopSlide(dx / window.devicePixelRatio, true)
+      busy.value = true
     }
     switching.value = false
     await nextTick()
@@ -113,7 +113,7 @@ async function openScale() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
       </SkinScale>
-      <SkinCarousel v-if="switching" ref="picker" desktop />
+      <SkinCarousel ref="picker" desktop :previewing="switching" />
     </dialog>
   </Teleport>
 </template>

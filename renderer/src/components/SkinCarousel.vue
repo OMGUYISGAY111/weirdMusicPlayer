@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useSkinCatalog } from '@/skins/catalog'
 import { useSettingsStore } from '@/stores/settings'
 import SkinThumbnail from './SkinThumbnail.vue'
 
-const props = defineProps<{ desktop?: boolean }>()
+const props = defineProps<{ desktop?: boolean; previewing?: boolean }>()
 const catalog = useSkinCatalog()
 const settings = useSettingsStore()
 const total = computed(() => catalog.skins.length)
@@ -169,39 +169,63 @@ function slide(origin: number, dx: number, step: number) {
   position.value = props.desktop ? Math.round(target) : target
 }
 // 桌面空白处由宿主捕获指针，仍按同一个轨道的卡距和落点选取皮肤。
-// 先画出卡位和等待提示，再挂载中央预览、近卡、远卡。换向只保留仍可见的实例。
-const mountedCards = ref(new Set<string | number>())
-const preparing = ref(!!props.desktop)
+const PREVIEW_DWELL_MS = 120
+const previewState = ref<'idle' | 'waiting' | 'loading'>('idle')
+let desktopStep = 0
+let restingDelta = 0
+
+// 预热与横拖使用同一批实例。快速滑过时保留上一组，反向拖回无需重新挂载。
+const mountedCards = shallowRef<typeof lensCards.value>([])
+const previewCards = computed(() => mountedCards.value.map(card => {
+  const slot = lensCards.value.find(c => c.key === card.key)
+  return { ...(slot ?? card), hidden: !slot }
+}))
+
 if (props.desktop) {
-  watch([() => Math.round(position.value), () => catalog.skins], (_, __, cleanup) => {
+  watch([() => props.previewing, current], ([previewing]) => {
+    if (previewing) return
+    settings.desktopPreviewId = undefined
+    cancelSlide()
+    desktopStep = restingDelta = snapShift.value = direction.value = 0
+    track.value?.classList.remove('snapping')
+    track.value?.style.removeProperty('--card-drag')
+    track.value?.style.removeProperty('--direction')
+  })
+
+  watch([() => props.previewing, () => Math.round(position.value), () => catalog.skins], ([previewing], _, cleanup) => {
     const cards = lensCards.value
     const id = cards.find(card => card.offset === 0)?.skin.id
-    const mounted = mountedCards.value
-    for (const key of mounted) {
-      if (!cards.some(card => card.key === key)) mounted.delete(key)
-    }
-    preparing.value = true
-    let request = 0
+    let timer = 0
+    let frame = 0
     function render(depth: number) {
-      if (depth === 0) settings.desktopPreviewId = id
-      for (const card of cards) {
-        if (Math.abs(card.offset) === depth) mounted.add(card.key)
+      if (previewing && depth === 0) {
+        previewState.value = 'loading'
+        settings.desktopPreviewId = id
       }
-      request = requestAnimationFrame(() => {
-        if (mounted.size < cards.length) render(depth + 1)
-        else preparing.value = false
+      // 按中央、近侧、远侧分帧补齐，目录顺序和已有卡片的 key 保持不变。
+      mountedCards.value = cards.filter(card => Math.abs(card.offset) <= depth ||
+        mountedCards.value.some(old => old.key === card.key))
+      frame = requestAnimationFrame(() => {
+        if (mountedCards.value.length < cards.length) render(depth + 1)
+        else previewState.value = 'idle'
       })
     }
-    // 首次打开时等原生窗口裁出卡片。后续跨卡由桌面移动帧触发。
-    if (settings.desktopPreviewId === undefined) {
-      request = requestAnimationFrame(() => { request = requestAnimationFrame(() => render(0)) })
-    } else request = requestAnimationFrame(() => render(0))
-    cleanup(() => cancelAnimationFrame(request))
+    if (previewing) {
+      // 只在跨卡位时重新计时，同一张卡片内的细小移动不会推迟预览。
+      previewState.value = 'waiting'
+      timer = window.setTimeout(() => render(0), PREVIEW_DWELL_MS)
+    } else {
+      previewState.value = 'idle'
+      // 先让滑杆显示，再预热附近五款；此时不改动播放器和窗口轮廓。
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => render(0)) })
+    }
+    cleanup(() => {
+      clearTimeout(timer)
+      cancelAnimationFrame(frame)
+    })
   }, { immediate: true })
   onBeforeUnmount(() => { settings.desktopPreviewId = undefined })
 }
-let desktopStep = 0
-let restingDelta = 0
 function desktopSlide(dx: number, commit: boolean) {
   if (!track.value || total.value < 2) return
   if (!desktopStep) {
@@ -237,7 +261,7 @@ function cancelSlide() {
   stopMotion()
   position.value = target = current.value
 }
-defineExpose({ desktopSlide, preparing })
+defineExpose({ desktopSlide, previewState })
 function finish(e: PointerEvent) {
   if (drag?.id !== e.pointerId) return
   drag = undefined
@@ -249,7 +273,7 @@ function finish(e: PointerEvent) {
 </script>
 
 <template>
-  <div class="skin-carousel" :class="{ 'desktop-cards': desktop }">
+  <div class="skin-carousel" :class="{ 'desktop-cards': desktop, warming: desktop && !previewing }" :inert="desktop">
     <div v-if="!desktop" v-memo="[catalog.skins, current]" class="heading">
       <h3>播放器皮肤</h3>
       <label class="jump" title="按名称选择皮肤">
@@ -270,7 +294,7 @@ function finish(e: PointerEvent) {
       <div ref="track" class="track" :class="{ dragging: swiped, pair: !desktop && total === 2 }"
         @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture.self="finish">
         <div v-for="{ skin, offset, index, style, art, label } in skinCards" :key="desktop ? offset : skin.id"
-          class="skin-card" :data-offset="offset" :data-desktop-card="desktop && style.opacity ? '' : undefined"
+          class="skin-card" :data-offset="offset" :data-desktop-card="previewing && style.opacity ? '' : undefined"
           :style="style" :inert="desktop || !style.opacity">
           <div v-if="!desktop" class="art" :style="art">
             <SkinThumbnail :key="skin.id" :skin="skin" :css="settings.skinCss" />
@@ -286,9 +310,9 @@ function finish(e: PointerEvent) {
         </div>
         <div v-if="desktop" class="lens" aria-hidden="true">
           <div v-for="layer in ['outside', 'inside']" :key="layer" :class="layer">
-            <div v-for="{ skin, offset, key, wrapped } in lensCards" :key="key"
-              class="slice" :class="{ rim: atRim(offset), distant: Math.abs(offset) === 2, wrapped }">
-              <SkinThumbnail v-if="mountedCards.has(key)" :skin="skin" :css="settings.skinCss" :data-slot="offset" />
+            <div v-for="{ skin, offset, key, wrapped, hidden } in previewCards" :key="key"
+              class="slice" :class="{ rim: atRim(offset), distant: Math.abs(offset) === 2, wrapped, hidden }">
+              <SkinThumbnail :skin="skin" :css="settings.skinCss" :data-slot="hidden ? undefined : offset" />
             </div>
           </div>
         </div>
@@ -307,6 +331,9 @@ function finish(e: PointerEvent) {
   transform: translate(-50%, -50%); width: min(640px, 92vw);
   visibility: visible; pointer-events: none;
 }
+/* 保留预览尺寸供 ResizeObserver 测量，隐藏时不扩大滑杆的滚动范围。 */
+.desktop-cards.warming { visibility: hidden; top: 0; left: 0; transform: translate(-100%, -100%); }
+.slice.hidden { visibility: hidden; }
 .desktop-cards .track { overflow: visible; }
 .desktop-cards .choose > span:not(.name-strip) { translate: calc(var(--card-drag, 0) * 18px) 0; }
 /* 文字沿用预览的半卡行程。三次曲线让当前名称在前段保持居中，接近切换点时让出位置。 */

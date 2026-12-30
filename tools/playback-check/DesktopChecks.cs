@@ -1462,6 +1462,16 @@ internal static partial class DesktopChecks
             var pad = form.OwnedForms.OfType<SkinDragSurface>().Single();
             var screen = Screen.FromControl(form);
             var slider = await ScreenBox(".scale-panel");
+            const string warmed = "document.querySelectorAll('.desktop-cards.warming .model').length === 10";
+            await Wait(warmed);
+            Check(await Js("""
+                (() => {
+                  const deck = document.querySelector('.desktop-cards')
+                  window.warmModels = new Set(deck.querySelectorAll('.model'))
+                  return getComputedStyle(deck).visibility === 'hidden' && !deck.querySelector('[data-desktop-card]') &&
+                    !document.querySelector('.skin-loading') && document.querySelector('#desktop-skin-scale').value === '115'
+                })()
+                """), "打开缩放滑杆时预热五款，预览保持隐藏，不弹提示或改变当前倍率");
             Check(pad.Bounds == screen.WorkingArea && pad.Cursor == Cursors.SizeWE &&
                 pad.Region!.IsVisible(100, 12) && !pad.Region.IsVisible(slider.Left - form.Left + slider.Width / 2, slider.Top - form.Top + 10),
                 "透明拖动层只补齐工作区空白，滑杆仍由播放器接收");
@@ -1482,6 +1492,7 @@ internal static partial class DesktopChecks
                 $"空白处按下不抢焦点，等待移动时滑杆仍打开，WM_MOUSEACTIVATE={activation}");
             Mouse(0x200, origin - step);
             await Wait("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=false]')");
+            Check(await Js("[...warmModels].every(model => model.isConnected)"), "开始横拖直接复用已预热的五款皮肤");
             var deck = await ScreenBox(".desktop-cards");
             var center = new Point(screen.Bounds.Left + screen.Bounds.Width / 2, screen.Bounds.Top + screen.Bounds.Height / 2);
             Check(Math.Abs(deck.Left + deck.Width / 2 - center.X) <= 1 && Math.Abs(deck.Top + deck.Height / 2 - center.Y) <= 1,
@@ -1687,7 +1698,7 @@ internal static partial class DesktopChecks
             Mouse(0x200, origin - step);
             await Wait("!!document.querySelector('.desktop-cards [data-offset=\"0\"] .choose[aria-pressed=false]')");
             Mouse(0x202, origin - step);
-            const string zooming = "!document.querySelector('.desktop-cards') && document.activeElement?.id === 'desktop-skin-scale'";
+            const string zooming = "!!document.querySelector('.desktop-cards.warming') && !document.querySelector('[data-desktop-card]') && document.activeElement?.id === 'desktop-skin-scale'";
             await Wait(zooming + " && document.querySelector('#desktop-skin-scale').value === '85'");
             await CheckAnchored(slider);
             Check(await Js($"{aqua} && {storedSkin} === 'aqua'"), "松手才保存红框中的皮肤并返回原位滑杆");
@@ -1705,7 +1716,7 @@ internal static partial class DesktopChecks
             await devTools.Emulation.SetEmulatedMediaAsync(features: [new() { Name = "prefers-reduced-motion", Value = "reduce" }]);
             Mouse(0x201, origin);
             Mouse(0x200, origin + step * 47 / 100);
-            await Wait("document.querySelectorAll('.desktop-cards .model').length === 10 && !document.querySelector('.skin-loading')");
+            await Wait("document.querySelectorAll('.desktop-cards:not(.warming) .model').length === 10 && !document.querySelector('.skin-loading')");
             Check(await Js("nameCentered() && lineScale() === 1 && !lensSplit(-1) && !document.querySelector('.lens').getAnimations({subtree:true}).some(a => a instanceof CSSTransition)"),
                 "减少动态效果时名称保持居中，预览不分割或放大");
             Mouse(0x202, origin + step * 47 / 100);
@@ -1765,7 +1776,7 @@ internal static partial class DesktopChecks
             pad = form.OwnedForms.OfType<SkinDragSurface>().Single();
             Mouse(0x201, origin);
             Mouse(0x200, origin + 15);
-            await Wait($"{centerTitle} === '经典简约'");
+            await Wait($"{centerTitle} === '经典简约' && !!document.querySelector('[data-desktop-card]')");
             await Wait("document.querySelectorAll('.desktop-cards .model').length === 10");
             await Js("window.beforeSlide = new Set(document.querySelectorAll('.desktop-cards .model')); true");
             Mouse(0x200, origin - step);
@@ -1787,7 +1798,27 @@ internal static partial class DesktopChecks
                     getComputedStyle(hint, '::before').animationPlayState === 'running' && getComputedStyle(hint, '::before').animationName !== 'none'
                 })()
                 """;
-            await Wait(ready);
+            await Wait(ready + " && " + warmed);
+            await Js("""
+                window.fastViews = new Set(document.querySelectorAll('.desktop-cards .model'))
+                window.fastTitles = []
+                window.fastStable = true
+                function sweep(indices) {
+                  const index = indices.shift()
+                  slideTo(index)
+                  requestAnimationFrame(() => {
+                    fastTitles.push(document.querySelector('.desktop-cards [data-offset="0"] .choose').title)
+                    fastStable &&= !!document.querySelector('.queue-dock .player-frame > .aqua') &&
+                      !document.querySelector('.skin-loading') && [...fastViews].every(el => el.isConnected)
+                    if (indices.length) sweep(indices)
+                  })
+                }
+                sweep([5, 6, 1])
+                """);
+            await Wait("fastTitles.length === 3");
+            await Task.Delay(250);
+            Check(await Js($"fastStable && new Set(fastTitles).size === 3 && [...fastViews].every(el => el.isConnected) && {aqua} && {ready}"),
+                "快速连续跨卡仅更新卡片和名称，拖回后无过时预览，也不重复挂载");
             await Js("slideTo(concertIndex)");
             await Wait($"{centerTitle} === '我们的音乐会' && {busy}");
             await Task.Delay(350);
