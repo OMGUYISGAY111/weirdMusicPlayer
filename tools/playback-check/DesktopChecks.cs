@@ -793,6 +793,75 @@ internal static partial class DesktopChecks
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_LAYOUT_EXIT") == "1")
+        {
+            await SetUpInputs();
+            var root = form.Options.Skins.EnsureFolder();
+            var dir = Directory.CreateDirectory(Path.Combine(root, "退出保存")).FullName;
+            var file = Path.Combine(dir, "skin.ini");
+            var child = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, "variants", "mini")).FullName, "skin.ini");
+            const string initial = "[Window]\nWidth=400\nHeight=120\n[Play]\nX=30\nY=10\n[More]\nX=300\n";
+            File.WriteAllText(file, initial);
+            File.WriteAllText(child, initial);
+            WritePng(Path.Combine(dir, "art-1.png"), 48, 48, Color.Green);
+            await Click(".refresh-skins");
+            await PickSkin("退出保存");
+            await Click(".edit-layout");
+            await Js("inputValue('.geometry [name=x]', 53, 'change')");
+            await MouseClick(".layout-editor .back");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(File.ReadAllText(file).Contains("X=53"), "返回设置自动保存布局");
+            await Click(".edit-layout");
+            await Wait("document.querySelector('.geometry [name=x]')?.value === '53'");
+            await Js("""
+                const field = document.querySelector('.geometry [name=x]')
+                field.focus()
+                field.select()
+                document.execCommand('insertText', false, '67')
+                """);
+            var keyboard = browser.GetBrowser().GetHost();
+            keyboard.SendKeyEvent(new KeyEvent { Type = KeyEventType.RawKeyDown, WindowsKeyCode = (int)Keys.Escape });
+            keyboard.SendKeyEvent(new KeyEvent { Type = KeyEventType.KeyUp, WindowsKeyCode = (int)Keys.Escape });
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(File.ReadAllText(file).Contains("X=67"), "Esc 退出时提交焦点输入框并保存");
+            await Click(".edit-layout");
+            await Click(".picture .toggle-gallery");
+            await Click(".picture .gallery [title=\"art-1.png\"]");
+            await Click(".layout-editor .back");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(File.Exists(Path.Combine(dir, "play.png")), "仅替换图片也会自动保存");
+            await Click(".edit-layout");
+            await Js("inputValue('.edit-variant', 'mini', 'change')");
+            await Wait("document.querySelector('.edit-variant')?.value === 'mini'");
+            await Js("inputValue('.geometry [name=x]', 88, 'change')");
+            await Js("document.querySelector('.settings-layer').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(File.ReadAllText(child).Contains("X=88") && File.ReadAllText(file).Contains("X=67"),
+                "点遮罩退出只保存正在编辑的子皮肤");
+            await Click(".edit-layout");
+            await Wait("document.querySelector('.edit-variant')?.value === 'main'");
+            await Js("inputValue('.geometry [name=x]', 45, 'change')");
+            File.AppendAllText(file, "\n; external edit");
+            await Click(".layout-editor .back");
+            await Wait("document.querySelector('.layout-editor footer')?.textContent.includes('已变化')");
+            Check(File.ReadAllText(file).EndsWith("; external edit") && await Js("document.querySelector('.geometry [name=x]').value === '45'"),
+                "自动保存冲突保留磁盘和草稿，不切换正在播放的皮肤");
+            await Click(".discard-layout");
+            await Click(".layout-editor .resume");
+            await Click(".discard-layout");
+            await Click(".layout-editor .discard");
+            await PickSkin("经典简约");
+            await Click(".edit-layout");
+            await Js("inputValue('.layout-editor footer input', '退出副本')");
+            await Click(".layout-editor .back");
+            Check(!Directory.Exists(Path.Combine(root, "退出副本")), "只看内置模板不创建副本");
+            await Click(".edit-layout");
+            await Js("inputValue('.layout-editor footer input', '退出副本'); inputValue('.geometry [name=x]', 411, 'change')");
+            await Click(".layout-editor .back");
+            await Wait("!document.querySelector('.layout-editor')");
+            Check(File.ReadAllText(Path.Combine(root, "退出副本", "skin.ini")).Contains("X=411"), "内置布局修改后退出另存副本");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_LAYER_DROP") == "1")
         {
             var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "图层拖放"));
@@ -3442,7 +3511,7 @@ internal static partial class DesktopChecks
         await Click(".save-layout");
         Check(File.ReadAllText(iniFile).EndsWith("; external edit") && await Js("document.querySelector('.layout-editor footer').textContent.includes('已变化')"),
             "布局保存遇到外部修改时保留磁盘文件和草稿");
-        await Click(".layout-editor .back");
+        await Click(".layout-editor .discard-layout");
         await Click(".layout-editor .discard");
         await PickSkin("经典简约");
         await Click(".edit-layout");

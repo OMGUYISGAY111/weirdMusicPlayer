@@ -355,6 +355,15 @@ function deleteSelection() {
     dialog.value?.focus()
   }
 }
+// Esc 和点击遮罩都可能先于输入框的 change，退出前先提交正在编辑的值。
+function commitField() {
+  const field = document.activeElement
+  if (field instanceof HTMLElement && dialog.value?.contains(field) && field.matches('input,textarea,select'))
+    field.blur()
+  if (!rejected.value) return true
+  rejected.value = false
+  return false
+}
 function keydown(event: KeyboardEvent) {
   if (pending.value || saving.value || adding.value) return
   if (context.value && event.key === 'Escape') {
@@ -366,9 +375,7 @@ function keydown(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   if (ctrl && key === 's') {
     event.preventDefault()
-    rejected.value = false
-    if (event.target instanceof HTMLInputElement) event.target.blur()
-    if (!rejected.value) void save()
+    if (commitField()) void save()
     return
   }
   if ((event.target as HTMLElement).matches('input,select,textarea')) return
@@ -431,15 +438,18 @@ async function addVariant() {
     requestEdit(result.updated.family.current)
   } finally { saving.value = false }
 }
-async function save() {
+async function save(destination: Destination | undefined = pending.value) {
   if (!canSave.value) return
   saving.value = true
   try {
     const result = await catalog.saveDraft(skin, folder.value, 'ini', doc.value!.text, edits.value)
     if (!result.id) { pending.value = undefined; message.value = result.error; return }
-    if (pending.value) return leave(pending.value)
-    settings.selectSkin(result.id)
-    emit('close')
+    // 退出时保存当前文档，不因查看其他子皮肤而切换播放器。内置模板另存后打开新副本。
+    if (!destination || !external) settings.selectSkin(result.id)
+    leave(destination ?? 'close')
+  } catch (error) {
+    pending.value = undefined
+    message.value = error instanceof Error ? error.message : '保存布局失败，请重试。'
   } finally { saving.value = false }
 }
 function requestClose() {
@@ -449,8 +459,12 @@ function requestClose() {
   if (context.value) { context.value = undefined; return }
   if (hotspotKind.value) { finish(true); hotspotKind.value = ''; return }
   if (dragging.value) return finish(true)
-  if (dirty.value) pending.value = 'close'
-  else emit('close')
+  if (!commitField()) return
+  if (!dirty.value) return emit('close')
+  if (!host.canSaveSkinLayout) { pending.value = 'close'; return }
+  if (!folder.value.trim()) { message.value = '请填写副本名称后再退出。'; return }
+  if (catalog.scanning) { message.value = '正在刷新皮肤，请稍后再退出。'; return }
+  void save('close')
 }
 defineExpose({ requestClose })
 </script>
@@ -475,7 +489,9 @@ defineExpose({ requestClose })
       <SkinCheatSheet :preview="frame" :items="items" :assets="assets" :selected="item?.key ?? ''" />
       <button class="undo" title="撤销 Ctrl+Z" :disabled="!canUndo || saving" @click="history()">撤销</button>
       <button class="redo" title="重做 Ctrl+Y" :disabled="!canRedo || saving" @click="history(true)">重做</button>
-      <button class="back" @click="requestClose">返回设置</button>
+      <button class="back" :disabled="saving || reading" @click="requestClose">
+        {{ saving ? '保存中…' : dirty && host.canSaveSkinLayout ? '保存并返回设置' : '返回设置' }}
+      </button>
     </header>
     <div v-if="layout && doc" class="body" :inert="saving || !!pending || adding || reading">
       <SkinLayerTree :items="shown" :level="level" :levels="levels" @filter="filterLevel"
@@ -747,15 +763,17 @@ defineExpose({ requestClose })
         <strong role="status">{{ pending === 'close' ? '放弃未保存的布局更改？' : '切换到「' + pending.label + '」前保存当前更改？' }}</strong>
         <button class="resume" :disabled="saving" @click="pending = undefined">继续编辑</button>
         <button class="discard" :disabled="saving" @click="leave(pending)">{{ pending === 'close' ? '放弃更改' : '放弃并切换' }}</button>
-        <button v-if="pending !== 'close'" class="save-layout" :disabled="!canSave" @click="save">保存并切换</button>
+        <button v-if="pending !== 'close'" class="save-layout" :disabled="!canSave" @click="save()">保存并切换</button>
       </template>
       <template v-else>
         <label v-if="!external && host.canSaveSkinLayout">副本名称<input v-model="folder" maxlength="80" :disabled="saving" /></label>
         <span role="status" :class="{ notice: message }">{{ message || (!host.canSaveSkinLayout ? '可复制 INI，直接保存需要新版客户端。'
           : imageCount ? '将保存布局并写入 ' + imageCount + ' 张图片，同名图片会被替换。'
           : isStarter ? (external ? '应用后将此皮肤转为自由布局，保留素材与 CSS。' : '先另存为独立皮肤，重新打开布局编辑器即可添加子皮肤。') : '只更新 skin.ini，保留素材与 CSS。') }}</span>
+        <button v-if="dirty && host.canSaveSkinLayout" class="discard-layout" :disabled="busy"
+          @click="pending = 'close'">放弃更改…</button>
         <button v-if="doc" @click="copyIni">复制 INI</button>
-        <button v-if="doc" class="save-layout" :disabled="!canSave" @click="save">{{ external ? '保存并应用' : '另存并应用' }}</button>
+        <button v-if="doc" class="save-layout" :disabled="!canSave" @click="save()">{{ external ? '保存并应用' : '另存并应用' }}</button>
       </template>
     </footer>
   </section>

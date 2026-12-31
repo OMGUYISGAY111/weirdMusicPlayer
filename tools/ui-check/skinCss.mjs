@@ -244,10 +244,10 @@ export async function checkSkinCss(page, check) {
     await click('.skin-reference .top button')
     await change('.add', 'label.1')
     const restored = find('.design [data-part="label.1"]').textContent.includes('布局测试')
-    await click('.layout-editor .back')
+    await click('.layout-editor .discard-layout')
     const protectedLayout = !!find('.layout-editor .discard')
-    await click('.layout-editor footer button:first-of-type')
-    await click('.save-layout')
+    await click('.layout-editor .resume')
+    await click('.layout-editor .back')
     const applied = !find('.layout-editor') && iniWrite?.[0] === folder.name && !iniWrite[1] && iniWrite[2] === initialIni &&
       folder.css === savedCss && folder.ini.startsWith(initialIni) && folder.ini.includes('布局测试') &&
       find('.queue-dock [data-part="label.1"]').style.zIndex === '4'
