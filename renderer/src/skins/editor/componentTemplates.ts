@@ -52,17 +52,17 @@ export function readTemplates(raw: string | null): SavedTemplate[] {
   return saved
 }
 
-// 在临时画布上走正式校验。模板只有一个根，不能声明画布、替换播放键或控制其他抽屉。
+// 在临时画布上走正式校验。模板只有一个根，不能声明画布或控制其他抽屉。
 export function parseTemplate(ini: string, strict = false) {
   const reject = (message: string): never => { throw Error(message) }
   const sections = strict ? readSections(ini, reject, true) : sectionsFor(ini)
-  const frame = sectionsFor(`[Window]\nWidth=${MAX_LAYOUT_SIZE}\nHeight=${MAX_LAYOUT_SIZE}\n[Play]`)
+  const frame = sectionsFor(`[Window]\nWidth=${MAX_LAYOUT_SIZE}\nHeight=${MAX_LAYOUT_SIZE}`)
   for (const [key, section] of sections) {
     if (frame.has(key) || key === 'skin' || key === 'colors') throw new Error('组件不能包含 [' + key + ']')
     frame.set(key, section)
   }
   const layout = parseLayout(frame, strict ? reject : undefined, 'template')!
-  const items = layout.items.filter(p => p.kind !== 'play')
+  const { items } = layout
   const roots = items.filter(p => !p.parent)
   if (items.length !== sections.size || roots.length !== 1) throw new Error('组件需要一个可见的根图层')
   if (items.some(p => p.group || p.target || p.kind === 'surface')) throw new Error('组件暂不支持抽屉和独立表面')

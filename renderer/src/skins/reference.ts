@@ -68,7 +68,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
     },
     {
       title: '组件', css: false,
-      note: '用于 skin.ini 的自由布局。可重复的组件用不同后缀命名。画布内必须保留可见的 [Play]。',
+      note: '用于 skin.ini 的自由布局。可重复的组件用不同后缀命名。主皮肤至少保留一个可见的播放键，如 [Play] 或 [Play.1]。',
       rows: LAYOUT_PARTS.map(kind => entry(`[${kind}${repeatablePart(kind) ? '.1' : ''}]`, [
         PART_NAMES[kind], repeatablePart(kind) && '可重复', canBind(kind) && '手势', canHide(kind) && '条件显示',
         canHotspot(kind) && '热区', canInput(kind) && '连续输入', canAnimate(kind) && '数值绑定',

@@ -60,7 +60,7 @@ const {
   apply, updateFamily, history: restoreHistory,
 } = draft
 const isVariant = !!external?.family && external.family.root !== external.id
-const selected = ref(isVariant ? doc.value?.layout.items[0]?.key ?? 'window' : 'play')
+const selected = ref((isVariant ? layout.value?.items[0] : layout.value?.items.find(p => p.kind === 'play'))?.key ?? 'window')
 const rejected = ref(false)
 const family = computed(() => doc.value?.family ?? external?.family)
 const adding = ref(false)
@@ -334,19 +334,21 @@ function add(key: string) {
   change(editSection(current, name, fields), name)
 }
 function hide() {
-  if (item.value && (isVariant || item.value.kind !== 'play'))
+  if (item.value && !protectsPlay.value)
     change(editSection(doc.value!, item.value.key, { Visible: 0 }), 'window')
 }
 
 const protectsPlay = computed(() => {
-  const play = !isVariant && items.value.find(p => p.kind === 'play')
-  return !!play && [play, ...ancestors(items.value, play)].some(p => chosen.value.includes(p.key))
+  if (isVariant || !chosen.value.length) return false
+  const removing = new Set(chosen.value)
+  return !items.value.some(p => p.kind === 'play' && !removing.has(p.key) &&
+    !ancestors(items.value, p).some(parent => removing.has(parent.key)))
 })
 function deleteSelection() {
   context.value = undefined
   if (!doc.value || busy.value || !chosen.value.length) return
   if (protectsPlay.value) {
-    message.value = '主皮肤必须保留播放键，请先将它移出所选图层。'
+    message.value = '主皮肤至少要保留一个可见的播放键，请将一个播放键移出所选图层。'
     return
   }
   const { text, count } = removeLayers(doc.value, chosen.value)
@@ -564,7 +566,7 @@ defineExpose({ requestClose })
           <button v-if="item?.parent" class="select-parent" :title="item.parent" @click="select(item.parent)">选父层</button>
           <button v-if="item && !extra.length && !protectsPlay" class="hide" @click="hide">隐藏</button>
           <button v-if="item" class="delete-layer" :disabled="busy || protectsPlay"
-            :title="protectsPlay ? '主皮肤必须保留播放键' : '删除所选图层及全部子层，Ctrl+Z 撤销'"
+            :title="protectsPlay ? '主皮肤至少要保留一个可见的播放键' : '删除所选图层及全部子层，Ctrl+Z 撤销'"
             @click="deleteSelection">{{ extra.length ? '删除所选 ' + chosen.length + ' 层' : '删除' }}</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>

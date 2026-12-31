@@ -206,7 +206,7 @@ async function insertFromLibrary(label: string) {
       <button v-else class="forget" @click="removing = true">删除本机模板</button>
     </template>
     <p v-if="unavailable">无法读取本机模板，已保留原存档。</p>
-    <div v-else-if="item && !item.component && item.kind !== 'play' && item.kind !== 'surface' && !item.target" class="capture">
+    <div v-else-if="item && !item.component && item.kind !== 'surface' && !item.target" class="capture">
       <label>保存所选{{ PART_NAMES[item.kind] }}
         <input v-model="name" placeholder="模板名称" maxlength="40" @keydown.enter.prevent.stop="save" />
       </label>

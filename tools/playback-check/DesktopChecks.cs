@@ -793,6 +793,58 @@ internal static partial class DesktopChecks
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_MULTI_PLAY") == "1")
+        {
+            await Click(".settings-close");
+            await SeedQueue();
+            await Wait("!!document.querySelector('.queue-dock .mp-play:enabled')");
+            await SetUpAudio();
+            await SetUpInputs();
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "双播放键")).FullName;
+            var path = Path.Combine(dir, "skin.ini");
+            File.WriteAllText(path, """
+                [Window]
+                Width=480
+                Height=110
+                [Play]
+                X=20
+                Y=30
+                [Container.side]
+                X=380
+                Y=10
+                Width=80
+                Height=90
+                """);
+            await Menu("settings");
+            await Click(".refresh-skins");
+            await PickSkin("双播放键");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"container.side\"]");
+            await Js("inputValue('.layers .add', 'play', 'change')");
+            await Wait("document.querySelectorAll('.design .mp-play').length === 2");
+            await Click("[data-layer=play]");
+            await Click(".inspect .hide");
+            await Click("[data-layer=\"container.side\"]");
+            Check(await Js("document.querySelector('.inspect .delete-layer').disabled && !document.querySelector('.inspect .hide')"),
+                "隐藏原播放键后保护最后一个播放键的父容器");
+            await Click(".layout-editor .undo");
+            await Click(".save-layout");
+            const string first = ".queue-dock [data-part=play] .mp-play";
+            const string second = ".queue-dock [data-part=\"container.side\"] [data-part=\"play.1\"] .mp-play";
+            await Wait($"!!document.querySelector('{second}') && !document.querySelector('.layout-editor')");
+            await Click(".settings-close");
+            Check(File.ReadAllText(path).Contains("[play.1]") && await Js("document.querySelectorAll('.queue-dock .mp-play:enabled').length === 2"),
+                "容器内新增的播放键和原播放键保存重载后均可用");
+            foreach (var (start, stop) in new[] { (first, second), (second, first) })
+            {
+                await MouseClick(start);
+                await Wait("document.querySelectorAll('.queue-dock .layout-player[data-state=playing] .mp-play[aria-label=暂停]').length === 2");
+                await MouseClick(stop);
+                await Wait("document.querySelectorAll('.queue-dock .layout-player[data-state=paused] .mp-play[aria-label=播放]').length === 2");
+            }
+            Check(true, "两个播放键交替播放和暂停本地音频，状态同步");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_MORE") == "1")
         {
             await SetUpInputs();

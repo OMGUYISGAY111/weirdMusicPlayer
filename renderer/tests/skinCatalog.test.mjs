@@ -126,7 +126,7 @@ test('模板缺图、单例冲突、容器过小或外部依赖给出诊断，�
   assert.equal(layoutDocument(insertTemplate(doc, undefined, { 'art-1': 'url' }, image).text).layout.items.at(-1).source, 'art-1')
   assert.throws(() => insertTemplate(doc, undefined, {}, parseTemplate('[Volume]')), /已有/)
   assert.throws(() => insertTemplate(doc, doc.layout.items[2], {}, parseTemplate(COMPONENT_TEMPLATES[0].ini)), /请选择更大/)
-  for (const ini of ['[Play]', '[Window]', '[Colors]', '[Skin]', '[Toggle.x]', '[Shape.x]\n[Shape.y]',
+  for (const ini of ['[Play]\nVisible=0', '[Window]', '[Colors]', '[Skin]', '[Toggle.x]', '[Shape.x]\n[Shape.y]',
     '[Shape.a]\nParent=outside', '[Shape.x]\nOnClick=ToggleGroup:outside', '[Shape.x]\nVisible=0',
     '[Shape.x]\nBind=Script', '[Shape.x]\nGroup=left', '[Surface.left]']) assert.throws(() => parseTemplate(ini), ini)
   assert.equal(doc.text, original)
@@ -204,7 +204,6 @@ Width=96
 Height=96
 Input=Circular
 `)
-  assert.throws(() => groupSelection(initial, ['play', 'shape.pad']), /主播放键/)
   const g = groupSelection(initial, ['image.hand', 'shape.pad'])
   assert.deepEqual(g.members.map(p => [p.x, p.y]), [[40, 8], [0, 0]])
   const { playerFeatures } = await vite.ssrLoadModule('/src/features/registry.ts')
@@ -1995,6 +1994,29 @@ test('首个子皮肤加入后原稿立即可绑定新目标，撤销和重做�
   editor.history(true)
   assert.equal(editor.edits.value, images)
   assert.deepEqual(editor.doc.value.layout.items.find(p => p.key === 'label.mini').bindings.OnClick, ['SwitchSkin:mini'])
+})
+
+test('播放键可重复添加和封装，隐藏或移除图层时主皮肤至少保留一个可见播放键', async () => {
+  const { newLayerKey } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+  const { groupSelection } = await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  const doc = layoutDocument(templateBase + '[Shape.pad]\nX=80')
+  assert.equal(newLayerKey(new Set(), 'play'), 'play')
+  const group = groupSelection(doc, ['play', 'shape.pad'])
+  const root = group.doc.layout.items.find(p => p.key === group.key)
+  const template = parseTemplate(captureTemplate(group.doc, root), true)
+  const next = layoutDocument(insertTemplate(doc, undefined, {}, template).text)
+  const buttons = next.layout.items.filter(p => p.kind === 'play')
+  assert.deepEqual(buttons.map(p => p.key), ['play', 'play.1'])
+  assert.equal(buttons[1].parent, group.key)
+  assert.equal(imageSlots(next.layout, buttons[0]).length, 6)
+  assert.deepEqual(imageSlots(next.layout, buttons[1]), imageSlots(next.layout, buttons[0]))
+  const hidden = layoutDocument(editSection(next, 'play', { Visible: 0 }))
+  assert.equal(newLayerKey(new Set(hidden.sections.keys()), 'play'), 'play.2')
+  assert.throws(() => layoutDocument(removeLayers(hidden, [group.key]).text), /Play/)
+  assert.throws(() => layoutDocument(removeLayers(next, ['play', group.key]).text), /Play/)
+  const remaining = layoutDocument(removeLayers(next, ['play']).text)
+  assert.equal(remaining.layout.items.find(p => p.kind === 'play').key, 'play.1')
+  assert.equal(parseTemplate('[Play.right]', true).root.kind, 'play')
 })
 
 test('已有更多入口仍可插入含更多按钮的组件，其他功能保留单例限制', async () => {

@@ -40,6 +40,8 @@ pnpm build:web
 dotnet run --project tools/playback-check -c Release -- desktop
 ```
 
+只检查多个播放键时，在运行桌面测试前设置 `$env:MP_CHECK_MULTI_PLAY='1'`，结束后运行 `Remove-Item Env:MP_CHECK_MULTI_PLAY`。测试在临时皮肤的容器内添加第二个播放键，检查隐藏保护和撤销，保存重载后用两个按钮交替播放、暂停本地 WAV 并检查图标状态。
+
 只检查 B 站分 P 时，在运行桌面测试前设置 `$env:MP_CHECK_PARTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_PARTS`。测试在真实 CEF 窗口使用模拟的搜索和视频详情，检查按需展开、重复展开复用详情、同一 BV 的两段分别加入歌单、播放选中段的 `cid` 和带参链接换 P。测试在选轨后停止，不请求音频。
 
 只检查慢请求期间的交互时，在运行桌面测试前设置 `$env:MP_CHECK_MEDIA='1'`，结束后运行 `Remove-Item Env:MP_CHECK_MEDIA`。测试使用真实 CEF 页面与窗口，模拟站点保持解析、恢复、搜索、视频信息和下载解析未完成。检查拖窗调用往返、换肤、缩放、置顶、最小化、进度禁用、独立搜索、切歌及暂停取消。拖窗计时只覆盖宿主请求，不模拟系统鼠标移动。

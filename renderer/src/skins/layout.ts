@@ -70,7 +70,7 @@ const features = {
 } satisfies Partial<Record<FeatureId | 'more', PartDefinition>>
 
 const parts = {
-  play: { name: '播放' },
+  play: { name: '播放', repeatable: true },
   previous: { name: '上一首' },
   next: { name: '下一首' },
   cover: { name: '封面', repeatable: true, animate: true, images: [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']] },
@@ -492,7 +492,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const item = resolve(name)
     if (item) items.push(item)
   }
-  if ((!family || family === 'template' || family.current === MAIN_SKIN) && !items.some(item => item.kind === 'play'))
+  if ((!family || (family !== 'template' && family.current === MAIN_SKIN)) && !items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
   const layout = { ...canvas, items, local: readLocalConfig(frame.values), alphaClip, fold }
   for (const [key, config] of localConfigs(layout)) {
