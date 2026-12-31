@@ -1,5 +1,6 @@
-import { defineComponent, inject, provide, shallowRef, toRef, type Ref, type InjectionKey, type ShallowRef } from 'vue'
+import { defineComponent, inject, provide, shallowRef, type PropType, type InjectionKey, type ShallowRef } from 'vue'
 import type { SkinAssets } from './external'
+import type { Decoration } from './layout'
 
 const buttons = [
   'play', 'pause', 'previous', 'next', 'volume', 'mute', 'search', 'queue', 'more', 'mode', 'library', 'settings',
@@ -13,6 +14,26 @@ export function buttonKeys(name: ButtonArt) {
   return { normal: name, hover: `${name}-hover`, pressed: `${name}-pressed` } as const
 }
 export const BUTTON_ASSETS = buttons.flatMap(name => Object.values(buttonKeys(name)))
+type ButtonKey = typeof BUTTON_ASSETS[number]
+export type PlayImages = Partial<Record<ButtonKey, Decoration>>
+
+// 图层字段、皮肤默认素材和编辑器名称一一对应。
+export function buttonSlots(name: ButtonArt, label: string) {
+  const keys = buttonKeys(name)
+  return [
+    [keys.normal, label + ' · 常态', 'Source'],
+    [keys.hover, label + ' · 悬停', 'HoverSource'],
+    [keys.pressed, label + ' · 按下', 'PressedSource'],
+  ] as const
+}
+export const PLAY_IMAGES = [
+  ...buttonSlots('play', '播放').map(([key, label, suffix]) => ({ field: `Play${suffix}` as const, key, label })),
+  ...buttonSlots('pause', '暂停').map(([key, label, suffix]) => ({ field: `Pause${suffix}` as const, key, label })),
+]
+export function playImage(field: string) {
+  return PLAY_IMAGES.find(image => image.field === field)
+}
+
 export type ArtworkSizes = Partial<Record<keyof SkinAssets, { width: number; height: number; file?: string }>>
 
 export async function decodeArtwork(url: string, mask = false) {
@@ -102,12 +123,21 @@ export function useArtwork() {
   return inject(artworkKey, () => shallowRef<SkinAssets>({}), true)
 }
 
-// 只替换当前图层的按钮常态图，悬停、按下和原生可用性仍由原按钮处理。
-export const stateArtKey: InjectionKey<Readonly<Ref<string | undefined>>> = Symbol('state-button')
+// 条件图片只覆盖常态，独立状态图缺失或解码失败时逐项沿用皮肤素材。
+type LayerArt = { url?: string; images?: PlayImages }
+export function buttonImages(name: ButtonArt, art: SkinAssets, layer?: LayerArt) {
+  const keys = buttonKeys(name)
+  function image(key: ButtonKey) {
+    const local = layer?.images?.[key]
+    return (local && art[local]) ?? art[key]
+  }
+  return { normal: layer?.url ?? image(keys.normal), hover: image(keys.hover), pressed: image(keys.pressed) }
+}
+export const stateArtKey: InjectionKey<LayerArt> = Symbol('state-button')
 export const StateButtonArt = defineComponent({
-  props: { url: String },
+  props: { url: String, images: Object as PropType<PlayImages> },
   setup(props, { slots }) {
-    provide(stateArtKey, toRef(props, 'url'))
+    provide(stateArtKey, props)
     return () => slots.default?.()
   },
 })

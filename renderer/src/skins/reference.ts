@@ -1,4 +1,4 @@
-import { artworkFile } from './artwork'
+import { artworkFile, PLAY_IMAGES } from './artwork'
 import type { FeatureMap } from '@/features/registry'
 import { componentProviders } from './components'
 import { BASE_FIELDS, fieldHint } from './propertyFields'
@@ -215,6 +215,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
         ...[...FONT_FIELDS, ...BASE_FIELDS].map(f => entry(f.key + '=' + f.example, fieldHint(f))),
         ...textSources.map(key => entry('TextBind=' + key, '文本图层 · ' + TEXT_SOURCES[key].name + '，无数据时显示 Text')),
+        ...PLAY_IMAGES.map(({ field, label, key }) => entry(field + '=assets/' + key + '.png', '当前播放键 · ' + label + '，留空沿用皮肤默认图')),
         entry('Source=art-1.png', '图片图层 · 原有装饰图仍可使用'),
         entry('Source=assets/knob/base.png', '独立素材 · 皮肤目录内 PNG/GIF，使用 / 分隔，支持中文、英文字母、数字、下划线和短横线。状态图、收起图均可使用，灰度图仅限 PNG。'),
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),

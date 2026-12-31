@@ -1,4 +1,4 @@
-import { artworkStem } from './artwork'
+import { artworkStem, isButtonArt, PLAY_IMAGES, playImage, type PlayImages } from './artwork'
 import { BASE_FIELDS, NUMERIC_FIELDS, SLIDER_COLORS } from './propertyFields'
 import { readTypography, type Typography } from './typography'
 import { exposures, readComponent, type ComponentInfo } from './components'
@@ -14,7 +14,6 @@ import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeomet
 import { PANEL_LABELS, type FeatureId } from '../features/registry'
 import { MAIN_SKIN, type SkinFamily } from './types'
 import type { IniSections, SkinAssets } from './external'
-import { isButtonArt } from './artwork'
 import { canHide, opensGroup, readInteractions, type Bindings, type Condition, type Gesture } from './interactions'
 
 export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
@@ -30,12 +29,14 @@ type ColorField = typeof SLIDER_COLORS[number] | typeof ROW_COLORS[number]
 type PartColors = Partial<Record<ColorField['key'], string>>
 
 export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
-export type ImageField = typeof IMAGE_FIELDS[number] | `State${StateIndex}Source`
+export type ImageField = typeof IMAGE_FIELDS[number] | typeof PLAY_IMAGES[number]['field'] | `State${StateIndex}Source`
 export function imageFields(): ImageField[] {
-  return [...IMAGE_FIELDS, ...STATE_SLOTS.map(n => stateKey(n, 'Source'))]
+  return [...IMAGE_FIELDS, ...PLAY_IMAGES.map(image => image.field), ...STATE_SLOTS.map(n => stateKey(n, 'Source'))]
 }
 export function layerImage(item: SkinPart | undefined, field: ImageField) {
   if (field === 'source' || field === 'closedSource' || field === 'positionMap') return item?.[field]
+  const image = playImage(field)
+  if (image) return item?.playImages?.[image.key]
   return item?.states?.find(rule => stateKey(rule.index, 'Source') === field)?.values.Source
 }
 export type ImageSlot = [keyof SkinAssets | ImageField, string]
@@ -70,7 +71,7 @@ const features = {
 } satisfies Partial<Record<FeatureId | 'more', PartDefinition>>
 
 const parts = {
-  play: { name: '播放', repeatable: true },
+  play: { name: '播放', repeatable: true, images: PLAY_IMAGES.map(({ field, label }) => [field, label]) },
   previous: { name: '上一首' },
   next: { name: '下一首' },
   cover: { name: '封面', repeatable: true, animate: true, images: [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']] },
@@ -193,6 +194,7 @@ export interface SkinPart extends Box, Typography {
   group?: string
   target?: string
   closed?: { x: number; y: number }
+  playImages?: PlayImages
   closedSource?: Decoration
   effect?: keyof typeof VISUALIZERS
   key: string
@@ -415,6 +417,21 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (!warn) f.invalid('textbind', reason)
       else warn(`${f.values.at('textbind')} TextBind ${reason}，已忽略`)
     }
+    let playImages: PlayImages | undefined
+    if (kind === 'play') {
+      for (const { field, key } of PLAY_IMAGES) {
+        const raw = f.values.get(field.toLowerCase())
+        if (!raw) continue
+        const image = artworkStem(raw)
+        if (!isDecoration(image)) {
+          if (!warn) f.invalid(field.toLowerCase(), '请使用装饰图素材')
+          else warn(`${f.values.at(field.toLowerCase())} ${field} 图片路径无效，已沿用皮肤默认图`)
+          continue
+        }
+        playImages ??= {}
+        playImages[key] = image
+      }
+    }
     const src = artworkStem(f.values.get('source') ?? '') || undefined
     const hotspot = f.flag('hotspot', false)
     const dynamicClip = f.flag('dynamicclip', false)
@@ -479,7 +496,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       scope: container?.local ? container.key : container?.scope ?? 'window',
       local, page, detailWhen, component: local ? readComponent(f.values) : undefined,
       rows, inline,
-      group, target, closed, closedSource, effect,
+      group, target, closed, closedSource, playImages, effect,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
       key: name, kind, ...box, x, y, rotation, spinRPM, opacity, motion, source, hotspot,
       textBind, text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),

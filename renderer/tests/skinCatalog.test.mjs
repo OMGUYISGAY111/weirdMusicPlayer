@@ -1660,6 +1660,52 @@ test('高清检查跟随倍率和像素比，区分背景裁切、按钮等比�
   assert.deepEqual(report(1.5, 2)[1], ['play',120,120,true])
 })
 
+test('播放按钮六张独立图逐项回退，条件图片只覆盖常态，其他按钮继续用默认图', async () => {
+  const { buttonImages } = await vite.ssrLoadModule('/src/skins/artwork.ts')
+  const { layout } = layoutDocument(templateBase + `[Play.right]
+PlaySource=art-1.png
+PlayHoverSource=art-2.gif
+PlayPressedSource=art-3.png
+PauseSource=assets/right/pause.png
+PauseHoverSource=art-5.png
+PausePressedSource=art-6.png`)
+  const [first, second] = layout.items
+  const art = { play: 'p', 'play-hover': 'ph', 'play-pressed': 'pp', pause: 's', 'pause-hover': 'sh', 'pause-pressed': 'sp',
+    'art-1': '1', 'art-2': '2', 'art-3': '3', 'assets/right/pause': '4', 'art-5': '5', 'art-6': '6' }
+  const layer = { images: second.playImages }
+  assert.deepEqual(buttonImages('play', art, layer), { normal: '1', hover: '2', pressed: '3' })
+  assert.deepEqual(buttonImages('pause', art, layer), { normal: '4', hover: '5', pressed: '6' })
+  assert.deepEqual(buttonImages('play', art, { images: first.playImages }), { normal: 'p', hover: 'ph', pressed: 'pp' })
+  delete art['art-2']
+  assert.deepEqual(buttonImages('play', art, { ...layer, url: '条件' }), { normal: '条件', hover: 'ph', pressed: '3' })
+  const sizes = Object.fromEntries(Object.keys(art).map(k => [k, { width: 50, height: 50 }]))
+  assert.deepEqual(checkArtwork(layout, sizes, 1, 1).filter(r => r.layer === second.key).map(r => r.key),
+    ['art-1', 'play-hover', 'art-3', 'assets/right/pause', 'art-5', 'art-6'])
+  const invalid = templateBase + 'PlaySource=../bad.png\nPauseSource=assets/missing.png'
+  assert.throws(() => layoutDocument(invalid), /playsource/i)
+  const loaded = readLayout(invalid)
+  assert.equal(loaded.definitions.length, 1)
+  assert.equal(loaded.issues.length, 2)
+  assert.equal(buttonImages('pause', art, { images: loaded.definitions[0].layout.items[0].playImages }).normal, 's')
+})
+
+test('播放键打包携带独立素材，重复插入和共享图片换图互不覆盖', async () => {
+  const { reservedImage } = await vite.ssrLoadModule('/src/skins/editor/componentTemplates.ts')
+  const doc = layoutDocument(templateBase + 'PlaySource=art-1.png\nPausePressedSource=art-1.png')
+  assert.equal(reservedImage(doc, undefined, 'art-1', 'play', 'PlaySource'), true)
+  const template = parseTemplate(captureTemplate(doc, doc.layout.items[0]), true)
+  assert.deepEqual([...template.images], ['art-1'])
+  const data = 'data:image/gif;base64,AAAA'
+  const copy = insertTemplate(doc, undefined, { 'art-1': url }, template, { 'art-1': data })
+  const next = layoutDocument(copy.text)
+  assert.deepEqual(copy.additions, { 'art-2': data })
+  assert.deepEqual(next.layout.items[1].playImages, { play: 'art-2', 'pause-pressed': 'art-2' })
+  assert.match(copy.text, /PlaySource=art-2.gif/)
+  const restored = layoutDocument(editSection(next, copy.key, { PlaySource: null }))
+  assert.deepEqual(restored.layout.items[1].playImages, { 'pause-pressed': 'art-2' })
+  assert.equal(restored.layout.items[0].playImages.play, 'art-1')
+})
+
 test('按钮状态图可单独提供，仅允许已登记的按钮及宿主图片地址', () => {
   assert.equal(new Set(ASSET_KEYS).size, ASSET_KEYS.length)
   const valid = { 'play-hover': url, 'pause-pressed': url, 'mute-hover': url, 'mode-pressed': url }

@@ -53,7 +53,7 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
         :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
         :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source && !isGif(art[item.source]) ? art[item.source] : undefined" :style="style">
         <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
-          <StateButtonArt v-if="buttonArt" :url="image">
+          <StateButtonArt v-if="buttonArt || item.playImages" :url="image" :images="item.playImages">
             <slot :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />
           </StateButtonArt>
           <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />

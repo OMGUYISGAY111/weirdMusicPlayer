@@ -3,7 +3,7 @@ import { bindingKeys } from './bindings'
 import { FONT_FIELDS } from './typography'
 import { NUMERIC_FIELDS } from './propertyFields'
 import { stateKey } from './states'
-import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
+import { buttonSlots, playImage, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
 import { allowsOverflow, ancestors, canHaveChildren, groupLayers, canvasBox, parentKey, parentName, partExtent } from './layoutGeometry'
 import { isLayerSection, hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
@@ -341,8 +341,7 @@ export function slotAsset(slot: Slot, item?: SkinPart) {
   return isImageField(slot) ? layerImage(item, slot) : slot
 }
 function button(name: ButtonArt, label: string): ImageSlot[] {
-  const keys = buttonKeys(name)
-  return [[keys.normal, label + ' · 常态'], [keys.hover, label + ' · 悬停'], [keys.pressed, label + ' · 按下']]
+  return buttonSlots(name, label).map(([key, title]) => [key, title])
 }
 export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
   if (!item) return layout.split ? [] : [['background', '画布背景']]
@@ -351,7 +350,7 @@ export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
   const slots = [...(PART_DEFINITIONS[kind].images ?? [])]
   if (item.input?.mode === 'Map') slots.push(positionMapSlot)
   if (item.hotspot) return slots.filter(([field]) => field === 'positionMap')
-  if (kind === 'play') return [...button('play', '播放'), ...button('pause', '暂停')]
+  if (kind === 'play') return slots
   if (kind === 'volume' || kind === 'mute') {
     if (kind === 'mute' || !hasSeparateMute(layout)) slots.push(...button('volume', '音量'), ...button('mute', '静音'))
   } else if (isButtonArt(kind)) slots.push(...button(kind, '按钮'))
@@ -368,7 +367,8 @@ export function checkArtwork(layout: SkinLayout, sizes: ArtworkSizes, factor: nu
     return slots
   }
   return [undefined, ...layout.items].flatMap(item => allSlots(item).flatMap(([slot]) => {
-    const key = slotAsset(slot, item)
+    const local = slotAsset(slot, item)
+    const key = local && sizes[local] ? local : playImage(slot)?.key
     if (slot === 'closedSource' && key === item?.source) return []
     const image = key && sizes[key]
     if (!image || !key || (item?.source && key === 'cover-mask')) return []

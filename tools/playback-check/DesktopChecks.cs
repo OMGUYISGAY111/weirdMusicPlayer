@@ -816,6 +816,12 @@ internal static partial class DesktopChecks
                 Height=90
                 """);
             await Menu("settings");
+            string[] defaults = ["play", "play-hover", "play-pressed", "pause", "pause-hover", "pause-pressed"];
+            for (int i = 0; i < defaults.Length; i++)
+            {
+                WritePng(Path.Combine(dir, defaults[i] + ".png"), 10 + i, 20, Color.Blue);
+                WritePng(Path.Combine(dir, $"art-{i + 1}.png"), 30 + i, 20, Color.Green);
+            }
             await Click(".refresh-skins");
             await PickSkin("双播放键");
             await Click(".edit-layout");
@@ -828,6 +834,17 @@ internal static partial class DesktopChecks
             Check(await Js("document.querySelector('.inspect .delete-layer').disabled && !document.querySelector('.inspect .hide')"),
                 "隐藏原播放键后保护最后一个播放键的父容器");
             await Click(".layout-editor .undo");
+            await Click("[data-layer=\"play.1\"]");
+            for (int i = 0; i < defaults.Length; i++)
+            {
+                await Js($"inputValue('.inspect .picture select', '{i}', 'change')");
+                await Click(".inspect .picture .toggle-gallery");
+                await Click($".inspect .picture .gallery [title=\"art-{i + 1}.png\"]");
+                await Wait($"document.querySelector('.inspect .picture .image-row img')?.naturalWidth === {30 + i}");
+            }
+            await Click(".inspect .picture .restore");
+            await Wait("document.querySelector('.inspect .picture .image-row img')?.naturalWidth === 15");
+            await Click(".layout-editor .undo");
             await Click(".save-layout");
             const string first = ".queue-dock [data-part=play] .mp-play";
             const string second = ".queue-dock [data-part=\"container.side\"] [data-part=\"play.1\"] .mp-play";
@@ -835,14 +852,22 @@ internal static partial class DesktopChecks
             await Click(".settings-close");
             Check(File.ReadAllText(path).Contains("[play.1]") && await Js("document.querySelectorAll('.queue-dock .mp-play:enabled').length === 2"),
                 "容器内新增的播放键和原播放键保存重载后均可用");
+            async Task CheckImages(int offset)
+            {
+                foreach (var (selector, size) in new[] { (first, 10), (second, 30) })
+                    await Wait($"['normal','hover','pressed'].every((state, i) => document.querySelector('{selector} .mp-art-' + state)?.naturalWidth === {size + offset} + i)");
+            }
+            await CheckImages(0);
             foreach (var (start, stop) in new[] { (first, second), (second, first) })
             {
                 await MouseClick(start);
                 await Wait("document.querySelectorAll('.queue-dock .layout-player[data-state=playing] .mp-play[aria-label=暂停]').length === 2");
+                await CheckImages(3);
                 await MouseClick(stop);
                 await Wait("document.querySelectorAll('.queue-dock .layout-player[data-state=paused] .mp-play[aria-label=播放]').length === 2");
+                await CheckImages(0);
             }
-            Check(true, "两个播放键交替播放和暂停本地音频，状态同步");
+            Check(true, "两个播放键交替播放和暂停本地音频，状态同步且六张状态图各自独立");
             return;
         }
         if (Environment.GetEnvironmentVariable("MP_CHECK_MORE") == "1")
@@ -932,7 +957,7 @@ internal static partial class DesktopChecks
             await Click(".picture .gallery [title=\"art-1.png\"]");
             await Click(".layout-editor .back");
             await Wait("!document.querySelector('.layout-editor')");
-            Check(File.Exists(Path.Combine(dir, "play.png")), "仅替换图片也会自动保存");
+            Check(File.ReadAllText(file).Contains("PlaySource=art-1.png") && !File.Exists(Path.Combine(dir, "play.png")), "自动保存当前播放键图片，保留默认素材");
             await Click(".edit-layout");
             await Js("inputValue('.edit-variant', 'mini', 'change')");
             await Wait("document.querySelector('.edit-variant')?.value === 'mini'");
@@ -1364,7 +1389,7 @@ internal static partial class DesktopChecks
             File.WriteAllText(Path.Combine(target, "skin.ini"), "[Window]\nWidth=620\nHeight=200\n[Play]\n[More]\nX=550");
             WritePng(Path.Combine(target, "art-1.png"), 8, 8, Color.Green);
             var png = Path.Combine(source, "play.png");
-            var path = Path.Combine(source, "play.gif");
+            var path = Path.Combine(source, "art-2.gif");
             WritePng(png, 4, 4, Color.Green);
             File.WriteAllText(Path.Combine(source, "skin.ini"),
                 "[Window]\nWidth=620\nHeight=200\n[Play]\nX=20\nY=20\n[More]\nX=550\n[Shape.light]\nX=120\nY=20\nWidth=64\nHeight=64\nSource=art-1.gif\n[Shape.pad]\nX=200\nY=20\nWidth=40\nHeight=40");
@@ -1394,7 +1419,7 @@ internal static partial class DesktopChecks
             await Wait("document.querySelector('.asset-import').textContent.includes('已导入 1')");
             await Click(".save-layout");
             await Wait("!document.querySelector('.layout-editor')");
-            Check(!File.Exists(png) && File.ReadAllBytes(path).SequenceEqual(bytes) &&
+            Check(File.Exists(png) && File.ReadAllBytes(path).SequenceEqual(bytes) &&
                 File.ReadAllBytes(Path.Combine(source, "assets", "灯.gif")).SequenceEqual(bytes), "换图和批量导入保留原始 GIF");
             await Click(".edit-layout");
             await Wait($"document.querySelector('{button}')?.src.endsWith('.gif')");
@@ -3582,28 +3607,32 @@ internal static partial class DesktopChecks
         await Click(".layout-editor .redo");
         await Wait("document.querySelector('.design .mp-play .mp-art-normal')?.naturalWidth === 64");
         await Capture("layout-pictures");
-        Check(!File.Exists(Path.Combine(copy, "play.png")), "图片导入仅在预览生效，可撤销和重做");
+        Check(!File.Exists(Path.Combine(copy, "art-2.png")), "图片导入仅在预览生效，可撤销和重做");
         await Click(".save-layout");
         await Wait("!document.querySelector('.layout-editor') && !!document.querySelector('.queue-dock .layout-player[data-state=playing]')");
         await Click(".edit-layout");
         await Wait("document.querySelector('.design .mp-play .mp-art-normal')?.naturalWidth === 64 && document.querySelector('.design .decoration')?.naturalWidth === 64");
-        Check(File.Exists(Path.Combine(copy, "play.png")) && File.Exists(Path.Combine(copy, "art-1.png")), "按钮图片和固定封面保存后重新加载");
-        var pngPath = Path.Combine(copy, "play.png");
+        var pngPath = Path.Combine(copy, "art-2.png");
+        Check(File.Exists(pngPath) && File.Exists(Path.Combine(copy, "art-1.png")), "按钮图片和固定封面保存后重新加载");
         var previousPlay = File.ReadAllBytes(pngPath);
-        var beforeArtwork = File.ReadAllText(iniFile);
         await Click(".picture .toggle-gallery");
         await Click(".picture .gallery [title=\"art-1.png\"]");
         await Click(".save-layout");
         await Wait("!document.querySelector('.layout-editor')");
-        Check(File.ReadAllBytes(pngPath).SequenceEqual(File.ReadAllBytes(Path.Combine(copy, "art-1.png"))) &&
-            !previousPlay.SequenceEqual(File.ReadAllBytes(pngPath)) && File.ReadAllText(iniFile) == beforeArtwork,
-            "从已有素材替换按钮，单独保存图片不改变布局");
+        Check(File.ReadAllBytes(pngPath).SequenceEqual(previousPlay) && File.ReadAllText(iniFile).Contains("PlaySource=art-1.png"),
+            "从已有素材替换按钮只更新图层引用");
+        await Click(".edit-layout");
+        await Click(".picture .toggle-gallery");
+        await Click(".picture .gallery [title=\"art-2.png\"]");
+        await Click(".save-layout");
+        await Wait("!document.querySelector('.layout-editor')");
         await Click(".edit-layout");
         await Js("choosePng('#008050')");
-        await Wait("!!document.querySelector('.picture .restore')");
-        File.WriteAllBytes(pngPath, previousPlay);
+        await Wait("document.querySelector('.picture .image-row img')?.src.startsWith('data:image/png')");
+        WritePng(pngPath, 12, 12, Color.Red);
+        var externalPlay = File.ReadAllBytes(pngPath);
         await Click(".save-layout");
-        Check(File.ReadAllBytes(pngPath).SequenceEqual(previousPlay) && await Js("document.querySelector('.layout-editor footer').textContent.includes('play.png 已变化')"),
+        Check(File.ReadAllBytes(pngPath).SequenceEqual(externalPlay) && await Js("document.querySelector('.layout-editor footer').textContent.includes('art-2.png 已变化')"),
             "图片冲突时保留外部修改和草稿");
         await Click(".layout-editor .undo");
         await Click(".layers [data-layer=cover]");
