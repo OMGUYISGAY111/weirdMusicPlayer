@@ -56,3 +56,18 @@ test('播放器之间独立，空菜单不生成公共入口', () => {
   assert.deepEqual(queue.overflow.value, ['volume', 'queue'])
   assert.equal(queue.fallback.value, true)
 })
+
+test('多个更多入口同时生效，释放最后一个才补兜底入口', () => {
+  const layout = createLayout(() => ({ volume: {}, search: {} }))
+  const first = layout.claim('more')
+  const second = layout.claim('more')
+  assert.equal(first.active.value, true)
+  assert.equal(second.active.value, true)
+  assert.deepEqual(layout.overflow.value, ['volume', 'search'])
+  first.release()
+  assert.equal(first.active.value, false)
+  assert.equal(second.active.value, true)
+  assert.equal(layout.fallback.value, false)
+  second.release()
+  assert.equal(layout.fallback.value, true)
+})

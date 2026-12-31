@@ -66,7 +66,7 @@ const features = {
   queue: { name: PANEL_LABELS.queue, colors: ROW_COLORS },
   library: { name: PANEL_LABELS.library },
   settings: { name: '设置' },
-  more: { name: '更多' },
+  more: { name: '更多', repeatable: true },
 } satisfies Partial<Record<FeatureId | 'more', PartDefinition>>
 
 const parts = {

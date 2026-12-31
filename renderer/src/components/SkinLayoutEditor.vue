@@ -321,7 +321,7 @@ function add(key: string) {
     change(editSection(current, key, patch), key)
     return
   }
-  const kind = available.value.find(k => k === key)
+  const kind = available.value.find(k => k === key.replace(/^new:/, ''))
   if (!kind) return
   const name = newLayerKey(new Set(current.sections.keys()), kind)
   const initial = PART_DEFINITIONS[kind]

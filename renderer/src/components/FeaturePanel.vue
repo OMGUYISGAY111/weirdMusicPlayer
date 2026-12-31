@@ -14,7 +14,7 @@ const panelFeature = computed(() => {
   return item && 'panel' in item ? item : null
 })
 
-watch(panel, (id, _, cleanup) => {
+watch([panel, trigger], ([id], _, cleanup) => {
   if (!id) return
   const target = root.value?.querySelector<HTMLElement>('[data-initial-focus]') ?? root.value
   target?.focus({ preventScroll: true })
@@ -22,6 +22,9 @@ watch(panel, (id, _, cleanup) => {
     const target = event.target
     // 操作桌面工具条时保留面板，避免窗口在按下和松开之间改变位置。
     if (target instanceof Element && target.closest('.desktop-bar')) return
+    // 同一播放器换入口时保留菜单，避免桌面窗口收起后第二个按钮移出鼠标下方。
+    if (id === 'more' && target instanceof Element && target.closest('.more-btn') &&
+        target.closest('.player-frame') === root.value?.closest('.player-frame')) return
     if (target instanceof Node && !root.value?.contains(target) && !trigger.value?.contains(target)) close()
   }
   function escape(event: KeyboardEvent) {

@@ -121,7 +121,7 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
         <option v-for="key in hidden" :key="key" :value="key">{{ key }}</option>
       </optgroup>
       <optgroup v-for="(kinds, label) in groups" :key="label" :label="String(label)">
-        <option v-for="kind in kinds" :key="kind" :value="kind">{{ names[kind] }}</option>
+        <option v-for="kind in kinds" :key="kind" :value="hidden.includes(kind) ? 'new:' + kind : kind">{{ names[kind] }}</option>
       </optgroup>
       <optgroup v-if="library.length" label="我的组件">
         <option v-for="t in library" :key="t.name" :value="'custom:' + t.name">{{ t.category ? t.category + ' · ' : '' }}{{ t.name }}</option>

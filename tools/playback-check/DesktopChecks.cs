@@ -793,6 +793,57 @@ internal static partial class DesktopChecks
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_MORE") == "1")
+        {
+            await SetUpInputs();
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "双入口")).FullName;
+            var path = Path.Combine(dir, "skin.ini");
+            File.WriteAllText(path, """
+                [Window]
+                Width=480
+                Height=110
+                [Play]
+                X=210
+                Y=30
+                [More]
+                X=12
+                Y=36
+                [Container.side]
+                X=400
+                Y=10
+                Width=76
+                Height=90
+                """);
+            await Click(".refresh-skins");
+            await PickSkin("双入口");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"container.side\"]");
+            await Js("inputValue('.layers .add', 'more', 'change')");
+            await Wait("document.querySelectorAll('.design .more-btn').length === 2");
+            await Click(".save-layout");
+            const string leftMore = ".queue-dock [data-part=\"more\"] .more-btn";
+            const string rightMore = ".queue-dock [data-part=\"container.side\"] [data-part=\"more.1\"] .more-btn";
+            await Wait($"!!document.querySelector('{rightMore}') && !document.querySelector('.layout-editor')");
+            Check(File.ReadAllText(path).Contains("[more.1]") && await Js("document.querySelectorAll('.queue-dock .more-btn').length === 2"),
+                "已有更多按钮时可在容器内再添加，保存重载后没有额外兜底按钮");
+            await Click(".settings-close");
+            await MouseClick(leftMore);
+            await Wait($"document.querySelector('{leftMore}').ariaExpanded === 'true'");
+            await MouseClick(rightMore);
+            await Wait($"document.querySelector('{rightMore}').ariaExpanded === 'true'");
+            Check(await Js($"document.querySelector('{leftMore}').ariaExpanded === 'false' && document.querySelectorAll('.more-panel').length === 1 && document.querySelectorAll('.more-panel [data-feature=settings]').length === 1"),
+                "两处更多按钮共用一个菜单，只有当前入口标为展开");
+            var keys = browser.GetBrowser().GetHost();
+            keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.RawKeyDown, WindowsKeyCode = (int)Keys.Escape });
+            keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.KeyUp, WindowsKeyCode = (int)Keys.Escape });
+            await Wait($"!document.querySelector('.more-panel') && document.activeElement === document.querySelector('{rightMore}')");
+            await MouseClick(rightMore);
+            await Click(".more-panel [data-feature=settings]");
+            await Click(".edit-layout");
+            await Wait("document.querySelectorAll('.design .more-btn').length === 2");
+            Check(true, "Esc 回到第二个按钮，单独点击它也能打开设置并重编辑");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_LAYOUT_EXIT") == "1")
         {
             await SetUpInputs();

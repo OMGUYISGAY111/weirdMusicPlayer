@@ -178,5 +178,5 @@ restart: {
 ```
 
 - 皮肤可直接挂载 `<FeatureSlot name="volume" />` 使用默认控件，也可像 [AquaPlayer](../renderer/src/skins/AquaPlayer.vue) 一样在标签内放自己的控件。作用域插槽提供 `feature`、`player` 和可绑定到点击事件的 `activate`。
-- [布局分配](../renderer/src/features/layout.ts) 以实际挂载的插槽为准。每个键只显示一次。未分配的功能自动进入 `more`，按 `priority` 降序排列，同优先级按注册顺序。没有更多插槽时由外层补按钮，菜单为空时不显示。响应式布局用 `v-if` 卸载位置，`v-show` 和 CSS 隐藏仍占位。
+- [布局分配](../renderer/src/features/layout.ts) 以实际挂载的插槽为准。普通功能键只显示一次。`more` 可以在多处放置，共用同一份菜单。未分配的功能自动进入 `more`，按 `priority` 降序排列，同优先级按注册顺序。没有更多插槽时由外层补按钮，菜单为空时不显示。响应式布局用 `v-if` 卸载位置，`v-show` 和 CSS 隐藏仍占位。
 - [公共面板](../renderer/src/components/FeaturePanel.vue) 随播放器常驻。点击外侧关闭，按 Esc 返回入口。换肤时收起面板，保留播放和下载状态。播放、切歌和进度仍是皮肤的基础界面，新功能要通过注册表接入才能自动回退。

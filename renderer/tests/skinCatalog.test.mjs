@@ -1997,6 +1997,18 @@ test('首个子皮肤加入后原稿立即可绑定新目标，撤销和重做�
   assert.deepEqual(editor.doc.value.layout.items.find(p => p.key === 'label.mini').bindings.OnClick, ['SwitchSkin:mini'])
 })
 
+test('已有更多入口仍可插入含更多按钮的组件，其他功能保留单例限制', async () => {
+  const { newLayerKey } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+  const doc = layoutDocument(templateBase + '[More]\nX=64\n[More.right]\nX=120\n[Queue]')
+  assert.equal(newLayerKey(new Set(), 'more'), 'more')
+  const template = parseTemplate('[Container.nav]\nWidth=64\nHeight=64\n[More]\nParent=nav', true)
+  const next = layoutDocument(insertTemplate(doc, undefined, {}, template).text)
+  assert.deepEqual(next.layout.items.filter(p => p.kind === 'more').map(p => p.key), ['more', 'more.right', 'more.1'])
+  assert.equal(next.layout.items.find(p => p.key === 'more.1').parent, 'container.nav')
+  assert.throws(() => newLayerKey(new Set(doc.sections.keys()), 'queue'), /已有/)
+  assert.throws(() => layoutDocument(doc.text + '\n[Queue.other]'), /未知布局区块/)
+})
+
 test('组合翻页按钮保留切歌和切换皮肤，插入时检查目标', async () => {
   const { groupSelection, defineComponent } = await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
   const { inspectPackage } = await vite.ssrLoadModule('/src/skins/editor/componentPackage.ts')

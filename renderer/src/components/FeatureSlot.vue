@@ -7,7 +7,8 @@ import { isButtonArt } from '@/skins/artwork'
 
 const props = defineProps<{ name: FeatureId | 'more'; inMenu?: boolean; fallback?: boolean }>()
 const icon = computed(() => !props.inMenu && isButtonArt(props.name) ? props.name : undefined)
-const { player, entries, claim, overflow, panel, toggle, close } = useFeatures()
+const { player, entries, claim, overflow, panel, trigger, toggle, close } = useFeatures()
+const moreButton = ref<HTMLButtonElement>()
 const feature = computed(() => props.name === 'more' ? undefined : entries()[props.name])
 const placement = shallowRef<ReturnType<typeof claim>>()
 watch(() => [props.name, props.inMenu, props.fallback] as const, ([name, inMenu, fallback], _, cleanup) => {
@@ -43,8 +44,8 @@ function activate(event: MouseEvent) {
   <template v-if="active">
     <button
       v-if="name === 'more' && overflow.length"
-      type="button" class="mp-icon-btn feature-btn more-btn"
-      aria-haspopup="dialog" :aria-expanded="panel === name"
+      ref="moreButton" type="button" class="mp-icon-btn feature-btn more-btn"
+      aria-haspopup="dialog" :aria-expanded="panel === name && trigger === moreButton"
       aria-label="更多操作" title="更多操作" @click="activate"
     >
       <ButtonArtwork name="more">
