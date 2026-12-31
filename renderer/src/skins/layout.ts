@@ -236,7 +236,7 @@ export function isLayerSection(name: string) {
 }
 
 /** 配置中的数字是设计稿像素。只接受有限数、枚举和纯色，原始配置不拼进 CSS。 */
-export function parseLayout(sections: IniSections, warn?: (message: string) => void, family?: SkinFamily): SkinLayout | undefined {
+export function parseLayout(sections: IniSections, warn?: (message: string) => void, family?: SkinFamily | 'template'): SkinLayout | undefined {
   if (!sections.has('window')) return
   function fields(name: string) {
     const values = sections.get(name)!
@@ -492,7 +492,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     const item = resolve(name)
     if (item) items.push(item)
   }
-  if ((!family || family.current === MAIN_SKIN) && !items.some(item => item.kind === 'play'))
+  if ((!family || family === 'template' || family.current === MAIN_SKIN) && !items.some(item => item.kind === 'play'))
     throw new Error(`${(sections.get('play') ?? sections.get('window')!).at()} 自由布局需要可见的 [Play]`)
   const layout = { ...canvas, items, local: readLocalConfig(frame.values), alphaClip, fold }
   for (const [key, config] of localConfigs(layout)) {

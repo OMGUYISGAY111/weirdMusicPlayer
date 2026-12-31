@@ -1303,6 +1303,19 @@ internal static partial class DesktopChecks
             await Js($"inputValue('{select}', 'listen5', 'change')");
             await Wait($"document.querySelector('{select}')?.value === 'listen5' && !!document.querySelector('.layers [data-layer=\"cover.large\"]')");
             await Capture("classroom-editor");
+            await Js($"inputValue('{select}', 'lesson2', 'change')");
+            await Wait("""!!document.querySelector('.layers [data-layer="label.prev2"]')""");
+            await Click("[data-layer=\"label.prev2\"]");
+            await Js("""
+                for (const key of ['label.next2', 'more'])
+                    document.querySelector(`[data-layer="${key}"]`).dispatchEvent(new MouseEvent('click',{ctrlKey:true,bubbles:true}))
+                """);
+            await Click(".layers .combine");
+            await Js("""inputValue('.package [name=componentName]', 'PPTUI01')""");
+            await Click(".package .pack");
+            await Wait("""document.querySelector('.layers [data-layer="container.component"]')?.textContent.includes('PPTUI01')""");
+            Check(true, "上一首、下一首和更多可保留主皮肤及子皮肤跳转并保存为组件");
+            await Click(".layout-editor .undo");
             await Js($"inputValue('{select}', 'lesson5', 'change')");
             await Wait($"document.querySelector('{select}')?.value === 'lesson5' && !!document.querySelector('.layers [data-layer=\"image.slide5\"]')");
             await Click(".layout-editor .back");

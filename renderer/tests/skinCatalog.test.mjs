@@ -1997,6 +1997,26 @@ test('首个子皮肤加入后原稿立即可绑定新目标，撤销和重做�
   assert.deepEqual(editor.doc.value.layout.items.find(p => p.key === 'label.mini').bindings.OnClick, ['SwitchSkin:mini'])
 })
 
+test('组合翻页按钮保留切歌和切换皮肤，插入时检查目标', async () => {
+  const { groupSelection, defineComponent } = await vite.ssrLoadModule('/src/skins/editor/componentParts.ts')
+  const { inspectPackage } = await vite.ssrLoadModule('/src/skins/editor/componentPackage.ts')
+  const family = { root: 'external:ppt', current: 'lesson2', options: ['main', 'lesson2', 'lesson3'].map(value => ({ value, label: value })) }
+  const doc = layoutDocument(templateBase + '[Label.prev1]\nOnClick=Previous,SwitchSkin:main\n[Label.next1]\nOnClick=Next,SwitchSkin:lesson3\n[More]', family)
+  const group = groupSelection(doc, ['label.prev1', 'label.next1', 'more'])
+  const packed = defineComponent(group, 'PPTUI01', '控制器', [], [])
+  const ini = captureTemplate(packed, packed.layout.items.find(p => p.key === group.key))
+  const { template } = inspectPackage({ ini, manifest: { formatVersion: 1 }, pictures: {} }, {})
+  const insert = target => insertTemplate(layoutDocument(templateBase, target), undefined, {}, template)
+  const items = layoutDocument(insert(family).text, family).layout.items
+  assert.deepEqual(items.filter(p => p.kind === 'label').map(p => p.bindings.OnClick),
+    [['Previous', 'SwitchSkin:main'], ['Next', 'SwitchSkin:lesson3']])
+  assert.throws(() => insert(undefined), /主皮肤/)
+  assert.throws(() => insert({ ...family, options: family.options.slice(0, 2) }), /lesson3/)
+  assert.throws(() => parseTemplate(ini.replace('lesson3', '../unsafe'), true), /OnClick/)
+  assert.throws(() => parseTemplate(ini.replace('Previous', 'Bogus'), true), /OnClick/)
+  assert.throws(() => layoutDocument(doc.text), /OnClick/)
+})
+
 test('音乐课七组课件和欣赏页分别循环，跨视图按页配对且不切歌', async () => {
   const root = new URL('../../examples/skins/我们的音乐会/', import.meta.url)
   const { buttonKeys } = await vite.ssrLoadModule('/src/skins/artwork.ts')

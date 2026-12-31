@@ -20,6 +20,7 @@ export interface BuiltinSkin extends SkinMetadata {
 }
 
 export const MAIN_SKIN = 'main'
+export const isSkinTarget = (key: string) => /^[\p{L}\p{N}_-]+$/u.test(key)
 export interface SkinFamily {
   root: ExternalSkinId
   current: string

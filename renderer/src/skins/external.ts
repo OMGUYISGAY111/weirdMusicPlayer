@@ -1,6 +1,6 @@
 import type { host } from '../bridge/host'
 import { DEFAULT_SKIN, isBuiltinSkinId } from './registry'
-import { MAIN_SKIN } from './types'
+import { isSkinTarget, MAIN_SKIN } from './types'
 import type { ExternalSkinDefinition, ExternalSkinId, Skin, SkinFamily } from './types'
 import { DECORATIONS, isAssetPath, type AssetPath, imageFields, layerImage, isHexColor, parseLayout } from './layout'
 import { compileSkinCss } from './skinCss'
@@ -88,7 +88,7 @@ export const variantId = (root: ExternalSkinId, key: string): ExternalSkinId =>
 export const variantFolder = (parent: string, child: string) => parent + '/variants/' + child
 export function variantKey(name: string, options: SkinFamily['options']) {
   const key = name.toLowerCase()
-  if (!/^[\p{L}\p{N}_-]+$/u.test(key) || key === MAIN_SKIN || options.some(o => o.value === key)) return
+  if (!isSkinTarget(key) || key === MAIN_SKIN || options.some(o => o.value === key)) return
   return key
 }
 export const VARIANT_NAME_ERROR = '子皮肤 ID 只能使用字母、数字、下划线和短横线，不能重复或使用 main'

@@ -1,4 +1,4 @@
-import { MAIN_SKIN, type SkinFamily } from './types'
+import { isSkinTarget, MAIN_SKIN, type SkinFamily } from './types'
 import { directoryScope, pagesFor, selectLocalRow, type LocalState } from './localState'
 import { supportsRows } from './queueRows'
 import { BADGES } from '@/playlist/presentation'
@@ -62,10 +62,15 @@ export function activeBindings(item: SkinPart, player: SkinPlayer) {
   return Object.keys(active).length ? active : undefined
 }
 
+export function skinTarget(step: string) {
+  const colon = step.indexOf(':')
+  if (colon >= 0 && step.slice(0, colon).toLowerCase() === 'switchskin') return step.slice(colon + 1).trim()
+}
+
 // 切换即结束动作链，后续的 SwitchSkin 不会执行。
 export function returnsToMain(bindings?: Bindings) {
   return !!bindings && Object.values(bindings).some(sequence =>
-    sequence.find(step => step.startsWith('SwitchSkin:')) === 'SwitchSkin:' + MAIN_SKIN)
+    sequence.map(skinTarget).find(target => target !== undefined) === MAIN_SKIN)
 }
 
 export interface RowSelection {
@@ -358,9 +363,12 @@ export function parameterHint(param: Parameter): string {
 }
 
 // 原始绑定仍保存为字符串。只有描述表声明的动作可以带参数，分组只允许当前布局中已有的 ID。
-function readStep(token: string, allowed: Map<string, ActionOption>, event: Gesture): Step | undefined {
+function readStep(token: string, allowed: Map<string, ActionOption>, event: Gesture, template: boolean): Step | undefined {
   if (token === WAIT_DRAWER.toLowerCase()) return WAIT_DRAWER
   const colon = token.indexOf(':')
+  // 独立组件只校验目标 ID，插入时再对照目标皮肤包的实际目录。
+  const target = template ? skinTarget(token) : undefined
+  if (target !== undefined) return isSkinTarget(target) ? `SwitchSkin:${target}` : undefined
   const option = allowed.get(token) ?? (colon < 0 ? undefined : allowed.get(token.slice(0, colon)))
   if (!option) return
   const { name, parameter } = option
@@ -401,7 +409,7 @@ export function opensGroup(part: SkinPart, group: string) {
 }
 
 // 扫描时逐条降级，编辑器则在写入前提示具体行号。
-export function readInteractions(items: SkinPart[], sections: IniSections, warn?: (message: string) => void, family?: SkinFamily) {
+export function readInteractions(items: SkinPart[], sections: IniSections, warn?: (message: string) => void, family?: SkinFamily | 'template') {
   const byScope = new Map<string, Map<string, ActionOption>>()
   for (const item of items) {
     const section = sections.get(item.key)!
@@ -428,11 +436,11 @@ export function readInteractions(items: SkinPart[], sections: IniSections, warn?
       const keyForOptions = item.scope + (item.rows?.collection?.source === directoryScope ? '.directory' : '')
       let allowed = byScope.get(keyForOptions)
       if (!allowed) {
-        allowed = new Map(actionOptions(items, undefined, item, family).map(option => [option.name.toLowerCase(), option]))
+        allowed = new Map(actionOptions(items, undefined, item, family === 'template' ? undefined : family).map(option => [option.name.toLowerCase(), option]))
         byScope.set(keyForOptions, allowed)
       }
       const tokens = value.split(',').map(token => token.trim().toLowerCase())
-      const sequence = tokens.map(token => readStep(token, allowed, event))
+      const sequence = tokens.map(token => readStep(token, allowed, event, family === 'template'))
       if (!canBindEvent(item.kind, event) || sequence.length > MAX_ACTIONS || !sequence.every(a => a !== undefined) ||
           sequence.some((step, n) => step === WAIT_DRAWER &&
             (!n || n === sequence.length - 1 || !groupPrefix(sequence[n - 1]!))) ||

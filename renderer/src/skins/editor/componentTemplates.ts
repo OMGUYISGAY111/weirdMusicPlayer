@@ -1,3 +1,5 @@
+import { skinTarget } from '../interactions'
+import { MAIN_SKIN } from '../types'
 import { exposures } from '../components'
 import { imageDefault } from './componentParts'
 import { artVariable } from '../skinCss'
@@ -59,7 +61,7 @@ export function parseTemplate(ini: string, strict = false) {
     if (frame.has(key) || key === 'skin' || key === 'colors') throw new Error('组件不能包含 [' + key + ']')
     frame.set(key, section)
   }
-  const layout = parseLayout(frame, strict ? reject : undefined)!
+  const layout = parseLayout(frame, strict ? reject : undefined, 'template')!
   const items = layout.items.filter(p => p.kind !== 'play')
   const roots = items.filter(p => !p.parent)
   if (items.length !== sections.size || roots.length !== 1) throw new Error('组件需要一个可见的根图层')
@@ -144,6 +146,12 @@ export function nextDecoration(assets: SkinAssets, additions: SkinAssets, reserv
 export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefined, assets: SkinAssets, template: Template,
   pictures?: SkinAssets, css?: string) {
   const { root, items, sections, images } = template
+  const steps = items.flatMap(part => Object.values(part.bindings ?? {}).flat())
+  for (const step of steps) {
+    const target = skinTarget(step)
+    if (!target || doc.family?.options.some(o => o.value === target)) continue
+    throw Error(target === MAIN_SKIN ? '组件需要返回主皮肤，请插入有子皮肤的皮肤包。' : '当前皮肤包缺少组件需要的子皮肤 ' + target)
+  }
   const additions: SkinAssets = {}
   const remap = new Map<string, string>()
   for (const image of images) {
