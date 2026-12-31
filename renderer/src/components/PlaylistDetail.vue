@@ -41,6 +41,11 @@ function onPlayNext(trackId: string): void {
   status.value = playlist.insertNext(track).message
 }
 
+function onMove(id: string, before: string | null) {
+  playlist.moveTrack(listId.value, id, before)
+  status.value = ''
+}
+
 function onRemove(trackId: string): void {
   const track = items.value.find((item) => item.id === trackId)
   playlist.removeTrack(trackId, listId.value)
@@ -112,7 +117,7 @@ function confirmDelete(): void {
         <template v-else>
           <h1>{{ record.name }}</h1>
           <span class="count">{{ items.length }} 首</span>
-          <span v-if="isPlayer" class="badge" title="播放队列是从这份歌单载入的（队列本身是独立的一份）">♪ 队列来源</span>
+          <span v-if="isPlayer" class="badge" title="拖动排序时，播放队列里的共有歌曲也会调整顺序">♪ 队列来源</span>
         </template>
 
         <div class="actions">
@@ -128,7 +133,7 @@ function confirmDelete(): void {
         </div>
       </div>
       <p v-if="!embedded" class="tip">
-        点某首歌的「播放」会把播放队列换成这份歌单的副本并从这首开始；「下一首播放」只插到播放队列里（播放条右边的队列按钮能看到），
+        拖动歌曲可调整顺序。点某首歌的「播放」会把播放队列换成这份歌单的副本并从这首开始；「下一首播放」只插到播放队列里（播放条右边的队列按钮能看到），
         这份歌单的顺序和内容不会变。
       </p>
     </header>
@@ -142,6 +147,7 @@ function confirmDelete(): void {
       :status-label="resolvingLabel"
       @play="onPlay"
       @play-next="onPlayNext"
+      @move="onMove"
       @remove="onRemove"
       @clear="onClear"
     />

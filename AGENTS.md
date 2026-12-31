@@ -68,7 +68,7 @@
 | 23 | 皮肤播放操作契约与队列接线 | `renderer/src/playback/types.ts` → `PlayerPlayback`，`playlist/playbackAdapter.ts` → `createQueuePlayback`，独立实例由 `skins/usePlayer.ts` 提供默认实现 | 每种场景 1 处 | ✅ 已收编 |
 | 24 | 队列播放键语义、失败处理和重试计时 | `renderer/src/playlist/playlist.ts` → `isPreparing`、`canPausePlayback`、`toggle`、`fail`、`scheduleAutoRetry` | 1 处实现 | ✅ 已收编 |
 | 25 | 紧凑模式偏好、切换与仅播放器布局 | `renderer/src/stores/settings.ts` → `compact` + `canToggleCompact` + `toggleCompact`，`playerOnly` 供 `App.vue` 和 `QueuePlayer.vue` 共用 | 1 处实现 | ✅ 已收编 |
-| 26 | 歌单管理界面 | `renderer/src/components/PlaylistSidebar.vue` 管理列表和导入导出，`PlaylistDetail.vue` 管理当前歌单和歌曲操作 | 页面与浮层各复用同一份组件 | ✅ 已收编 |
+| 26 | 歌单管理界面 | `renderer/src/components/PlaylistSidebar.vue` 管理列表和导入导出，`PlaylistDetail.vue` 管理当前歌单和歌曲操作，`Playlist.vue` 提供排序落点，`playlist/library.ts` 的 `moveTrackBefore` 和 `orderQueueByList` 计算歌单和队列顺序，`stores/playlist.ts` 的 `moveTrack` 保存 | 页面与浮层各复用同一份组件 | ✅ 已收编 |
 | 27 | 桌面皮肤尺寸与可见区域 | `renderer/src/desktop/useDesktopWindow.ts` 读取 `activeSkin.desktopWidth`，测量并转换为物理像素 | 1 处测量 | ✅ 已收编 |
 | 28 | 桌面模式切换与窗口管理 | `renderer/src/stores/settings.ts` 管理模式、图钉存档与启动恢复，`host/DesktopWindow.cs` 管理原生裁切、定位、拖动、置顶维护和恢复，`host/SkinDragSurface.cs` 仅在缩放时捕获空白区域横拖，复用第 47 项的屏幕换边判定 | 1 处管理原生窗口 | ✅ 已收编 |
 | 29 | 默认启动页面 | `renderer/src/router/index.ts` 的根路由指定默认页面，未知地址回到根路由 | 1 处声明 | ✅ 已收编 |
@@ -129,6 +129,7 @@
 | 84 | 播放器更新 | `host/PlayerUpdates.cs` 负责更新源、下载、校验和重启，`renderer/src/stores/settings.ts` 保存启动检查偏好并供设置页和入口共用状态 | 1 处更新流程 | ✅ 已收编 |
 | 85 | 桌面动态透明裁切 | `skins/layout.ts` 的 `canDynamicClip` 限定图层，`skins/DynamicGif.vue` 按 GIF 帧时长绘制并发布帧号，`host/DesktopWindow.cs` 的 `GifMasks` 按素材快照和帧号缓存原图轮廓 | 复用第 27、53 项的坐标和透明度扫描，宿主不独立计时 | ✅ 已收编 |
 | 86 | 播放与音源恢复的请求取消 | `renderer/src/playlist/playlist.ts` 的 `beginPlayback` 和 `playback/streamRecovery.ts` 各自持有操作信号，`renderer/src/bridge/host.ts` 的 `invokeMedia` 统一关联请求，`host/HostApi.cs` 登记和撤销请求 ID | 1 处跨进程取消 | ✅ 已收编 |
+| 87 | 列表行拖放 | `renderer/src/components/useListDrag.ts` 管理指针捕获、边缘滚动与取消，移动阈值沿用 `skins/gestures.ts` 的 `DRAG_THRESHOLD` | 歌单与图层树共用 | ✅ 已收编 |
 | 87 | B 站分 P 选曲与曲目标识 | `host/Bilibili.cs` 的 `ParseVideo` 按页码选取分 P 信息和音轨，`renderer/src/search/sources.ts` 的 `parts` 和 `remoteTrackId` 处理链接和曲目 ID，`stores/search.ts` 的 `loadParts` 和 `selectPart` 管理结果 | 搜索和链接共用，沿用第 5 项恢复存档 | ✅ 已收编 |
 | 88 | 皮肤缩略图缓存与封面更新 | `renderer/src/skins/thumbnail.ts` 的 `useThumbnail` 按皮肤快照、CSS 开关和当前曲目元信息管理缓存及绘制归属，`components/SkinThumbnailView.vue` 复用 `useSkinPreview` 和 `SkinView` 绘制 PNG 或回退，`host/Program.cs` 启用画布能力 | 设置页和桌面轮播共用 | ✅ 已收编 |
 

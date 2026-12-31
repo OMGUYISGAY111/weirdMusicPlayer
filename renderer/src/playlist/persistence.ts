@@ -23,7 +23,7 @@ import { DEFAULT_PLAYBACK_MODE, isPlaybackMode, type PlaybackMode } from './mode
 export const PLAYLIST_LIBRARY_STORAGE_KEY = 'music-player.playlists.v2'
 /** 旧版单列表存档，只在升级时读取一次 */
 export const LEGACY_PLAYLIST_STORAGE_KEY = 'music-player.playlist.v1'
-/** 播放队列存档：**独立于歌单**，歌单内容变化不会写到这里，反之亦然 */
+/** 播放队列存档：与歌单分别保存，手动排序由 store 同步共有曲目 */
 export const QUEUE_STORAGE_KEY = 'music-player.queue.v1'
 
 type StorageAccess = () => Pick<Storage, 'getItem' | 'setItem'>
@@ -90,7 +90,7 @@ export function libraryFileText(library: PlaylistLibrary): string {
 
 /** 队列存档：条目 / 当前曲目 / 模式 / 历史，外加「从哪份歌单载入」的来源标记 */
 export interface SavedQueue {
-  /** 队列是从哪份歌单载入的；只用于界面上的 ♪ 和「来源」，歌单删了也不影响队列 */
+  /** 队列是从哪份歌单载入的；用于展示来源和同步手动排序，歌单删了也不影响队列 */
   sourceListId: string | null
   items: readonly PlaylistTrack[]
   currentId: string | null

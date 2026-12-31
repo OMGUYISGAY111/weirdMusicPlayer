@@ -19,6 +19,8 @@ import {
   insertAfterCurrent,
   mergeLibrary,
   mergeTrackMetadata,
+  moveTrackBefore,
+  orderQueueByList,
   normalizeName,
   parseLibraryText,
   sameOrder,
@@ -51,16 +53,16 @@ export interface PlaylistTransferResult {
 }
 
 /**
- * 三份状态，**互不影响**：
+ * 三份状态分别保存：
  *
  *   - 选中列表（activeId）：界面上正在浏览 / 编辑的歌单，切换它只改选中项，不碰播放器；
  *   - 播放队列（`queue` 核心 + `music-player.queue.v1`）：播放器自己的一份歌曲列表，
  *     **独立于所有歌单**。「下一首播放」「立即播放」「追加到播放队列」「覆盖播放队列」只动它；
- *   - 来源标记（playerListId）：队列是从哪份歌单载入的，只用来显示 ♪ 和「来源」文案。
+ *   - 来源标记（playerListId）：队列是从哪份歌单载入的，供来源提示和手动排序使用。
  *     歌单的内容 / 顺序永远不被播放操作改写；删掉这份歌单也只是摘掉标记，播放不中断。
  *
  * 实现上只有一个播放核心 + 一份歌单库 + 一份队列存档：
- *   - 歌单库的增删改只写 `music-player.playlists.v2`；
+ *   - 歌单的内容与顺序写入 `music-player.playlists.v2`；
  *   - 队列的条目 / 当前曲目 / 模式 / 历史只写 `music-player.queue.v1`；
  *   - 从歌单开始播放 = 把那份歌单的歌曲**复制**进队列（`playFrom`），之后再怎么插队 / 追加都与歌单无关。
  */
@@ -85,7 +87,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
   })
   const state = shallowRef(queue.snapshot())
   const playback = createQueuePlayback(queue, () => state.value)
-  /** 队列从哪份歌单载入；和队列内容无关，只用于 ♪ 和「来源」 */
+  /** 队列从哪份歌单载入；用于来源提示和手动排序 */
   const playerListId = ref<string | null>(savedQueue ? savedQueue.sourceListId : library.value.activeId)
 
   let lastSaved = serializeLibrary(library.value)
@@ -378,6 +380,21 @@ export const usePlaylistStore = defineStore('playlist', () => {
     })
   }
 
+  function moveTrack(listId: string, id: string, before: string | null) {
+    const record = playlists.value.find(list => list.id === listId)
+    if (!record) return
+    const items = moveTrackBefore(record.items, id, before)
+    if (items === record.items) return
+    persist({
+      ...library.value,
+      playlists: playlists.value.map(list => list === record ? { ...list, items } : list),
+    })
+    const queueItems = state.value.items
+    if (playerListId.value !== listId || !queueItems.some(track => track.id === id)) return
+    const ordered = orderQueueByList(queueItems, items)
+    if (!sameOrder(ordered, queueItems)) queue.setItems(ordered)
+  }
+
   /** 清空某份歌单（默认当前选中的歌单）：同上，只影响这一份 */
   function clearActive(listId: string = library.value.activeId): void {
     const record = library.value.playlists.find((entry) => entry.id === listId)
@@ -442,7 +459,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     // 歌单管理（只影响选中项 / 歌单库）
     activate, create, rename, removePlaylist,
     // 歌单条目
-    addTo, removeTrack, clearActive,
+    addTo, moveTrack, removeTrack, clearActive,
     // 播放：play 是播放器自己的操作，playFrom 会把某份歌单载入队列
     play, playFrom, pause: queue.pause, resume: queue.resume, next: queue.next, previous: queue.previous,
     setMode: queue.setMode, canNext: queue.canNext, canPrevious: queue.canPrevious,

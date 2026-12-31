@@ -357,6 +357,26 @@ export function sameOrder(a: readonly PlaylistTrack[], b: readonly PlaylistTrack
   return a.every((item, index) => item.id === b[index]!.id)
 }
 
+/** 以歌曲 ID 定位插入点，null 表示末尾。失效的拖放不改变原列表。 */
+export function moveTrackBefore(items: readonly PlaylistTrack[], id: string, before: string | null) {
+  const from = items.findIndex(item => item.id === id)
+  const at = before === null ? items.length : items.findIndex(item => item.id === before)
+  if (from < 0 || at < 0 || from === at || from + 1 === at) return items
+  const result = [...items]
+  result.splice(from, 1)
+  result.splice(at > from ? at - 1 : at, 0, items[from]!)
+  return result
+}
+
+/** 来源歌单只调整共有歌曲的顺序，保留队列独有的歌曲位置和播放端补齐的元信息。 */
+export function orderQueueByList(queue: readonly PlaylistTrack[], list: readonly PlaylistTrack[]) {
+  const byId = new Map(queue.map(track => [track.id, track]))
+  const shared = list.filter(track => byId.has(track.id))
+  const ids = new Set(shared.map(track => track.id))
+  let cursor = 0
+  return queue.map(track => ids.has(track.id) ? byId.get(shared[cursor++]!.id)! : track)
+}
+
 /**
  * 「下一首播放」：把一首歌插到播放队列里**当前曲目**的下一个位置（纯函数）。
  *

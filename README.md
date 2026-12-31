@@ -14,7 +14,7 @@
 | [皮肤引擎设计约束](rules/skin-engine.md) | [布局渲染、实例与编辑画布](docs/skins.md#布局渲染与实例管理)、[能力组合表](docs/skin-combinations.md)、[九款示例与绑定定位回归](docs/skin-combinations.md#示例回归)、[抽屉动画回归](docs/skin-combinations.md#抽屉动画回归)、配置扩展边界与兼容性验收 |
 | [播放](docs/playback.md) | AudioPlayer、播放分层、`stream://`、B站 / YouTube、封面缓存、播放器布局、[设置窗口拖动与调整大小、桌面横拖换肤、带当前封面的缩略图缓存与停留预览、随行程收短的指示线、分级放大预览与名称渐隐、原位缩放与持久置顶](docs/playback.md#桌面模式)及下载 |
 | [搜索](docs/search.md) | 搜索流程、B 站多 P 选曲、搜索模式圆点、UI 诊断、站点注册表 |
-| [歌单](docs/playlists.md) | 多播放列表、独立播放队列、导入导出 |
+| [歌单](docs/playlists.md) | 拖动歌曲调整播放顺序、多播放列表、独立播放队列、导入导出 |
 | [组件资源库与离线分享](docs/skin-layout.md#组件资源库与离线分享) | 搜索、分类、收藏、预览，导出和导入 `.mpcomponent`，按 ID 管理更新、降级和独立副本。翻页组件可保留切歌和皮肤跳转动作，插入时检查目标页面 |
 | [进度与音量配色](docs/skin-layout.md#滑杆配色) | 布局编辑器显示继承颜色，可独立调整填充和轨道，恢复继承或查看灰度位置图 |
 | [分组开关状态图](docs/skin-layout.md#给组件换图) | 展开图与收起图可以分别选择、检查尺寸和还原。省略收起图时沿用展开图 |

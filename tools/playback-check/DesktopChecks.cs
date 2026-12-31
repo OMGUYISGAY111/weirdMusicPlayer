@@ -248,6 +248,74 @@ internal static partial class DesktopChecks
         await Wait("!!document.querySelector('.app-header .search-capsule input')");
         Check(form.Text == "音乐播放器" && await Js("location.hash === '#/search' && !!document.querySelector('.side')"),
             "默认窗口启动进入音乐搜索，显示歌单侧栏和播放条");
+        if (Environment.GetEnvironmentVariable("MP_CHECK_SONG_ORDER") == "1")
+        {
+            await Js("""
+                const items = ['test', 'second', 'third'].map(id => ({
+                  id, title: id, source: {kind:'bilibili',url:'https://example.invalid/' + id}
+                }))
+                const list = { id:'ppt', name:'PPT', items, mode:'sequential', currentId:'test', history:['test'] }
+                localStorage.setItem('music-player.playlists.v2', JSON.stringify({ version:2, activeId:'ppt',
+                  playlists:[list,{...list,id:'other',name:'另一份'}, {...list,id:'long',name:'长歌单',
+                    items:Array.from({length:50}, (_,i) => ({...items[0], id:'track'+i, title:'歌曲'+i}))}] }))
+                localStorage.setItem('music-player.queue.v1', JSON.stringify({ ...list, version:1, sourceListId:'ppt' }))
+                """);
+            browser.Reload();
+            await Task.Delay(300);
+            await Wait("document.querySelector('.side-name')?.textContent === 'PPT'");
+            await SetUpAudio();
+            await Click(".side-link");
+            await Click(".playlist li:first-child button.next + button");
+            await Wait("Number(document.querySelector('.queue-dock .mp-progress')?.getAttribute('aria-valuenow')) > 0");
+            await Js("""
+                window.queueData = () => JSON.parse(localStorage.getItem('music-player.queue.v1'))
+                window.order = () => queueData().items.map(t => t.id).join(',')
+                window.rowTitles = () => [...document.querySelectorAll('.playlist li strong')].map(el => el.textContent).join(',')
+                window.progress = () => Number(document.querySelector('.queue-dock .mp-progress').getAttribute('aria-valuenow'))
+                window.beforeDrag = progress()
+                """);
+            async Task SwapLastTwo(string scope)
+            {
+                var rows = scope + " .playlist li";
+                await Wait($"document.querySelectorAll('{rows}').length === 3");
+                var offset = await browser.EvaluateScriptAsync($"Math.round(document.querySelector('{rows}:last-child').getBoundingClientRect().height)");
+                await MouseClick(rows + ":last-child .info", dy: -Convert.ToInt32(offset.Result));
+            }
+            await SwapLastTwo(".page");
+            await Wait("rowTitles() === 'test,third,second' && order() === rowTitles()");
+            Check(await Js("progress() >= beforeDrag && queueData().currentId === 'test' && !!document.querySelector('.mp-play[aria-label=暂停]')"),
+                "拖动来源歌单立即同步队列，播放位置不回退");
+            await Click(".queue-dock .mp-controls [aria-label=下一首]");
+            await Wait("queueData().currentId === 'third'");
+            await Click(".side-row:nth-child(2) .side-link");
+            await Wait("rowTitles() === 'test,second,third'");
+            await SwapLastTwo(".page");
+            await Wait("rowTitles() === 'test,third,second'");
+            await SwapLastTwo(".page");
+            Check(await Js("rowTitles() === 'test,second,third' && order() === 'test,third,second'"),
+                "顺序播放按新顺序切歌，其他歌单拖放不改当前队列");
+            await Click(".side-row:nth-child(3) .side-link");
+            await Wait("document.querySelectorAll('.playlist li').length === 50");
+            var distance = await browser.EvaluateScriptAsync("""
+                (() => {
+                  const row = document.querySelector('.playlist li .info').getBoundingClientRect()
+                  return Math.round(document.querySelector('.queue-dock').getBoundingClientRect().top - 12 - row.top - row.height / 2)
+                })()
+                """);
+            await MouseClick(".playlist li:first-child .info", dy: Convert.ToInt32(distance.Result));
+            Check(await Js("document.querySelector('.shell-content').scrollTop > 0 && !rowTitles().startsWith('歌曲0,')"),
+                "长歌单拖到播放条上方自动滚动并完成排序");
+            browser.Reload();
+            await Task.Delay(300);
+            await Wait("!window.order && !!document.querySelector('.side-link')");
+            await Click(".side-link");
+            await Wait("document.querySelector('.playlist li:nth-child(2) strong')?.textContent === 'third'");
+            await Menu("library");
+            await SwapLastTwo(".library-panel");
+            await Wait("document.querySelector('.library-panel .playlist li:nth-child(2) strong')?.textContent === 'second'");
+            Check(true, "重新载入保留顺序，歌单管理浮层可拖动排序");
+            return;
+        }
         async Task SeedQueue(string[]? covers = null)
         {
             await Js($$"""

@@ -9,6 +9,8 @@ import {
   insertAfterCurrent,
   mergeLibrary,
   mergeTrackMetadata,
+  moveTrackBefore,
+  orderQueueByList,
   normalizeCursor,
   normalizeLibrary,
   normalizeName,
@@ -321,4 +323,28 @@ test('导出勾选：只留选中的列表，顺序按原库，一份没选返�
   const parsed = parseLibraryText(serializeLibrary(subset))
   assert.deepEqual(parsed.playlists.map((playlist) => playlist.name), ['通勤', '跑步'])
   assert.deepEqual(parsed.playlists.map((playlist) => playlist.id), ['p1', 'p3'])
+})
+
+test('拖动歌曲可交换相邻行、跨行移动和放到末尾，原地或过期落点不改列表', () => {
+  const a = track('a'), b = track('b'), c = track('c')
+  const items = [a, b, c]
+  assert.deepEqual(moveTrackBefore([a, b], 'a', null), [b, a])
+  assert.deepEqual(moveTrackBefore([a, b], 'b', 'a'), [b, a])
+  assert.deepEqual(moveTrackBefore(items, 'a', 'c'), [b, a, c])
+  assert.deepEqual(moveTrackBefore(items, 'c', 'a'), [c, a, b])
+  assert.deepEqual(moveTrackBefore(items, 'a', null), [b, c, a])
+  for (const [id, before] of [['a','a'], ['a','b'], ['c',null], ['x','b'], ['a','gone']])
+    assert.equal(moveTrackBefore(items, id, before), items)
+  assert.deepEqual(items, [a, b, c])
+})
+
+test('来源歌单重排只动共有歌曲，保留临时插入、删除和队列元数据', () => {
+  const a = track('a'), b = track('b'), extra = track('extra')
+  const queue = [a, extra, b]
+  const result = orderQueueByList(queue, [track('b'), track('removed'), track('a')])
+  assert.deepEqual(result, [b, extra, a])
+  assert.equal(result[0], b)
+  assert.equal(result[2], a)
+  assert.deepEqual(queue, [a, extra, b])
+  assert.deepEqual(orderQueueByList(queue, []), queue)
 })

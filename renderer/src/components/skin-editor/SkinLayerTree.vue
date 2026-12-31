@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import type { SavedTemplate } from '@/skins/editor/componentTemplates'
 import { isLayoutFeature, PART_NAMES as names, type SkinLayout, type SkinPart } from '@/skins/layout'
 import { ancestors, groupLayers } from '@/skins/layoutGeometry'
-import { DRAG_THRESHOLD } from '@/skins/gestures'
+import { useListDrag } from '../useListDrag'
 import { canReparent, checkArtwork } from '@/skins/layoutEdit'
 import type { ArtworkSizes } from '@/skins/artwork'
 
@@ -35,78 +35,25 @@ function add(event: Event) {
 }
 
 const tree = ref<HTMLElement>()
-const moving = shallowRef<SkinPart[]>([])
-const target = ref('')
-let start: { id: number; button: HTMLElement; x: number; y: number; parts: SkinPart[] } | undefined
-let scrollFrame = 0
-let suppressClick = false
+const { moving, target, start, cancel, wasDrag } = useListDrag<SkinPart[], string>(hit, (parts, key) => {
+  emit('move', parts, layout.items.find(p => p.key === key))
+})
 function startDrag(e: PointerEvent, part: SkinPart) {
-  if (e.button !== 0 || !e.isPrimary || start) return
-  suppressClick = false
   const parts = selection.includes(part.key) ? layout.items.filter(p => selection.includes(p.key)) : [part]
-  if (!canReparent(layout.items, parts)) return
-  const button = e.currentTarget as HTMLElement
-  button.setPointerCapture(e.pointerId)
-  start = { id: e.pointerId, button, x: e.clientX, y: e.clientY, parts }
+  if (canReparent(layout.items, parts)) start(e, parts)
 }
-function hit(x: number, y: number) {
+function hit(x: number, y: number, parts: SkinPart[]) {
   const row = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drop]')
   const key = row && tree.value?.contains(row) ? row.dataset.drop : undefined
-  if (!key) return ''
+  if (!key) return
   const parent = layout.items.find(p => p.key === key)
-  if (!parent && key !== 'window') return ''
-  return canReparent(layout.items, moving.value, parent) &&
-    moving.value.some(p => p.parent !== parent?.key) ? key : ''
-}
-function track(x: number, y: number) {
-  cancelAnimationFrame(scrollFrame)
-  target.value = hit(x, y)
-  const panel = tree.value!
-  const box = panel.getBoundingClientRect()
-  if (x < box.left || x > box.right || y < box.top || y > box.bottom) return
-  const dy = y < box.top + 24 ? -8 : y > box.bottom - 24 ? 8 : 0
-  if (dy && (dy < 0 ? panel.scrollTop > 0 : panel.scrollTop + panel.clientHeight < panel.scrollHeight))
-    scrollFrame = requestAnimationFrame(() => { panel.scrollTop += dy; track(x, y) })
-}
-function drag(e: PointerEvent) {
-  if (!start || e.pointerId !== start.id) return
-  if (!moving.value.length) {
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= DRAG_THRESHOLD) return
-    moving.value = start.parts
-    suppressClick = true
-  }
-  track(e.clientX, e.clientY)
-}
-function cancelDrag() {
-  const old = start
-  start = undefined
-  cancelAnimationFrame(scrollFrame)
-  moving.value = []
-  target.value = ''
-  if (old?.button.hasPointerCapture(old.id)) old.button.releasePointerCapture(old.id)
-}
-function drop(e: PointerEvent) {
-  if (!start || e.pointerId !== start.id) return
-  const parts = moving.value
-  const key = parts.length && hit(e.clientX, e.clientY)
-  cancelDrag()
-  if (key) emit('move', parts, layout.items.find(p => p.key === key))
-}
-function escape(e: KeyboardEvent) {
-  if (!start || e.key !== 'Escape') return
-  e.stopPropagation()
-  cancelDrag()
+  if (!parent && key !== 'window') return
+  if (canReparent(layout.items, parts, parent) && parts.some(p => p.parent !== parent?.key)) return key
 }
 function pick(e: MouseEvent, part: SkinPart) {
-  if (!suppressClick || !e.detail) emit('select', part.key, e, rows.value.map(r => r.p.key))
-  suppressClick = false
+  if (!wasDrag(e)) emit('select', part.key, e, rows.value.map(r => r.p.key))
 }
-watch(() => layout, cancelDrag)
-onMounted(() => window.addEventListener('blur', cancelDrag))
-onUnmounted(() => {
-  window.removeEventListener('blur', cancelDrag)
-  cancelDrag()
-})
+watch(() => layout, cancel)
 
 const groups = computed(() => {
   const result: Record<string, SkinPart['kind'][]> = { 基础组件: [], 播放组件: [], 列表组件: [] }
@@ -161,8 +108,7 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
 </script>
 
 <template>
-  <aside ref="tree" class="layers" :class="{ nested: layout.items.some(p => p.parent), moving: moving.length }"
-    @keydown="escape" @pointermove="drag" @pointerup="drop" @pointercancel="cancelDrag" @lostpointercapture="cancelDrag">
+  <aside ref="tree" class="layers" :class="{ nested: layout.items.some(p => p.parent), moving: !!moving }">
     <div class="group"><strong>图层</strong><span>{{ items.length }}<template v-if="level !== ''"> / {{ layout.items.length }}</template></span></div>
     <select class="level-filter" :class="{ active: level !== '' }" :value="level" aria-label="按层级筛选图层"
       title="只在图层列表和画布显示指定层级，不影响保存" @change="filter">
@@ -186,7 +132,7 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
     <slot />
     <button data-layer="window" data-drop="window" :class="{ destination: target === 'window' }" :aria-pressed="selected === 'window'" @click="emit('select', 'window')">画布<span>W × H</span></button>
     <div v-for="{ p, depth, expanded } in rows" :key="p.key" class="layer-row" :data-drop="p.key"
-      :class="{ source: moving.includes(p), destination: target === p.key }"
+      :class="{ source: moving?.includes(p), destination: target === p.key }"
       :style="{ '--indent': depth * 10 + 'px' }">
       <button v-if="expanded !== undefined" class="disclosure" :aria-expanded="expanded"
         :aria-label="(expanded ? '折叠 ' : '展开 ') + p.key" :title="expanded ? '折叠' : '展开'"
