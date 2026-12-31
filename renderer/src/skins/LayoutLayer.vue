@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ContinuousInput, { type InputControl } from './ContinuousInput.vue'
 import { inject, type CSSProperties } from 'vue'
-import { editLayerKeys } from './layoutGeometry'
+import { canHaveChildren, editLayerKeys } from './layoutGeometry'
 import { DRAWER_PROGRESS, type SkinPart } from './layout'
 import type { Bindings } from './interactions'
 import type { gestureDirective } from './gestures'
@@ -40,7 +40,7 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
   <TransitionGroup name="drawer" :css="!editing" @after-leave="afterLeave()" @before-leave="el => el.setAttribute('inert', '')">
     <template v-for="{ item, style, text, bindings, clickable, handle, disabled, buttonArt, image, fill, control } in layers.get(parent)" :key="item.key">
       <div class="piece"
-        :data-container="item.kind === 'container' ? '' : undefined" :data-part="item.key"
+        :data-container="canHaveChildren(item) ? '' : undefined" :data-part="item.key"
         :aria-disabled="disabled || undefined" :data-states="item.states ? '' : undefined"
         v-gestures="control ? undefined : bindings" :data-interactive="!control && bindings ? '' : undefined"
         :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
@@ -59,7 +59,7 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
           <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />
         </div>
         <!-- 子项相对外层定位，独立于装饰层的 CSS 变换和编辑态 inert。 -->
-        <LayoutLayer v-if="item.kind === 'container'" v-bind="$props" :parent="item.key" v-slot="child">
+        <LayoutLayer v-if="canHaveChildren(item)" v-bind="$props" :parent="item.key" v-slot="child">
           <slot v-bind="child" />
         </LayoutLayer>
       </div>

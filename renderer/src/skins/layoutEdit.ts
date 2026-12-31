@@ -5,7 +5,7 @@ import { NUMERIC_FIELDS } from './propertyFields'
 import { stateKey } from './states'
 import { buttonKeys, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
 import { readSections, type IniSections } from './external'
-import { allowsOverflow, groupLayers, canvasBox, parentKey, parentName, partExtent } from './layoutGeometry'
+import { allowsOverflow, ancestors, canHaveChildren, groupLayers, canvasBox, parentKey, parentName, partExtent } from './layoutGeometry'
 import { isLayerSection, hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
@@ -95,7 +95,7 @@ export function newLayerKey(used: Set<string>, kind: SkinPart['kind'], preferred
 
 export function layerPlacement(layout: SkinLayout, selected: SkinPart | undefined, kind: SkinPart['kind'],
   w: number, h: number, fixedSize = false) {
-  const container = kind !== 'surface' && selected?.kind === 'container' ? selected : undefined
+  const container = kind !== 'surface' && selected && canHaveChildren(selected) ? selected : undefined
   const parent = container ?? (selected?.kind === 'surface' ? selected : layout.items.find(p => p.kind === 'surface'))
   const area = parent ?? layout
   if (fixedSize && (w > area.width || h > area.height))
@@ -200,7 +200,7 @@ export function dragBox(canvas: SkinLayout, item: SkinPart, handle: Handle, dx: 
     return { x: snap(x, dx, minX, crop ? area.width : area.width - width),
       y: snap(y, dy, minY, crop ? area.height : area.height - height), width, height }
   }
-  const children = !stretch && item.kind === 'container' && !item.clip
+  const children = !(stretch && item.kind === 'container') && canHaveChildren(item) && !item.clip
     ? canvas.items.filter(p => p.parent === item.key).map(p => partExtent(p)) : []
   const minW = Math.max(1, ...children.map(p => p.width))
   const minH = Math.max(1, ...children.map(p => p.height))
@@ -211,27 +211,54 @@ export function dragBox(canvas: SkinLayout, item: SkinPart, handle: Handle, dx: 
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
 
+export function canReparent(items: SkinPart[], moving: SkinPart[], target?: SkinPart) {
+  if (!moving.length || moving.some(p => p.kind === 'surface')) return false
+  return !target || (canHaveChildren(target) && !moving.includes(target) &&
+    !ancestors(items, target).some(p => moving.includes(p)))
+}
+
 // 换父级时尽量保持在画布上的位置，抽屉两端一起换算。最终仍由 parseLayout 校验。
-export function reparent(doc: LayoutDocument, item: SkinPart, parent?: SkinPart) {
+export function reparent(doc: LayoutDocument, selection: SkinPart | SkinPart[], parent?: SkinPart) {
+  const moving = Array.isArray(selection) ? selection : [selection]
   const { items } = doc.layout
-  const box = canvasBox(items, item)
-  const origin = parent ? canvasBox(items, parent) : { x: 0, y: 0 }
+  if (!canReparent(items, moving, parent)) return doc.text
+  // 已选父层负责移动整个子树，子层的局部坐标不需要再次修改。
+  const roots = moving.filter(p => !ancestors(items, p).some(a => moving.includes(a)))
+  if (roots.every(p => p.parent === parent?.key)) return doc.text
   const area = parent ?? doc.layout
-  const crop = allowsOverflow(parent, item.kind)
-  function local(axis: 'x' | 'y', position: number) {
-    const size = axis === 'x' ? 'width' : 'height'
-    const value = box[axis] - item[axis] + position - origin[axis]
-    return +Math.min(crop ? area[size] : area[size] - item[size],
-      Math.max(crop ? -item[size] : 0, value)).toFixed(4)
+  const origin = parent ? canvasBox(items, parent) : { x: 0, y: 0 }
+  const boxes = roots.map(p => canvasBox(items, p))
+  function offset(axis: 'x' | 'y', size: 'width' | 'height') {
+    const start = Math.min(...boxes.map(b => b[axis]))
+    const end = Math.max(...boxes.map(b => b[axis] + b[size]))
+    if (end - start > area[size] + 1e-7) {
+      if (parent?.clip && roots.every(p => allowsOverflow(parent, p.kind)))
+        return Math.max(area[size] - end, Math.min(-origin[axis], -start))
+      throw Error('所选图层超出目标范围，请扩大目标或分开拖入。')
+    }
+    // 同一批图层使用相同的平移量，贴边时保持相对间距。
+    return Math.max(-start, Math.min(-origin[axis], area[size] - end))
   }
-  const patch: Changes = { Parent: parentName(parent?.key),
-    X: local('x', item.x), Y: local('y', item.y), Width: item.width }
-  if (item.closed) {
-    const entries = doc.sections.get(item.key)!.entries
-    if (entries.get('closedx')?.value) patch.ClosedX = local('x', item.closed.x)
-    if (entries.get('closedy')?.value) patch.ClosedY = local('y', item.closed.y)
-  }
-  return editSection(doc, item.key, patch)
+  const dx = offset('x', 'width'), dy = offset('y', 'height')
+  const patches = new Map<SkinPart, Changes>()
+  roots.forEach((item, i) => {
+    const box = boxes[i]
+    const patch: Changes = { Parent: parentName(parent?.key),
+      X: +(box.x + dx).toFixed(4), Y: +(box.y + dy).toFixed(4), Width: item.width }
+    if (item.closed) {
+      const entries = doc.sections.get(item.key)!.entries
+      for (const axis of ['x', 'y'] as const) {
+        if (!entries.get('closed' + axis)?.value) continue
+        const size = axis === 'x' ? 'width' : 'height'
+        const crop = allowsOverflow(parent, item.kind)
+        const value = box[axis] - item[axis] + item.closed[axis] - origin[axis]
+        patch[axis === 'x' ? 'ClosedX' : 'ClosedY'] = +Math.min(crop ? area[size] : area[size] - item[size],
+          Math.max(crop ? -item[size] : 0, value)).toFixed(4)
+      }
+    }
+    patches.set(item, patch)
+  })
+  return patchLayers(doc, patches)
 }
 
 // 从原文一次计算整个子树。先缩放两端再相减，贴边的相邻图层共享同一个边界。
@@ -280,6 +307,10 @@ function stretchContainer(doc: LayoutDocument, root: SkinPart, rootChanges: Chan
     }
   }
   resize(root, width, height)
+  return patchLayers(doc, patches)
+}
+
+function patchLayers(doc: LayoutDocument, patches: Map<SkinPart, Changes>) {
   // 按区块逆序插入缺省键，避免新增行使后续区块的行号错位。
   const lines = doc.text.split(/(?<=\n)/)
   const eol = newline(doc.text)

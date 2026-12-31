@@ -10,7 +10,7 @@ import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
 import { isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canDynamicClip, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
 import { useNumberDrag } from '@/skins/editor/useNumberDrag'
-import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, removeLayers, layerPlacement, newLayerKey, placePart, reparent } from '@/skins/layoutEdit'
+import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, removeLayers, layerPlacement, newLayerKey, placePart, canReparent, reparent } from '@/skins/layoutEdit'
 import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
 import { ancestors, editLayerKeys, parentKey } from '@/skins/layoutGeometry'
 import type { ArtworkSizes } from '@/skins/artwork'
@@ -152,13 +152,22 @@ function override(fields: Property[], value?: string) {
   }
   change(overrideFields(current, fields, value), selected.value, pictures)
 }
-const parents = computed(() => items.value.filter(p => p.kind === 'container' &&
-  p !== item.value && !ancestors(items.value, p).some(owner => owner === item.value)))
+const parents = computed(() => item.value ? items.value.filter(p => canReparent(items.value, [item.value!], p)) : [])
+function moveLayers(moving: SkinPart[], parent?: SkinPart) {
+  if (busy.value || !doc.value || !moving.length) return
+  try {
+    const text = reparent(doc.value, moving, parent)
+    if (text !== doc.value.text && change(text, moving.at(-1)!.key))
+      extra.value = moving.slice(0, -1).map(p => p.key)
+  } catch (error) {
+    message.value = (error as Error).message
+  }
+}
 function setParent(event: Event) {
   const input = event.target as HTMLSelectElement
   const parent = parents.value.find(p => p.key === input.value)
   input.value = item.value!.parent ?? ''
-  change(reparent(doc.value!, item.value!, parent))
+  moveLayers([item.value!], parent)
 }
 function patchLayer(changes: Record<string, string>) {
   const docNow = doc.value!
@@ -472,7 +481,7 @@ defineExpose({ requestClose })
       <SkinLayerTree :items="shown" :level="level" :levels="levels" @filter="filterLevel"
         :item="item" :available="available" :hidden="hidden"
          :layout="layout" :sizes="sizes" :library="library" :selection="chosen"
-        @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
+        @move="moveLayers" @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
         <SkinTemplatePicker ref="picker" :doc="doc" :item="item" :assets="assets" :css="base.css"
           @library="library = $event" @insert="insert" />
         <details class="asset-import">
@@ -642,7 +651,7 @@ defineExpose({ requestClose })
         <p class="drag-tip">左右拖动数字或标题调节，单击可输入。Esc 取消拖动。</p>
         <div class="fields geometry" @pointerdown="!busy && startNumberDrag($event)">
           <template v-if="item">
-            <label v-if="item.kind !== 'surface' && parents.length" class="full">父容器
+            <label v-if="item.kind !== 'surface' && parents.length" class="full">父容器或独立表面
               <select name="parent" :value="item.parent ?? ''" @change="setParent">
                 <option value="">根画布</option>
                 <option v-for="p in parents" :key="p.key" :value="p.key">{{ p.key }}</option>

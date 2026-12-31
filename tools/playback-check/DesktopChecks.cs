@@ -725,6 +725,82 @@ internal static partial class DesktopChecks
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_LAYER_DROP") == "1")
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "图层拖放"));
+            var path = Path.Combine(dir.FullName, "skin.ini");
+            File.WriteAllText(path, """
+                [Window]
+                Width=460
+                Height=200
+                [Surface.base]
+                X=20
+                Width=420
+                Height=190
+                [Container.deck]
+                X=60
+                Y=15
+                Width=220
+                Height=120
+                [Play]
+                X=80
+                Y=35
+                [More]
+                X=380
+                Y=40
+                """);
+            await Click(".refresh-skins");
+            await PickSkin("图层拖放");
+            await Click(".edit-layout");
+            await Wait("!!document.querySelector('.layers [data-layer=play]')");
+            async Task MoveLayer(string key, string destination)
+            {
+                var delta = await browser.EvaluateScriptAsync($$"""
+                    (() => {
+                      const center = k => {
+                        const r = document.querySelector(`.layers [data-layer="${k}"]`).getBoundingClientRect()
+                        return r.top + r.height / 2
+                      }
+                      return Math.round(center('{{destination}}') - center('{{key}}'))
+                    })()
+                    """);
+                await MouseClick($".layers [data-layer=\"{key}\"]", dy: Convert.ToInt32(delta.Result));
+            }
+            const string nestedPlay = """!!document.querySelector('.design [data-part="container.deck"] > [data-part=play]')""";
+            const string nestedDeck = """!!document.querySelector('.design [data-part="surface.base"] > [data-part="container.deck"]')""";
+            await Js("""
+                const tree = document.querySelector('.layers')
+                tree.addEventListener('pointermove', function cancel(e) {
+                  if (!(e.buttons & 1)) return
+                  tree.removeEventListener('pointermove', cancel)
+                  requestAnimationFrame(() => {
+                    window.highlighted = tree.querySelector('.destination')?.dataset.drop
+                    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }))
+                  })
+                })
+                """);
+            await MoveLayer("play", "container.deck");
+            Check(await Js("window.highlighted === 'container.deck' && !document.querySelector('.destination') && document.querySelector('.layout-editor .undo').disabled"),
+                "拖动高亮目标，Esc 取消后不写撤销记录");
+            await MoveLayer("play", "container.deck");
+            await Wait(nestedPlay);
+            await MoveLayer("container.deck", "surface.base");
+            await Wait(nestedDeck);
+            await Click(".layout-editor .undo");
+            Check(await Js(nestedPlay + " && !" + nestedDeck), "拖入独立表面只需一次撤销，保留内部播放键");
+            await Click(".layout-editor .redo");
+            await MoveLayer("play", "window");
+            await Wait("document.querySelector('.inspect [name=parent]')?.value === ''");
+            await Click(".layout-editor .undo");
+            await Wait(nestedPlay);
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await Wait("""!!document.querySelector('.queue-dock [data-part="surface.base"] > [data-part="container.deck"] > [data-part=play] button')""");
+            await Click(".edit-layout");
+            await Wait(nestedPlay + " && " + nestedDeck);
+            Check(File.ReadAllText(path).Contains("Parent=surface.base"), "图层可拖入容器、独立表面和根画布，保存后正式播放器和编辑器保留嵌套");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_EDIT_DRAG") == "1")
         {
             Rectangle[] screens = [new(-1280, 0, 1280, 720), new(0, 0, 1920, 1080)];

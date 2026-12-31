@@ -2459,6 +2459,75 @@ test('裁切允许负坐标与越界，不能藏起播放键或把唯一开关�
   assert.throws(() => layoutDocument(ini.replaceAll('Clip=1', 'Clip=0')), /超出父容器/)
 })
 
+test('列表拖放整组换父级，表面和同名容器分开，撤销还原原文', () => {
+  const text = `[Window]
+Width=560
+Height=220
+[Play]
+X=75
+Y=40
+[Container.surface]
+X=50
+Y=20
+Width=240
+Height=150
+[Label.child]
+Parent=surface
+X=5
+Y=70
+Text=保留后代
+[Surface.surface]
+X=20
+Y=10
+Width=430
+Height=190
+[More]
+X=270
+Y=10`
+  const draft = useLayoutDocument(text, {})
+  const before = draft.doc.value
+  const [play, group, child, panel, more] = before.layout.items
+  assert.equal(child.parent, group.key)
+  const pair = layoutDocument(reparent(before, [play, more], group))
+  assert.equal(pair.layout.items[4].x - pair.layout.items[0].x, more.x - play.x)
+  assert.equal(pair.layout.items[4].x + more.width, group.width)
+  assert.equal(reparent(before, panel, group), text)
+  assert.equal(reparent(before, group, group), text)
+  assert.equal(reparent(before, play, more), text)
+  assert.equal(reparent(before, child, group), text)
+  assert.ok(draft.apply(reparent(before, [group, child, play], panel)))
+  const moved = draft.doc.value
+  const parts = moved.layout.items
+  assert.deepEqual(parts.map(p => p.parent), [panel.key, panel.key, group.key, undefined, undefined])
+  for (const [i, p] of parts.entries()) assert.deepEqual(canvasBox(parts, p), canvasBox(before.layout.items, before.layout.items[i]))
+  const shifted = layoutDocument(placePart(moved, parts[3], dragBox(moved.layout, parts[3], 'move', 15, 0, 0)))
+  assert.equal(canvasBox(shifted.layout.items, shifted.layout.items[2]).x, 70)
+  assert.equal(dragBox(moved.layout, parts[3], 'e', -400, 0, 0, true).width, 270)
+  const root = layoutDocument(reparent(moved, parts[0]))
+  assert.equal(root.layout.items[0].parent, undefined)
+  assert.equal(root.layout.items[0].x, 75)
+  assert.equal(removeLayers(moved, [panel.key]).count, 4)
+  draft.history()
+  assert.equal(draft.doc.value.text, text)
+  assert.equal(draft.canUndo.value, false)
+  draft.history(true)
+  assert.equal(draft.doc.value.text, moved.text)
+})
+
+test('容器不可拖入后代，独立表面只接收放得下的子层', () => {
+  const doc = layoutDocument(nested)
+  const [, , inner, outer] = doc.layout.items
+  assert.equal(reparent(doc, outer, inner), nested)
+  const ini = templateBase + '[Surface]\nWidth=640\nHeight=180\n[Surface.small]\nWidth=20\nHeight=20'
+  const draft = useLayoutDocument(ini, {})
+  const [play, base, small] = draft.doc.value.layout.items
+  assert.throws(() => reparent(draft.doc.value, play, small), /超出目标范围/)
+  assert.equal(draft.doc.value.text, ini)
+  assert.equal(draft.canUndo.value, false)
+  assert.equal(layoutDocument(reparent(draft.doc.value, play, base)).layout.items[0].parent, 'surface')
+  assert.throws(() => layoutDocument(ini + '\nParent=surface.'), /独立表面必须/)
+})
+
 test('拖动、缩小和换父容器复用局部坐标，重新解析仍保持画布位置', () => {
   const doc = layoutDocument(nested)
   const { items } = doc.layout

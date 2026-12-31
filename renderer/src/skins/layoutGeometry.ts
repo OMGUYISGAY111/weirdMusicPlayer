@@ -5,11 +5,20 @@ import type { SkinPart } from './layout'
 export const editLayerKeys: InjectionKey<ComputedRef<ReadonlySet<string> | undefined>> = Symbol('edit-layer-keys')
 
 export function parentKey(name?: string) {
-  return name ? 'container.' + name.toLowerCase() : undefined
+  if (!name) return
+  const key = name.toLowerCase()
+  // 旧容器名不能含点，因而容器 surface 和独立表面可以同名。
+  if (key.startsWith('surface.')) return key === 'surface.' ? 'surface' : key
+  return 'container.' + key
 }
 
 export function parentName(key?: string) {
-  return key?.slice('container.'.length) ?? ''
+  if (key === 'surface') return 'surface.'
+  return key?.startsWith('container.') ? key.slice('container.'.length) : key ?? ''
+}
+
+export function canHaveChildren(part: SkinPart) {
+  return part.kind === 'container' || part.kind === 'surface'
 }
 
 export function allowsOverflow(parent: SkinPart | undefined, kind: SkinPart['kind']) {

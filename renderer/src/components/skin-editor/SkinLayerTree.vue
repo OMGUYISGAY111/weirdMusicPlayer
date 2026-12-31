@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import type { SavedTemplate } from '@/skins/editor/componentTemplates'
 import { isLayoutFeature, PART_NAMES as names, type SkinLayout, type SkinPart } from '@/skins/layout'
 import { ancestors, groupLayers } from '@/skins/layoutGeometry'
-import { checkArtwork } from '@/skins/layoutEdit'
+import { DRAG_THRESHOLD } from '@/skins/gestures'
+import { canReparent, checkArtwork } from '@/skins/layoutEdit'
 import type { ArtworkSizes } from '@/skins/artwork'
 
 const { items, item, level, levels, available, hidden, layout, sizes, library, selection } = defineProps<{
@@ -19,7 +20,7 @@ const { items, item, level, levels, available, hidden, layout, sizes, library, s
   library: SavedTemplate[]
   selection: string[]
 }>()
-const emit = defineEmits<{ filter: [level: number | '']; select: [key: string, event?: MouseEvent, order?: string[]]; add: [key: string]; menu: [key: string, event: MouseEvent]; pack: []; insert: [name: string] }>()
+const emit = defineEmits<{ move: [moving: SkinPart[], parent?: SkinPart]; filter: [level: number | '']; select: [key: string, event?: MouseEvent, order?: string[]]; add: [key: string]; menu: [key: string, event: MouseEvent]; pack: []; insert: [name: string] }>()
 const selected = computed(() => item?.key ?? 'window')
 function filter(event: Event) {
   const value = (event.target as HTMLSelectElement).value
@@ -32,6 +33,80 @@ function add(event: Event) {
   if (key.startsWith('custom:')) emit('insert', key.slice(7))
   else emit('add', key)
 }
+
+const tree = ref<HTMLElement>()
+const moving = shallowRef<SkinPart[]>([])
+const target = ref('')
+let start: { id: number; button: HTMLElement; x: number; y: number; parts: SkinPart[] } | undefined
+let scrollFrame = 0
+let suppressClick = false
+function startDrag(e: PointerEvent, part: SkinPart) {
+  if (e.button !== 0 || !e.isPrimary || start) return
+  suppressClick = false
+  const parts = selection.includes(part.key) ? layout.items.filter(p => selection.includes(p.key)) : [part]
+  if (!canReparent(layout.items, parts)) return
+  const button = e.currentTarget as HTMLElement
+  button.setPointerCapture(e.pointerId)
+  start = { id: e.pointerId, button, x: e.clientX, y: e.clientY, parts }
+}
+function hit(x: number, y: number) {
+  const row = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drop]')
+  const key = row && tree.value?.contains(row) ? row.dataset.drop : undefined
+  if (!key) return ''
+  const parent = layout.items.find(p => p.key === key)
+  if (!parent && key !== 'window') return ''
+  return canReparent(layout.items, moving.value, parent) &&
+    moving.value.some(p => p.parent !== parent?.key) ? key : ''
+}
+function track(x: number, y: number) {
+  cancelAnimationFrame(scrollFrame)
+  target.value = hit(x, y)
+  const panel = tree.value!
+  const box = panel.getBoundingClientRect()
+  if (x < box.left || x > box.right || y < box.top || y > box.bottom) return
+  const dy = y < box.top + 24 ? -8 : y > box.bottom - 24 ? 8 : 0
+  if (dy && (dy < 0 ? panel.scrollTop > 0 : panel.scrollTop + panel.clientHeight < panel.scrollHeight))
+    scrollFrame = requestAnimationFrame(() => { panel.scrollTop += dy; track(x, y) })
+}
+function drag(e: PointerEvent) {
+  if (!start || e.pointerId !== start.id) return
+  if (!moving.value.length) {
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= DRAG_THRESHOLD) return
+    moving.value = start.parts
+    suppressClick = true
+  }
+  track(e.clientX, e.clientY)
+}
+function cancelDrag() {
+  const old = start
+  start = undefined
+  cancelAnimationFrame(scrollFrame)
+  moving.value = []
+  target.value = ''
+  if (old?.button.hasPointerCapture(old.id)) old.button.releasePointerCapture(old.id)
+}
+function drop(e: PointerEvent) {
+  if (!start || e.pointerId !== start.id) return
+  const parts = moving.value
+  const key = parts.length && hit(e.clientX, e.clientY)
+  cancelDrag()
+  if (key) emit('move', parts, layout.items.find(p => p.key === key))
+}
+function escape(e: KeyboardEvent) {
+  if (!start || e.key !== 'Escape') return
+  e.stopPropagation()
+  cancelDrag()
+}
+function pick(e: MouseEvent, part: SkinPart) {
+  if (!suppressClick || !e.detail) emit('select', part.key, e, rows.value.map(r => r.p.key))
+  suppressClick = false
+}
+watch(() => layout, cancelDrag)
+onMounted(() => window.addEventListener('blur', cancelDrag))
+onUnmounted(() => {
+  window.removeEventListener('blur', cancelDrag)
+  cancelDrag()
+})
 
 const groups = computed(() => {
   const result: Record<string, SkinPart['kind'][]> = { 基础组件: [], 播放组件: [], 列表组件: [] }
@@ -86,7 +161,8 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
 </script>
 
 <template>
-  <aside class="layers" :class="{ nested: layout.items.some(p => p.parent) }">
+  <aside ref="tree" class="layers" :class="{ nested: layout.items.some(p => p.parent), moving: moving.length }"
+    @keydown="escape" @pointermove="drag" @pointerup="drop" @pointercancel="cancelDrag" @lostpointercapture="cancelDrag">
     <div class="group"><strong>图层</strong><span>{{ items.length }}<template v-if="level !== ''"> / {{ layout.items.length }}</template></span></div>
     <select class="level-filter" :class="{ active: level !== '' }" :value="level" aria-label="按层级筛选图层"
       title="只在图层列表和画布显示指定层级，不影响保存" @change="filter">
@@ -106,16 +182,17 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
       </optgroup>
     </select>
     <button v-if="selection.length > 1" class="combine" @click="emit('pack')">组合为组件 · {{ selection.length }} 层</button>
-    <small v-else>Ctrl / Shift 多选，右键组合</small>
+    <small v-else>拖到容器、独立表面或画布。Ctrl / Shift 多选，右键组合</small>
     <slot />
-    <button data-layer="window" :aria-pressed="selected === 'window'" @click="emit('select', 'window')">画布<span>W × H</span></button>
-    <div v-for="{ p, depth, expanded } in rows" :key="p.key" class="layer-row"
+    <button data-layer="window" data-drop="window" :class="{ destination: target === 'window' }" :aria-pressed="selected === 'window'" @click="emit('select', 'window')">画布<span>W × H</span></button>
+    <div v-for="{ p, depth, expanded } in rows" :key="p.key" class="layer-row" :data-drop="p.key"
+      :class="{ source: moving.includes(p), destination: target === p.key }"
       :style="{ '--indent': depth * 10 + 'px' }">
       <button v-if="expanded !== undefined" class="disclosure" :aria-expanded="expanded"
         :aria-label="(expanded ? '折叠 ' : '展开 ') + p.key" :title="expanded ? '折叠' : '展开'"
         @click="toggleLayer(p.key)" />
       <button :data-layer="p.key" :title="p.key" :aria-pressed="selection.includes(p.key)"
-        @click="emit('select', p.key, $event, rows.map(r => r.p.key))"
+        @pointerdown="startDrag($event, p)" @click="pick($event, p)"
         @contextmenu.prevent="emit('menu', p.key, $event)">
         <b>{{ p.component?.name ?? names[p.kind] + p.key.slice(p.kind.length) }}</b><span>{{ p.hotspot ? '热区' : p.zIndex }}</span>
       </button>
@@ -146,7 +223,15 @@ const lowCount = computed(() => quality.value.filter(q => q.low).length)
 .layer-row { display: flex; align-items: center; padding-left: min(var(--indent), 36%); border-radius: 8px; }
 .layer-row:has([aria-pressed=true]) { background: var(--mp-accent-soft); color: var(--mp-accent); }
 .layer-row button[aria-pressed=true] { background: transparent; }
-.layer-row [data-layer] { flex: 1; }
+.layer-row [data-layer] { flex: 1; user-select: none; touch-action: pan-y; }
+.layer-row:not([data-drop^="surface"]) [data-layer] { cursor: grab; }
+.layers.moving [data-layer] { cursor: grabbing; }
+.layer-row.source { opacity: .52; }
+.layers .destination {
+  outline: 2px solid var(--mp-accent); outline-offset: -2px; color: var(--mp-accent);
+  background: var(--mp-accent-soft);
+}
+.destination :is(b, span) { font-weight: 600; }
 .layers .disclosure { flex: 0 0 22px; padding: 0; justify-content: center; }
 .disclosure + [data-layer] { padding-left: 0; }
 .disclosure::before {
