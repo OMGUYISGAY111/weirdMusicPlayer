@@ -8,6 +8,7 @@ import { createLocalState, localConfigs, type LocalState } from './localState'
 import type { SkinPlayer } from './usePlayer'
 
 export interface LayoutPlayerProps {
+  sounds?: Record<string, string>
   skinId: SkinId
   layout: SkinLayout
   desktop?: boolean

@@ -8,7 +8,7 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
-import { isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canDynamicClip, canHotspot, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
+import { SOUND_FIELDS, isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canDynamicClip, canHotspot, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
 import { useNumberDrag } from '@/skins/editor/useNumberDrag'
 import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, removeLayers, layerPlacement, newLayerKey, placePart, canReparent, reparent } from '@/skins/layoutEdit'
 import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
@@ -635,6 +635,17 @@ defineExpose({ requestClose })
           </label>
           <p v-if="item.submit?.task === 'search' || item.field === 'keyword'" class="full">添加列表并选择「搜索结果」。回车或点搜索按钮时展开指定分组。</p>
         </div>
+        <details v-if="item && (base.source?.sounds || item.sounds)" class="sound-fields">
+          <summary>交互音效</summary>
+          <template v-for="(label, field) in SOUND_FIELDS" :key="field">
+            <label v-if="field === 'ClickSound' || item.kind === 'image' && item.group">{{ label }}
+              <select :name="field" :value="item.sounds?.[field] ?? ''" @change="update(field, $event)">
+                <option value="">无</option>
+                <option v-for="(_, file) in base.source?.sounds" :key="file" :value="file">{{ file }}</option>
+              </select>
+            </label>
+          </template>
+        </details>
         <SkinQueueEditor v-if="item && supportsRows(item.kind)" :item="item" @patch="patchLayer" />
         <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
         <SkinLocalEditor :item="item" :layout="layout" @patch="patchLayer" />

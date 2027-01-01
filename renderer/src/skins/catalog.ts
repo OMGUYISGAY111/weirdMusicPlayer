@@ -53,7 +53,7 @@ export const useSkinCatalog = defineStore('skinCatalog', () => {
       if (old?.kind === 'external' && JSON.stringify(old.assets) === JSON.stringify(assets)) {
         skin.assets = old.assets
         if (JSON.stringify(old.layout) === JSON.stringify(layout)) skin.layout = old.layout
-        if (old.source?.folder === source?.folder && old.source?.css === source?.css && old.source?.ini === source?.ini
+        if (old.source?.folder === source?.folder && old.source?.css === source?.css && old.source?.ini === source?.ini && JSON.stringify(old.source?.sounds) === JSON.stringify(source?.sounds)
           && JSON.stringify(old.family) === JSON.stringify(family) && old.css === css && old.base === template && old.label === label && old.desktopWidth === desktopWidth
           && JSON.stringify(old.colors) === JSON.stringify(colors) && skin.layout === old.layout) {
           next.set(id, old)

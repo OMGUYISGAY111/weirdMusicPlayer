@@ -35,7 +35,7 @@ export interface ExternalSkinDefinition extends Omit<SkinMetadata, 'desktopWidth
   family?: SkinFamily
   assets?: SkinAssets
   css?: string
-  source?: { folder: string; css: string; ini: string }
+  source?: { sounds?: Record<string, string>; folder: string; css: string; ini: string }
   colors?: SkinColors
   layout?: SkinLayout
 }

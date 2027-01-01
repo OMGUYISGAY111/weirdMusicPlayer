@@ -27,6 +27,7 @@ import { useLayoutLifecycle } from './lifecycle'
 import { useLayoutState, type LayoutPlayerProps } from './useLayoutState'
 import { useLayoutGroups } from './useLayoutGroups'
 import { useLayoutActions } from './useLayoutActions'
+import { useSkinSounds } from './useSkinSounds'
 import { useLayoutSupply } from './useLayoutSupply'
 import { useLayoutTargets } from './useLayoutTargets'
 import { groupLayers } from './layoutGeometry'
@@ -41,6 +42,7 @@ const { time, ratio, bufferedSegments, seek } = useProgress(props.player)
 const progress = computed(() => `${ratio.value * 100}%`)
 const textContext = { player: props.player, time, entries: features.entries, preview: props.editing || props.preview }
 
+const { playCue, clickCue } = useSkinSounds(props)
 const instance = useLayoutState(props)
 const { local, cycle, sites } = instance
 const groups = useLayoutGroups(props, canvas)
@@ -188,7 +190,7 @@ useLayoutSupply(props, features, visible, clipped)
 
 <template>
   <div class="layout-player" :class="{ folding: !!fold }" :style="{ '--mp-design-width': layout.width + 'px', '--mp-aspect': layout.width / layout.height }">
-    <div ref="canvas" class="layout-canvas" :data-group="fold?.group"
+    <div ref="canvas" class="layout-canvas" @click.capture="clickCue" :data-group="fold?.group"
       :data-pulling="dragging && dragging.group === fold?.group ? '' : undefined"
       :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <LayoutLayer :editing="editing" :layers="layers" :gestures="gestures" :drawer-groups="drawerGroups" :pulling="dragging?.group"
@@ -232,7 +234,7 @@ useLayoutSupply(props, features, visible, clipped)
         <GroupAnimation v-else-if="item.frameMs && item.source && art[item.source]"
           :item="item" :src="art[item.source]!" :closed-src="item.closedSource && art[item.closedSource]"
           :open="!isClosed(item) || heldOpen(item)" :paused="preview && !player.playing" :clip="clipImages && item.dynamicClip"
-          class="decoration" />
+          @cue="open => playCue(open ? item.sounds?.OpenSound : item.sounds?.CloseSound)" class="decoration" />
         <DynamicGif v-else-if="clipImages && item.dynamicClip && item.source && isGif(art[item.source])"
           :key="art[item.source]" :src="art[item.source]!" :playing="player.playing" class="decoration" />
         <img v-else-if="item.source && art[item.source]" class="decoration"

@@ -135,6 +135,11 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
     }
     const definition: ExternalSkinDefinition = { id, label, base, assets,
       source: { folder: path, css: folder.css ?? '', ini: folder.ini } }
+    if (folder.sounds) {
+      const sounds = Object.entries(folder.sounds).filter(([key, url]) => key.endsWith('.wav') &&
+        isAssetPath(key.slice(0, -4)) && /^skin:\/\/images\/[0-9a-f]{64}\.wav$/.test(url))
+      if (sounds.length) definition.source!.sounds = Object.fromEntries(sounds)
+    }
     if (family) definition.family = family
     try {
       const layout = parseLayout(sections, warn, family)
@@ -143,6 +148,8 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
         if (layout.alphaClip && isGif(assets.background)) warn('GIF 背景不参与异形裁切，已回退为矩形')
         if (layout.alphaClip && !assets.background) warn('AlphaClip 需要 background.png，已回退为矩形')
         for (const item of layout.items) {
+          for (const sound of Object.values(item.sounds ?? {}))
+            if (!definition.source?.sounds?.[sound]) warn(item.key + ' 找不到音效 ' + sound)
           if (item.dynamicClip && !layout.alphaClip)
             warn(`${sections.get(item.key)!.at('dynamicclip')} 动态透明裁切需要在 [Window] 开启 AlphaClip=1`)
           for (const field of imageFields()) {

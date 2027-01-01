@@ -6,13 +6,13 @@ using CefSharp;
 
 namespace MusicPlayer.Host;
 
-/// <summary>扫描主皮肤和一层 variants。CEF 只按已发布的内容地址取图，不把请求映射成文件路径。</summary>
+/// <summary>扫描主皮肤和一层 variants。CEF 只按已发布的内容地址取素材，不把请求映射成文件路径。</summary>
 internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
 {
     internal const string Scheme = "skin";
     internal const string Domain = "images";
     private readonly string _root = Path.Combine(userDataDir, "Skins");
-    private volatile Dictionary<string, byte[]> _images = new();
+    private volatile Dictionary<string, byte[]> _resources = new();
     private readonly object _scan = new();
     private const string CssName = "skin.css";
     private const int CssLimit = 64 * 1024;
@@ -31,6 +31,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
 
     internal record Folder(string Name, string Ini, Dictionary<string, string> Assets, string Css)
     {
+        public Dictionary<string, string> Sounds { get; init; } = new();
         public List<Folder> Variants { get; } = [];
     }
     private const string VariantDir = "variants";
@@ -50,10 +51,38 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
 
     internal static bool IsAssetFile(string name)
     {
-        if (name.Length > AssetKeyLimit + 4 || !SkinImage.Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)) return false;
+        return SkinImage.Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) && SafeAssetName(name);
+    }
+
+    private static bool SafeAssetName(string name)
+    {
+        if (name.Length > AssetKeyLimit + 4) return false;
         var parts = name[..^4].Split('/');
         return parts.Length is >= 2 and <= AssetDepth + 2 && parts[0].Equals(AssetDir, StringComparison.OrdinalIgnoreCase)
             && parts.Skip(1).All(SafeStem);
+    }
+
+    // 交互音效限定为短 PCM WAV，不让任意媒体文件进入皮肤协议。
+    private const int SoundLimit = 1024 * 1024;
+    private static bool IsCue(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 44 || !bytes.StartsWith("RIFF"u8) || !bytes[8..].StartsWith("WAVEfmt "u8)
+            || BitConverter.ToUInt32(bytes[4..]) != bytes.Length - 8 || BitConverter.ToUInt16(bytes[20..]) != 1) return false;
+        var channels = BitConverter.ToUInt16(bytes[22..]);
+        var rate = BitConverter.ToUInt32(bytes[24..]);
+        var bits = BitConverter.ToUInt16(bytes[34..]);
+        if (channels is not (1 or 2) || bits is not (8 or 16) || rate is < 8000 or > 48000) return false;
+        var stride = channels * bits / 8;
+        if (BitConverter.ToUInt16(bytes[32..]) != stride || BitConverter.ToUInt32(bytes[28..]) != rate * stride) return false;
+        for (var offset = 12; offset <= bytes.Length - 8;)
+        {
+            var chunk = bytes[offset..];
+            var length = BitConverter.ToUInt32(chunk[4..]);
+            if (length > chunk.Length - 8 || (offset == 12 && length < 16)) return false;
+            if (chunk.StartsWith("data"u8)) return length > 0 && length % stride == 0 && length <= 5 * rate * stride;
+            offset += 8 + (int)length + (int)(length % 2);
+        }
+        return false;
     }
 
     // 逐层检查，不能通过 assets 内的链接读取其他目录。子皮肤有自己的素材根。
@@ -108,6 +137,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                 var relative = Path.GetRelativePath(root.FullName, dir.FullName);
                 if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return;
                 var assets = new Dictionary<string, string>();
+                var sounds = new Dictionary<string, string>();
                 var ini = "";
                 var css = "";
                 try
@@ -116,8 +146,9 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                     {
                         var config = name.Equals(IniName, StringComparison.OrdinalIgnoreCase);
                         var stylesheet = name.Equals(CssName, StringComparison.OrdinalIgnoreCase);
-                        if (!config && !stylesheet && !AcceptImage(name)) continue;
-                        var limit = config ? IniLimit : Math.Min(budget, stylesheet ? CssLimit : SkinImage.Limit);
+                        var sound = name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && SafeAssetName(name);
+                        if (!config && !stylesheet && !sound && !AcceptImage(name)) continue;
+                        var limit = config ? IniLimit : Math.Min(budget, stylesheet ? CssLimit : sound ? SoundLimit : SkinImage.Limit);
                         if (file.Length > limit)
                         {
                             result.Warnings.Add($"{relative}/{name} 超出大小限制");
@@ -137,6 +168,17 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                             ini = Encoding.UTF8.GetString(bytes);
                             continue;
                         }
+                        if (sound)
+                        {
+                            if (!IsCue(bytes)) result.Warnings.Add($"{relative}/{name} 需要 5 秒以内的 PCM WAV");
+                            else
+                            {
+                                var address = ResourceUrl(bytes, name);
+                                if (next.TryAdd(address, bytes)) budget -= bytes.Length;
+                                sounds[name.ToLowerInvariant()] = address;
+                            }
+                            continue;
+                        }
                         if (SkinImage.Pixels(name, bytes) == 0)
                         {
                             result.Warnings.Add($"{relative}/{name} 图片无效或尺寸过大");
@@ -148,12 +190,12 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                             result.Warnings.Add($"{relative}/{name} 与已有图片同名，优先 PNG，请移除重复项。");
                             continue;
                         }
-                        var url = ImageUrl(bytes, name);
+                        var url = ResourceUrl(bytes, name);
                         if (next.TryAdd(url, bytes)) budget -= bytes.Length;
                         assets[key] = url;
                     }
                     if (assets.Count > 0 || ini.Length > 0 || css.Length > 0)
-                        folders.Add(new Folder(dir.Name, ini, assets, css));
+                        folders.Add(new Folder(dir.Name, ini, assets, css) { Sounds = sounds });
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -177,7 +219,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                     result.Warnings.Add($"{folder.Name} 子皮肤读取失败，请保存后刷新");
                 }
             }
-            _images = next;
+            _resources = next;
             return result;
         }
     }
@@ -190,8 +232,9 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
     internal string SaveLayout(string folder, bool create, string original, string ini, string images = "") =>
         SaveFile(folder, IniName, create, original, ini, images: images);
 
-    private static string ImageUrl(byte[] bytes, string name) =>
-        $"{Scheme}://{Domain}/{Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()}" + (SkinImage.IsGif(name) ? ".gif" : "");
+    private static string ResourceUrl(byte[] bytes, string name) =>
+        $"{Scheme}://{Domain}/{Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()}" +
+        (name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? ".wav" : SkinImage.IsGif(name) ? ".gif" : "");
 
     private sealed record ImageEdit(string Key, string Original, string Data);
     private Dictionary<string, (byte[] Data, string? Previous)> ReadEdits(string json, string? directory)
@@ -218,7 +261,7 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
                     if (previous != null) throw new InvalidDataException($"{edit.Key} 同时存在 PNG 和 GIF，请先移除重复项。");
                     if (file.Length > SkinImage.Limit) throw new InvalidDataException($"无法覆盖 {file.Name}，请检查文件大小。");
                     previous = file.FullName;
-                    current = ImageUrl(File.ReadAllBytes(previous), file.Name);
+                    current = ResourceUrl(File.ReadAllBytes(previous), file.Name);
                 }
             }
             if (current != edit.Original) throw new InvalidDataException($"磁盘上的 {name} 已变化，请刷新后重新编辑。");
@@ -346,14 +389,14 @@ internal sealed class SkinLibrary(string userDataDir) : ISchemeHandlerFactory
         }
     }
 
-    internal byte[]? FindImage(string url) => _images.GetValueOrDefault(url);
+    internal byte[]? FindImage(string url) => url.EndsWith(".wav", StringComparison.Ordinal) ? null : _resources.GetValueOrDefault(url);
 
     public IResourceHandler Create(IBrowser browser, IFrame frame, string schemeName, IRequest request)
     {
-        if (FindImage(request.Url) is not { } bytes)
+        if (_resources.GetValueOrDefault(request.Url) is not { } bytes)
             return ResourceHandler.ForErrorMessage("Not found", HttpStatusCode.NotFound);
-        // CSS mask 按匿名跨源图片加载。只提供本次扫描已收录的图片。
-        var handler = new ResourceHandler(SkinImage.Mime(request.Url), new MemoryStream(bytes, writable: false), true);
+        // CSS mask 按匿名跨源图片加载。只提供本次扫描已收录的图片和音效。
+        var handler = new ResourceHandler(request.Url.EndsWith(".wav", StringComparison.Ordinal) ? "audio/wav" : SkinImage.Mime(request.Url), new MemoryStream(bytes, writable: false), true);
         handler.Headers["Access-Control-Allow-Origin"] = "*";
         return handler;
     }

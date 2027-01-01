@@ -508,7 +508,7 @@ async function componentResult<T>(call: (api: CefHostApi) => Promise<string>): P
   return result.value
 }
 
-type SkinFolder = { name: string; ini: string; css?: string; assets: Record<string, string> }
+type SkinFolder = { sounds?: Record<string, string>; name: string; ini: string; css?: string; assets: Record<string, string> }
 
 export const host = {
   get skinsAvailable(): boolean {

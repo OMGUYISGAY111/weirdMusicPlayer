@@ -21,6 +21,8 @@ export const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
 const MAX_CONTAINERS = 8
 export const MAX_LAYOUT_SIZE = 4096
 export const PROGRESS_THUMB = { min: 10, ratio: 1.6 } as const
+export const SOUND_FIELDS = { ClickSound: '点击音效', OpenSound: '展开音效', CloseSound: '收起音效' } as const
+export type SoundField = keyof typeof SOUND_FIELDS
 export const DRAWER_PROGRESS = '--mp-drawer'
 
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
@@ -202,6 +204,7 @@ export interface SkinPart extends Box, Typography {
   field?: FormField
   submit?: Submission
   autoOpen?: boolean
+  sounds?: Partial<Record<SoundField, string>>
   visibleWhen?: Condition
   openWhen?: Condition
   when?: Partial<Record<Gesture, Condition>>
@@ -512,6 +515,19 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
         closeDelay: f.numeric(FRAME_FIELDS.closeDelay),
       } : undefined
     if (timing && dynamicClip && frameCount > 1) f.invalid('dynamicclip', '横向帧图不支持动态透明裁切')
+    let sounds: SkinPart['sounds']
+    for (const field of Object.keys(SOUND_FIELDS) as SoundField[]) {
+      const key = field.toLowerCase()
+      const sound = f.values.get(key)?.toLowerCase()
+      if (!sound) continue
+      if (!sound.endsWith('.wav') || !isAssetPath(sound.slice(0, -4))) {
+        if (!warn) f.invalid(key, '请指定 assets/ 下的 WAV 文件')
+        else warn(f.values.at(key) + ' 音效路径无效')
+        continue
+      }
+      sounds ??= {}
+      sounds[field] = sound
+    }
     const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
@@ -535,7 +551,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     if (!canHide(kind) && (page || detailWhen)) f.invalid(page ? 'page' : 'detailwhen', '此图层必须始终可见')
     return {
       ...form,
-      ...typography,
+      ...typography, sounds,
       autoOpen: target ? f.flag('autoopen', false) : undefined,
       parent, clip, states, input, hiddenByOpacity, dynamicClip,
       scope: container?.local ? container.key : container?.scope ?? 'window',

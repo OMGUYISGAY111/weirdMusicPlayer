@@ -74,7 +74,7 @@
 | 29 | 默认启动页面 | `renderer/src/router/index.ts` 的根路由指定默认页面，未知地址回到根路由 | 1 处声明 | ✅ 已收编 |
 | 30 | 皮肤类型与运行时目录 | `renderer/src/skins/types.ts` 定义 `SkinId` 和 `Skin`，`renderer/src/skins/catalog.ts` 的 `isSkinId` 校验存档键，`useSkinCatalog` 统一查找、刷新和回退 | 1 处目录 | ✅ 已收编 |
 | 31 | 皮肤视图分派和插槽透传 | `renderer/src/skins/SkinView.vue` 根据皮肤来源选择视图，`AudioPlayer.vue` 保持控制器和功能面板常驻 | 1 处分派 | ✅ 已收编 |
-| 32 | 外部皮肤文件与图片协议 | `host/SkinLibrary.cs` → `Scan` 和 `Create` 共用当前数据目录的图片快照 | 1 处扫描 | ✅ 已收编 |
+| 32 | 外部皮肤文件与素材协议 | `host/SkinLibrary.cs` → `Scan` 和 `Create` 共用当前数据目录的图片与短音效快照 | 1 处扫描 | ✅ 已收编 |
 | 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 登记固定素材，`assetKeys` 汇总实际目录图片，`parseSkinFolders` 解析配置，`SkinView.vue` 通过 `artwork.ts` 的 `artworkSize` 按素材快照共享尺寸请求，再通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
 | 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
 | 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `PART_DEFINITIONS` 登记组件能力与新建尺寸，滑杆配色复用第 79 项，`parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
@@ -132,6 +132,7 @@
 | 87 | 列表行拖放 | `renderer/src/components/useListDrag.ts` 管理指针捕获、边缘滚动与取消，移动阈值沿用 `skins/gestures.ts` 的 `DRAG_THRESHOLD` | 歌单与图层树共用 | ✅ 已收编 |
 | 87 | B 站分 P 选曲与曲目标识 | `host/Bilibili.cs` 的 `ParseVideo` 按页码选取分 P 信息和音轨，`renderer/src/search/sources.ts` 的 `parts` 和 `remoteTrackId` 处理链接和曲目 ID，`stores/search.ts` 的 `loadParts` 和 `selectPart` 管理结果 | 搜索和链接共用，沿用第 5 项恢复存档 | ✅ 已收编 |
 | 88 | 皮肤缩略图缓存与封面更新 | `renderer/src/skins/thumbnail.ts` 的 `useThumbnail` 按皮肤快照、CSS 开关和当前曲目元信息管理缓存及绘制归属，`components/SkinThumbnailView.vue` 复用 `useSkinPreview` 和 `SkinView` 绘制 PNG 或回退，`host/Program.cs` 启用画布能力 | 设置页和桌面轮播共用 | ✅ 已收编 |
+| 89 | 皮肤交互音效 | `host/SkinLibrary.cs` 的 `IsCue` 校验短 PCM WAV，`skins/layout.ts` 的 `SOUND_FIELDS` 定义音效槽，`skins/useSkinSounds.ts` 按播放器管理音量和解码缓存 | 沿用第 32 项的素材协议 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 
@@ -285,6 +286,8 @@ Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'InstalledFontCol
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const BASE_FIELDS','const MOTION_FIELDS','const STATE_STYLE_FIELDS','function appearanceFields\(','function partColorFields\(','<SkinPropertyInput'
 # 83 设置弹窗移动和尺寸
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function useSettingsWindow\(','<SettingsDialog',':data-resize="edge"'
+# 89 皮肤交互音效
+rg -n 'function useSkinSounds|const SOUND_FIELDS|bool IsCue' renderer/src host
 # 88 皮肤缩略图缓存与封面更新
 rg -n 'function useThumbnail\(|const maxThumbnails =|ctx\.drawElementImage\(|CanvasDrawElement"|function useSkinPreview\(' renderer/src host
 # 87 B 站分 P 选曲与曲目标识

@@ -105,7 +105,7 @@ const skinStyle = computed(() => {
   <component :is="view" :key="skin.id" :player="player"
     :data-mp-css="scope" :data-state="state" :data-muted="String(player.silent)" :data-desktop="String(!!desktop)"
     :class="{ skin: !!scope, 'is-playing': player.playing }"
-    v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout, skinId: skin.id, desktop, editing: props.editing, editKey: props.editKey, preview: props.draftCss !== undefined } : {}"
+    v-bind="skin.kind === 'external' && skin.layout ? { layout: skin.layout, sounds: skin.source?.sounds, skinId: skin.id, desktop, editing: props.editing, editKey: props.editKey, preview: props.draftCss !== undefined } : {}"
     :style="skinStyle" :data-skin-accent="colors?.Accent" :data-skin-assets="Object.keys(artwork).join(' ') || undefined">
     <template v-if="$slots.mode" #mode><slot name="mode" /></template>
     <template v-if="$slots.actions" #actions><slot name="actions" /></template>

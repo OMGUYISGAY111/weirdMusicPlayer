@@ -16,7 +16,7 @@ import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
 import { assetKeys, COLOR_VARIABLES, type SkinAssets } from './external'
-import { FRAME_FIELDS } from './layout'
+import { SOUND_FIELDS, FRAME_FIELDS } from './layout'
 import { numericOutputs, actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
@@ -105,6 +105,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
           return rows
         }),
         entry('OnRowActivate=PickTrack:@item.id,SetMode:repeat-one', '自定义歌曲行 · 选曲并设为单曲循环'),
+        ...Object.entries(SOUND_FIELDS).map(([field, label]) => entry(field + '=assets/cue.wav', label + ' · 5 秒内的 PCM WAV')),
         entry('OnClick=SeekForward:30', '示例 · 单击快进 30 秒'),
         entry(WAIT_DRAWER, '等待上一步的分组动画完成，再执行下一步'),
         entry('OnDoubleClick=ToggleMute', '示例 · 双击切换静音'),
