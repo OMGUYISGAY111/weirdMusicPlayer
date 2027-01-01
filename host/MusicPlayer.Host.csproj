@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>WeirdMusic.ico</ApplicationIcon>
     <ReleaseName>WeirdMusic</ReleaseName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>音乐播放器</Product>
 
     <!-- CefSharp 必须指定具体平台，x64 与当前 CEF 二进制一致 -->
