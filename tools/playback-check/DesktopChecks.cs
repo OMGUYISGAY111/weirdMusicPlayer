@@ -957,6 +957,105 @@ internal static partial class DesktopChecks
             Check(true, "多选连续键盘微调，拖动可整批撤销和重做，保存后播放器和编辑器坐标一致");
             return;
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_HL2") is { Length: > 0 } halfLife)
+        {
+            await Click(".settings-close");
+            await SeedQueue();
+            await Wait("!!document.querySelector('.queue-dock .mp-play:enabled')");
+            await SetUpAudio();
+            await SetUpInputs();
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "HL2")).FullName;
+            var assetsDir = Directory.CreateDirectory(Path.Combine(dir, "assets")).FullName;
+            var iniPath = Path.Combine(dir, "skin.ini");
+            File.Copy(Path.Combine(halfLife, "skin.ini"), iniPath);
+            File.Copy(Path.Combine(halfLife, "background.png"), Path.Combine(dir, "background.png"));
+            foreach (var file in Directory.GetFiles(Path.Combine(halfLife, "assets")))
+                File.Copy(file, Path.Combine(assetsDir, Path.GetFileName(file)));
+            await Js("""
+                window.cues = []
+                const startCue = AudioBufferSourceNode.prototype.start
+                AudioBufferSourceNode.prototype.start = function(...args) {
+                  cues.push(this.buffer.duration)
+                  return startCue.apply(this, args)
+                }
+                window.hlCanvas = key => part('image.'+key)?.querySelector('canvas')
+                window.opened = () => hlCanvas('center')?.width === 185 &&
+                  hlCanvas('center').getContext('2d').getImageData(90,90,1,1).data[3] === 0
+                """);
+            await Menu("settings");
+            await Click(".refresh-skins");
+            await PickSkin("Half-Life 2");
+            await Click(".settings-close");
+            const string shutter = ".queue-dock [data-part=\"toggle.shutter\"] button";
+            await Wait("!!hlCanvas('lid') && !!part('volume')?.querySelector('.mapped')");
+            await Wait("opened()");
+            await Capture("hl2-open", ".queue-dock .layout-canvas");
+            Check(await Js("cues.length >= 3"), "三条开舱音效通过浏览器解码并启动");
+            await Js("""
+                window.hitHL = (x,y) => {
+                  const r = document.querySelector('.queue-dock .layout-canvas').getBoundingClientRect()
+                  return document.elementFromPoint(r.left+x*r.width/339,r.top+y*r.height/300)?.closest('.piece')?.dataset.part
+                }
+                """);
+            Check(await Js("""
+                hitHL(286,51) === 'play' && hitHL(256,76) === 'stop' && hitHL(252,41) === 'next' &&
+                hitHL(289,87) === 'previous' && hitHL(131,287) === 'queue'
+                """), "同一组图片的四块颜色分别命中播放、停止和切歌");
+            async Task ClickAtHL(int x, int y)
+            {
+                var point = (await browser.EvaluateScriptAsync($$"""
+                    (() => {
+                      const r = document.querySelector('.queue-dock .layout-canvas').getBoundingClientRect()
+                      return [Math.round(r.left+{{x}}*r.width/339),Math.round(r.top+{{y}}*r.height/300)].join(',')
+                    })()
+                    """)).Result.ToString()!.Split(',').Select(int.Parse).ToArray();
+                var input = browser.GetBrowser().GetHost();
+                input.SendMouseMoveEvent(point[0], point[1], false, CefEventFlags.None);
+                input.SendMouseClickEvent(point[0], point[1], MouseButtonType.Left, false, 1, CefEventFlags.LeftMouseButton);
+                input.SendMouseClickEvent(point[0], point[1], MouseButtonType.Left, true, 1, CefEventFlags.None);
+                await Task.Delay(200);
+            }
+            await ClickAtHL(286, 51);
+            await Wait("part('progress').querySelector('input').max === '120'");
+            await ClickAtHL(84, 153);
+            await ClickAtHL(203, 187);
+            await Wait("part('progress').querySelector('input').valueAsNumber > 25 && part('volume').querySelector('input').valueAsNumber < 0.35");
+            Check(await Js("part('volume').querySelector('canvas').width === 68 && part('progress').querySelector('canvas').width === 70"),
+                "原版两条曲线可点击，播放和音量按原始帧宽绘制");
+            await Menu("desktop");
+            await Wait("!!document.querySelector('.desktop-bar')", () => form.Desktop.Active);
+            await Wait("opened() && hlCanvas('lid').dataset.desktopFrame === '8'");
+            await Task.Delay(350);
+            await Capture("hl2-desktop", ".queue-dock .layout-canvas");
+            Check(!await InRegion(.03,.04) && !await InRegion(.88,.02) && await InRegion(.43,.51), "桌面开舱后透明角和机械盖移开处穿透");
+            await MouseClick(shutter);
+            // 按合盖动画的实际中间帧反向，避免把系统调度延迟计作动画进度。
+            await Wait("part('image.lid').dataset.slide === '0' && /^[1-7]$/.test(hlCanvas('lid').dataset.desktopFrame)");
+            await MouseClick(shutter);
+            await Wait("part('image.lid').dataset.slide === '1'");
+            await Wait("hlCanvas('lid').dataset.desktopFrame === '8' && opened()");
+            await MouseClick(shutter);
+            await Wait("hlCanvas('outer').getContext('2d').getImageData(96,95,1,1).data[3] > 0 && !opened()");
+            await Task.Delay(900);
+            await Capture("hl2-closed", ".queue-dock .layout-canvas");
+            Check(await InRegion(.88,.02), "快速反向后仍可合舱，桌面点击轮廓跟随机械盖");
+            await MouseClick(shutter);
+            await Wait("opened() && hlCanvas('lid').dataset.desktopFrame === '8'");
+            await Menu("desktop");
+            await Wait("!document.querySelector('.desktop-bar')", () => !form.Desktop.Active);
+            await Click(".queue-dock .settings-btn");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"image.center\"]");
+            await Js("""inputValue('.inspect [name=OpenDelay]', '1880', 'change')""");
+            await Js("""inputValue('.inspect [name=OpenSound]', 'assets/s_trans.wav', 'change')""");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"image.center\"]");
+            await Wait("document.querySelector('.inspect [name=OpenDelay]')?.value === '1880' && document.querySelector('.inspect [name=OpenSound]')?.value === 'assets/s_trans.wav'");
+            Check(true, "编辑器保存并重开保留舱门时序和音效");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_INSTANCES") == "1")
         {
             await Click(".settings-close");

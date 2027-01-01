@@ -6,7 +6,26 @@
 python tools/import-wmp.py "D:/MusicPlayerData/Skins" "Plus! da Vinci.wmz" "Headspace.wmz"
 ```
 
-在设置里刷新皮肤，再选 Da Vinci 或 Headspace。推荐进入桌面模式。工具仅为这两款原包提供固定坐标映射。其他包只把 BMP 按编号转成 PNG，不生成可用布局。脚本不会启动 WMP，也不执行包内 JS。素材版权归原作者，仓库不附带原包。
+在设置里刷新皮肤，再选 Da Vinci、Headspace 或 Half-Life 2。推荐进入桌面模式。工具为这三款原包提供固定坐标映射。其他包只把 BMP 按编号转成 PNG，不生成可用布局。脚本不会启动 WMP，也不执行包内 JS。素材版权归原作者，仓库不附带原包。
+
+## Half-Life 2
+
+```powershell
+python tools/import-wmp.py "D:/MusicPlayerData/Skins" "D:/downloadBrower/Half-Life_2.wmz"
+```
+
+适配含 `hl2_se.wms` 的 The Skins Factory 版本。输出目录为 `WMP Half-Life 2`，显示名为 `Half-Life 2`。主窗口使用原始 339 × 300 坐标。启动后外环、右上盖和中央舱门分段打开，点圆盘上方偏右的小圆钮可以收起或再次展开。编辑器中选择 `Image.outer`、`Image.lid` 和 `Image.center` 可分别调整[开合时序](skin-layout.md#帧动画)与[音效](skin-layout.md#交互音效)。
+
+| 位置 | 操作 |
+| --- | --- |
+| 右上控制区 | 播放或暂停、停止、上一首、下一首共用原包的彩色点击图 |
+| 圆盘左右两条弧线 | 拖动调整进度和音量，分别使用原包的 33 帧和 27 帧序列图 |
+| 中央标志和下方弹出键 | 打开更多和搜索 |
+| 左下方小圆钮 | 静音 |
+| 底部三个按钮 | 切换律动条、打开设置或播放队列 |
+| 右侧三个按钮 | 最小化、打开歌单或关闭 |
+
+移植范围是音频主窗口。原版独立信息窗、视频、均衡器处理和标志脉冲效果未移植。音乐响应和各功能面板使用本播放器的实现。
 
 ## Da Vinci
 
@@ -30,4 +49,12 @@ python tools/import-wmp.py "D:/MusicPlayerData/Skins" "Plus! da Vinci.wmz" "Head
 
 ## 桌面验收
 
-先构建前端，设置 `WMP_SKINS` 为上述导入输出的父目录（含 WMP Da Vinci 和 WMP Headspace）。运行 `dotnet run --project tools/playback-check -c Release -- desktop`。该模式使用独立临时数据、音频测试信号和真实 CEF 窗口，检查原生区域、缩放、鼠标命中和特效切换，将截图写到 `artifacts/ui-check`。不设置该变量时运行原桌面回归。
+先构建前端。Half-Life 2 可用以下命令单独验收。测试将皮肤复制到独立目录，检查三段音效启动、彩色热区、弧形控制、桌面透明轮廓、中途反向和编辑器保存重开。截图保存在 `artifacts/ui-check/hl2-*.png`。
+
+```powershell
+$env:MP_CHECK_HL2 = 'D:/MusicPlayerData/Skins/WMP Half-Life 2'
+try { dotnet run --project tools/playback-check -c Release -- desktop }
+finally { Remove-Item Env:MP_CHECK_HL2 }
+```
+
+测试另外两款时，设置 `WMP_SKINS` 为上述导入输出的父目录（含 WMP Da Vinci 和 WMP Headspace）。运行 `dotnet run --project tools/playback-check -c Release -- desktop`。该模式使用独立临时数据、音频测试信号和真实 CEF 窗口，检查原生区域、缩放、鼠标命中和特效切换，将截图写到 `artifacts/ui-check`。不设置这两个变量时运行原桌面回归。

@@ -62,6 +62,139 @@ class Skin:
                 if not state:
                     self.part(button, x + l, y + t, r - l, b - t, ZIndex=4)
 
+    def half_life(self):
+        """Half-Life 2, The Skins Factory. Fixed names and mainView coordinates only."""
+        assets = self.output / 'assets'
+        assets.mkdir()
+
+        def raw(name):
+            return self.archive.read(self.files[name.lower()])
+
+        def png(name):
+            with Image.open(BytesIO(raw(name + '.png')), formats=['PNG']) as src:
+                if max(src.size) > 4096 or src.width * src.height > 1_000_000:
+                    raise ValueError('PNG 尺寸过大')
+                image = src.convert('RGBA')
+            alpha = bytes(0 if (r, g, b) == MAGENTA else a for r, g, b, a in image.getdata())
+            image.putalpha(Image.frombytes('L', image.size, alpha))
+            return image
+
+        def save(name, image=None):
+            if image is None:
+                image = png(name)
+            image.save(assets / (name + '.png'))
+            return 'assets/' + name + '.png'
+
+        def copy(name):
+            (assets / name).write_bytes(raw(name))
+            return 'assets/' + name
+
+        def animation(name, frames, durations):
+            # Reserve palette entry 255 for transparency, including fully open frames.
+            indexed = []
+            for frame in frames:
+                pal = frame.convert('RGB').quantize(colors=255)
+                pal.putpalette(pal.getpalette() + [0] * (768 - len(pal.getpalette())))
+                pal.paste(255, mask=frame.getchannel('A').point(lambda value: 255 if value < 128 else 0))
+                indexed.append(pal)
+            indexed[0].save(assets / (name + '.gif'), save_all=True, append_images=indexed[1:],
+                            duration=durations, disposal=2, transparency=255, optimize=False)
+            return 'assets/' + name + '.gif'
+
+        # GIFs in the original clear the last frame to reveal the underlying static plate.
+        def center_close():
+            static = png('shutter_static')
+            frames, durations = [], []
+            with Image.open(BytesIO(raw('shutter_close.gif')), formats=['GIF']) as src:
+                if src.size != static.size or src.size != (185, 185) or src.n_frames != 29:
+                    raise ValueError('不支持的舱门动画')
+                for i in range(src.n_frames):
+                    src.seek(i)
+                    frames.append(Image.alpha_composite(static, src.convert('RGBA')))
+                    durations.append(src.info.get('duration', 70))
+            return animation('shutter_close', frames, durations)
+
+        back = Image.new('RGBA', (339, 300))
+        back.alpha_composite(png('main_back'))
+        back.alpha_composite(png('m_meta'), (71, 79))
+        self.start('Half-Life 2', back)
+        self.section('Colors', Accent='#ff7a22', Title='#ff7a22')
+        self.part('Image.glass', 57, 54, 188, 188, Source=save('m_transparency'), ZIndex=10)
+        self.part('Toggle.shutter', 193, 46, 17, 18, Text='机械舱门', AutoOpen=1,
+                  Source=save('m_shutter_no'), ZIndex=30, Radius=0)
+        for name in ('inner1', 'inner2', 'trans', 'outer'):
+            copy('s_' + name + '.wav')
+        # Independent tracks share one toggle. Keep the edges stationary in design space.
+        def track(name, x, y, width, height, z, opening, closing, delay, reverse, sound, back_sound, **fields):
+            self.part('Image.' + name, x, y, width, height, ZIndex=z, Group='shutter', ClosedX=x,
+                      Source=opening, ClosedSource=closing, OpenDelay=delay, CloseDelay=reverse,
+                      OpenSound='assets/s_' + sound + '.wav', CloseSound='assets/s_' + back_sound + '.wav', **fields)
+
+        track('outer', 52, 50, 198, 197, 25, copy('shutter_out_open.gif'), copy('shutter_out_close.gif'),
+              0, 3300, 'outer', 'outer')
+        top = [png(f'shutter_f0{i}') for i in range(1, 10)]
+        if any(im.size != (133, 120) for im in top):
+            raise ValueError('不支持的机械盖尺寸')
+        # Pillow treats a completely empty delta as a new GIF header. Keep a single
+        # opaque backing pixel inside the hinge, already present on the base plate.
+        top[-1].putpixel((12, 35), back.getpixel((218, 35)))
+        track('lid', 206, 0, 133, 120, 20, animation('lid_open', top, 100),
+              animation('lid_close', top[::-1], 100), 1500, 0, 'trans', 'trans', DynamicClip=1)
+        track('center', 59, 56, 185, 185, 8, copy('shutter_open.gif'), center_close(),
+              2300, 800, 'inner2', 'inner1')
+
+        def button(kind, prefix, x, y, color=None, **fields):
+            normal = png(prefix + '_no')
+            if color:
+                fields.update(HitMap=save(prefix + '_map'), HitColor='#' + color)
+            art = dict(Source=save(prefix + '_no', normal), HoverSource=copy(prefix + '_hov.gif'),
+                       PressedSource=save(prefix + '_do'))
+            fields.update({kind + key: value for key, value in art.items()})
+            if kind == 'Play':
+                # The pause button sits inside the blue region of the transport strip.
+                for state, suffix in [('Source', 'no'), ('PressedSource', 'do')]:
+                    image = png('m_trans_' + suffix)
+                    image.alpha_composite(png('m_pause_' + suffix), (29, 4))
+                    fields['Pause' + state] = save('pause_' + suffix, image)
+                with Image.open(BytesIO(raw('m_pause_hov.gif')), formats=['GIF']) as hover:
+                    if hover.size != (57, 54) or hover.n_frames != 4:
+                        raise ValueError('不支持的暂停素材')
+                    frames = []
+                    for i in range(hover.n_frames):
+                        hover.seek(i)
+                        image = normal.copy()
+                        image.alpha_composite(hover.convert('RGBA'), (29, 4))
+                        frames.append(image)
+                    fields['PauseHoverSource'] = animation('pause_hover', frames, 70)
+            if kind == 'Mute':
+                fields.update({'Volume' + k: v for k, v in art.items()})
+            self.part(kind, x, y, *normal.size, ZIndex=5, Radius=0, **fields)
+
+        for kind, color in [('Next', '0000ff'), ('Previous', '0066ff'), ('Stop', '0033ff'), ('Play', '0099ff')]:
+            button(kind, 'm_trans', 229, 23, color)
+        button('Mute', 'm_mute', 40, 189)
+        button('More', 'm_logo', 103, 101, '0000ff', Group='shutter')
+        button('Search', 'm_open', 133, 195, '0000ff', Group='shutter')
+        button('Mode', 'm_win', 120, 239, '0000ff', OnClick='ToggleGroup:scope')
+        button('Settings', 'm_win', 120, 239, '0033ff')
+        button('Queue', 'm_win', 120, 239, '0066ff')
+        button('Minimize', 'm_min', 247, 120, '0000ff')
+        button('Library', 'm_min', 247, 120, '0033ff')
+        button('Close', 'm_min', 247, 120, '0066ff')
+        self.part('Visualizer', 107, 143, 90, 32, Effect='bars', Group='scope', ZIndex=7)
+        for kind, x, y, width, size in [('Title', 83, 80, 139, 10), ('CurrentTime', 76, 95, 47, 8),
+                                        ('Duration', 69, 112, 45, 8)]:
+            self.part(kind, x, y, width, 14, FontSize=size,
+                      FontFamily='Arial' if kind == 'Title' else 'Trebuchet MS', Color='#ff7a22',
+                      ZIndex=6, Align='center', Bold=1, Group='shutter')
+        for kind, name, x, y in [('Progress', 'seek', 67, 127), ('Volume', 'volume', 175, 96)]:
+            strip, positions = png(name), png(name + '_map')
+            count, extra = divmod(strip.width, positions.width)
+            if extra or strip.height != positions.height or not 2 <= count <= 256:
+                raise ValueError('无效的 WMP 序列图 ' + name)
+            self.part(kind, x, y, *positions.size, Group='shutter', ZIndex=6, FrameCount=count,
+                      PositionMap=save(name + '_map', positions), **{kind + 'TrackSource': save(name, strip)})
+
     def davinci(self):
         base = self.bitmap('img_davinci_base_screen')
         for name, x, y in [
@@ -186,7 +319,10 @@ def convert(path, destination):
         out = Path(tmp) / 'skin'
         out.mkdir()
         skin = Skin(archive, out)
-        if 'img_davinci_base_screen.bmp' in skin.files and 'davinci.wms' in skin.files:
+        if {'hl2_se.wms', 'main_back.png', 'shutter_open.gif', 'm_trans_map.png'} <= skin.files.keys():
+            name = 'WMP Half-Life 2'
+            skin.half_life()
+        elif 'img_davinci_base_screen.bmp' in skin.files and 'davinci.wms' in skin.files:
             name = 'WMP Da Vinci'
             skin.davinci()
         elif 'head.bmp' in skin.files and 'headspace.wms' in skin.files:
