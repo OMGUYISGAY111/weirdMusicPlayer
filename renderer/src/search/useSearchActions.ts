@@ -17,9 +17,14 @@ export function useSearchActions() {
   const status = ref('')
   watch([() => search.mode, () => search.searching], () => { status.value = '' })
 
-  function onAdd(item: MediaSearchItem, playlistId: string | null): void {
-    const track = trackFromSearch(item)
-    const result = playlist.addTo(playlistId, track)
+  function onAdd(items: MediaSearchItem[], playlistId: string | null): void {
+    const result = playlist.addTo(playlistId, items.map(trackFromSearch))
+    if (items.length > 1) {
+      const skipped = items.length - result.added
+      status.value = `「${result.playlistName}」新增 ${result.added} 首` + (skipped ? `，已有 ${skipped} 首` : '')
+      return
+    }
+    const item = items[0]!
     status.value = result.existing
       ? `「${result.playlistName}」里已有：${item.title}`
       : `已加入「${result.playlistName}」：${item.title}`

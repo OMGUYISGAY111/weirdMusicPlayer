@@ -4,9 +4,9 @@ import type { MediaSearchItem } from '@/bridge/host'
 import type { PlaylistOption } from '@/playlist/library'
 
 const props = defineProps<{ playlists: readonly PlaylistOption[]; compact?: boolean }>()
-const emit = defineEmits<{ add: [item: MediaSearchItem, playlistId: string | null] }>()
+const emit = defineEmits<{ add: [items: MediaSearchItem[], playlistId: string | null] }>()
 
-const addMenu = shallowRef<{ item: MediaSearchItem; trigger: HTMLElement } | null>(null)
+const addMenu = shallowRef<{ items: MediaSearchItem[]; trigger: HTMLElement } | null>(null)
 const addMenuEl = ref<HTMLElement | null>(null)
 const addMenuStyle = ref<{ left: string; top: string; visibility: 'hidden' | 'visible' }>({
   left: '0px',
@@ -14,7 +14,9 @@ const addMenuStyle = ref<{ left: string; top: string; visibility: 'hidden' | 'vi
   visibility: 'hidden',
 })
 
-async function open(item: MediaSearchItem, event: MouseEvent): Promise<void> {
+async function open(item: MediaSearchItem | MediaSearchItem[], event: MouseEvent): Promise<void> {
+  const items = Array.isArray(item) ? item : [item]
+  if (!items.length) return
   const trigger = event.currentTarget
   if (!(trigger instanceof HTMLElement)) return
   if (addMenu.value?.trigger === trigger) {
@@ -23,7 +25,7 @@ async function open(item: MediaSearchItem, event: MouseEvent): Promise<void> {
   }
   const anchor = trigger.getBoundingClientRect()
   addMenuStyle.value = { left: `${Math.round(anchor.left)}px`, top: `${Math.round(anchor.bottom + 6)}px`, visibility: 'hidden' }
-  addMenu.value = { item, trigger }
+  addMenu.value = { items, trigger }
   await nextTick()
   const box = addMenuEl.value?.getBoundingClientRect()
   if (!box || addMenu.value?.trigger !== trigger) return
@@ -43,7 +45,7 @@ function chooseTarget(playlistId: string | null): void {
   current.trigger.focus({ preventScroll: true })
   addMenu.value = null
   if (current.trigger.isConnected && (playlistId === null || props.playlists.some(p => p.id === playlistId))) {
-    emit('add', current.item, playlistId)
+    emit('add', current.items, playlistId)
   }
 }
 
@@ -93,7 +95,7 @@ defineExpose({ open })
       role="menu"
       aria-label="选择播放列表"
     >
-      <p class="add-menu-title">加入播放列表</p>
+      <p class="add-menu-title">{{ addMenu.items.length > 1 ? '将 ' + addMenu.items.length + ' 首加入播放列表' : '加入播放列表' }}</p>
       <button
         v-for="option in playlists"
         :key="option.id"

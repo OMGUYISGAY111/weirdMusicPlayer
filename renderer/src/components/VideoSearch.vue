@@ -26,7 +26,7 @@ import VideoParts from './VideoParts.vue'
  *   - 「打开」/ 点标题 → 交给宿主用系统浏览器打开（不会把 CEF 窗口导航走）
  *   - 「复制链接」      → 复制视频页地址
  *   - 「立即播放」      → emit('play', item)，由页面决定怎么播
- *   - 「加入列表」      → emit('add', item, playlistId)，组件不依赖列表实现
+ *   - 「加入列表」      → emit('add', items, playlistId)，组件不依赖列表实现
  */
 
 interface Props {
@@ -43,7 +43,7 @@ const emit = defineEmits<{
   /** 用户点了「立即播放」，参数是选中那条视频 */
   play: [item: MediaSearchItem]
   /** 加入列表：第二个参数是目标歌单 id；null 表示「新建一个歌单并加入」 */
-  add: [item: MediaSearchItem, playlistId: string | null]
+  add: [items: MediaSearchItem[], playlistId: string | null]
 }>()
 
 const search = useSearchStore()
@@ -60,7 +60,7 @@ const targetMenu = ref<InstanceType<typeof PlaylistTargetMenu>>()
 
 const actions = {
   play: (item: MediaSearchItem) => emit('play', item),
-  add: (item: MediaSearchItem, event: MouseEvent) => targetMenu.value?.open(item, event),
+  add: (items: MediaSearchItem[], event: MouseEvent) => targetMenu.value?.open(items, event),
   open: openItem,
   copy: copyItem,
 }
@@ -230,7 +230,7 @@ function panelFallback(panel: SearchPanel): string {
   </section>
 
   <PlaylistTargetMenu ref="targetMenu" :compact="compact" :playlists="playlists" :key="search.resultScope"
-    @add="(item, id) => emit('add', item, id)" />
+    @add="(items, id) => emit('add', items, id)" />
 </template>
 
 <style scoped>

@@ -36,7 +36,8 @@ import { host } from '../bridge/host'
 export interface AddToPlaylistResult {
   playlistId: string
   playlistName: string
-  /** 列表里原来就有这首（只更新了标题 / 作者 / 封面） */
+  added: number
+  /** 本次没有新增曲目，仅补全已有条目的元信息 */
   existing: boolean
 }
 
@@ -336,28 +337,30 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * 加进指定歌单。playlistId 为 null 表示「新建一个歌单并加入」，
    * 新建的歌单不会抢走当前选中，也不会影响正在播放的队列。
    */
-  function addTo(playlistId: string | null, track: PlaylistTrack): AddToPlaylistResult {
-    if (playlistId === null) {
-      const record = createRecord(
-        createPlaylistId(),
-        uniqueName(playlists.value.map((entry) => entry.name), '新建列表'),
-        { items: [track] },
-      )
-      persist({ ...library.value, playlists: [...library.value.playlists, record] })
-      return { playlistId: record.id, playlistName: record.name, existing: false }
-    }
-
-    const target = library.value.playlists.find((record) => record.id === playlistId)
+  function addTo(playlistId: string | null, input: PlaylistTrack | PlaylistTrack[]): AddToPlaylistResult {
+    const tracks = Array.isArray(input) ? input : [input]
+    if (!tracks.length) throw new Error('请选择要加入的歌曲')
+    const target = playlistId === null
+      ? createRecord(createPlaylistId(), uniqueName(playlists.value.map(entry => entry.name), '新建列表'))
+      : playlists.value.find(record => record.id === playlistId)
     if (!target) throw new Error('目标播放列表不存在')
-    const existing = target.items.some((item) => item.id === track.id)
-    const items = existing
-      ? target.items.map((item) => item.id === track.id ? mergeTrackMetadata(item, track) : item)
-      : [...target.items, track]
+
+    // 歌单里的已有歌曲保留原位置。整批追加只保存一次，不改变队列和当前歌单。
+    const byId = new Map(target.items.map(track => [track.id, track]))
+    const previousSize = byId.size
+    for (const track of tracks) {
+      const old = byId.get(track.id)
+      byId.set(track.id, old ? mergeTrackMetadata(old, track) : track)
+    }
+    const updated = { ...target, items: [...byId.values()] }
     persist({
       ...library.value,
-      playlists: library.value.playlists.map((record) => record.id === playlistId ? { ...record, items } : record),
+      playlists: playlistId === null
+        ? [...playlists.value, updated]
+        : playlists.value.map(record => record === target ? updated : record),
     })
-    return { playlistId, playlistName: target.name, existing }
+    const added = byId.size - previousSize
+    return { playlistId: target.id, playlistName: target.name, added, existing: added === 0 }
   }
 
   /**

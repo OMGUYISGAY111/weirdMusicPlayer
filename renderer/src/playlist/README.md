@@ -41,7 +41,7 @@
 
 详情页的歌曲行还有「下一首播放」→ `insertNext(track)`：`insertAfterCurrent()` 把这首歌插到**播放队列当前曲目**的下一个位置（队列里已有的移过去、不重复，当前曲目自己不动；没有当前曲目时放最前面），再走同一个 `setItems()` —— 同样不打断播放、也不改任何歌单。
 
-搜索页和播放条的搜索面板共用 `components/SearchResults.vue`。它与皮肤内的搜索结果列表通过 [useSearchActions](../search/useSearchActions.ts) 处理播放和入单。皮肤列表的加号与搜索页共用[目标歌单菜单](../components/PlaylistTargetMenu.vue)，选择已有歌单或新建后才写入。播放条在空队列时也提供搜索入口，搜索不会切换当前页面。
+搜索页和播放条的搜索面板共用 `components/SearchResults.vue`。它与皮肤内的搜索结果列表通过 [useSearchActions](../search/useSearchActions.ts) 处理播放和入单。皮肤列表的加号与搜索页共用[目标歌单菜单](../components/PlaylistTargetMenu.vue)，选择已有歌单或新建后才写入。分 P 多选沿用同一菜单。`playlist.addTo` 接受一首歌或一批曲目，保留已有曲目的位置，按传入顺序追加新曲目，返回 `added` 新增数，整批只保存一次。播放条在空队列时也提供搜索入口，搜索不会切换当前页面。
 
 「加入列表」会弹出目标歌单菜单（搜索页挂到 body，公共搜索面板保留在面板内，皮肤搜索列表挂到播放条以避开列表裁切）：选任意歌单加入，或「＋ 新建列表并加入」（新歌单不会抢走当前播放）。同一首再次加入只补全标题/作者/封面，不会重复。`立即播放`（`playNow`）只进播放队列：没有就插到正在播放的下一首再立刻播，已有就跳过去播，不往任何歌单里加歌、也不切队列来源。
 

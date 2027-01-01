@@ -365,8 +365,31 @@ internal static partial class DesktopChecks
             await Wait("!!document.querySelector('.mp-play[aria-label=暂停]')", () => parts.SelectedCid == 202);
             Check(await Js(partsExpanded), "选中 P1 时点击 P2 播放使用第二段 cid，保持展开");
             await Click(".mp-play[aria-label=暂停]");
-            await Click(first + ".vs-add");
+            await Click(first + "input");
+            Check(await Js("""
+                document.querySelector('.check-all input').indeterminate &&
+                document.querySelector('.part-row.selected') === document.querySelector('.part-row:nth-child(2)')
+                """), "部分勾选不改变当前分 P");
+            await Click(".check-all input");
+            await Js("""
+                window.libraryWrites = 0
+                window.queueBeforeBatch = localStorage.getItem('music-player.queue.v1')
+                const originalSet = Storage.prototype.setItem
+                Storage.prototype.setItem = function (key, value) {
+                  if (key === 'music-player.playlists.v2') window.libraryWrites++
+                  return originalSet.call(this, key, value)
+                }
+                """);
+            await Click(".batch-add");
             await Click(".add-menu-item");
+            Check(await Js(partsExpanded) && await Js("""
+                document.querySelectorAll('.part-row input:checked').length === 2 &&
+                document.querySelector('.results .hint').textContent.includes('新增 1 首，已有 1 首') &&
+                window.libraryWrites === 1 && window.queueBeforeBatch === localStorage.getItem('music-player.queue.v1')
+                """), "全选加入已有列表只保存一次，保留勾选，跳过重复且不改队列");
+            await Click(".check-all input");
+            Check(await Js("document.querySelector('.batch-add').disabled && !document.querySelector('.part-row input:checked')"),
+                "取消全选后禁用批量操作");
             await Click(".parts-toggle");
             await Wait("!document.querySelector('.parts-list') && !!document.querySelector('.vs-item .vs-play')");
             await Click(".parts-toggle");
@@ -381,7 +404,26 @@ internal static partial class DesktopChecks
             await Wait("document.querySelector('.vs-link-summary')?.textContent.includes('P2 · 第二段')");
             await Click(".parts-toggle");
             await Wait(partsExpanded);
+            await Click(second + "input");
+            await Click(first + "input");
             await Capture("parts-actions", ".vs-panel");
+            await Click(".batch-add");
+            await Click(".add-menu-new");
+            Check(await Js(partsExpanded) && await Js("""
+                (() => {
+                  const library = JSON.parse(localStorage.getItem('music-player.playlists.v2'))
+                  const items = library.playlists[1]?.items
+                  return library.playlists.length === 2 && items?.length === 2 &&
+                    items[0].source.url.endsWith('?t=30&p=1') && items[1].source.url.endsWith('?t=30&p=2') &&
+                    items[0].title.includes('第一段') && items[1].title.includes('第二段') &&
+                    document.querySelector('.vs-link-summary').textContent.includes('P2 · 第二段') &&
+                    library.activeId === library.playlists[0].id && window.libraryWrites === 2
+                })()
+                """), "倒序勾选后一次新建一个歌单，按原顺序加入并保留链接参数、当前歌单和分 P");
+            await Click(".batch-add");
+            await Click(".add-menu-item:nth-of-type(2)");
+            Check(await Js("window.libraryWrites === 2 && document.querySelector('.results .hint').textContent.includes('新增 0 首，已有 2 首')"),
+                "重复提交不增加曲目或重复写入");
             await Js("window.hostApi.openExternalUrl = async url => { window.openedPart = url }");
             await Click(first + ".vs-open");
             Check(parts.Lookups == 2 && await Js(partsExpanded) && await Js("""
