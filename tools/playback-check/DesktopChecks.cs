@@ -844,6 +844,76 @@ internal static partial class DesktopChecks
                 "固定播放操作没有删除入口");
             return;
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_MULTI_MOVE") == "1")
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "多选移动")).FullName;
+            var path = Path.Combine(dir, "skin.ini");
+            File.WriteAllText(path, """
+                [Window]
+                Width=600
+                Height=250
+                [Play]
+                X=500
+                Y=15
+                [Shape.a]
+                X=40
+                Y=40
+                Width=60
+                Height=60
+                [Container.group]
+                X=200
+                Y=40
+                Width=120
+                Height=120
+                [Shape.b]
+                Parent=group
+                X=20
+                Y=20
+                Width=40
+                Height=40
+                """);
+            await Click(".refresh-skins");
+            await PickSkin("多选移动");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"shape.a\"]");
+            await Js("""
+                for (const name of ['container.group','shape.b']) {
+                  document.querySelector('[data-layer="' + name + '"]').dispatchEvent(new MouseEvent('click', {ctrlKey:true, bubbles:true}))
+                }
+                window.offsets = (root, dx, dy) => {
+                  const canvas = document.querySelector(root + ' .layout-player')?.getBoundingClientRect()
+                  if (!canvas?.width) return false
+                  return [['shape.a',40,40],['container.group',200,40],['shape.b',220,60],['play',500,15]].every(([key,x,y]) => {
+                    const el = document.querySelector(root + ' .piece[data-part="' + key + '"]')?.getBoundingClientRect()
+                    return el && Math.abs((el.left-canvas.left)*600/canvas.width-x-(key==='play'?0:dx)) < .2 &&
+                      Math.abs((el.top-canvas.top)*250/canvas.height-y-(key==='play'?0:dy)) < .2
+                  })
+                }
+                """);
+            const string multi = "document.querySelectorAll('.design .selection.secondary').length === 2";
+            await Wait(multi + " && offsets('.design',0,0)");
+            var factor = Convert.ToDouble((await browser.EvaluateScriptAsync("document.querySelector('.design').getBoundingClientRect().width / 600")).Result);
+            await MouseClick(".design [data-part=\"shape.a\"]", (int)Math.Round(40 * factor), (int)Math.Round(20 * factor));
+            await Wait(multi + " && offsets('.design',40,20)");
+            Check(true, "从次选图层拖动，父子和同组选区位移一致，未选图层不动");
+            await Js("""
+                for (const shiftKey of [true, false])
+                  document.querySelector('.design').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown',shiftKey,bubbles:true}))
+                """);
+            await Wait(multi + " && offsets('.design',40,31)");
+            await Click(".layout-editor .undo");
+            await Click(".layout-editor .undo");
+            await Wait("offsets('.design',40,20)");
+            await Click(".layout-editor .undo");
+            await Wait("offsets('.design',0,0)");
+            await Click(".layout-editor .redo");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor') && offsets('.queue-dock',40,20)");
+            await Click(".edit-layout");
+            await Wait("offsets('.design',40,20)");
+            Check(true, "多选连续键盘微调，拖动可整批撤销和重做，保存后播放器和编辑器坐标一致");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_INSTANCES") == "1")
         {
             await Click(".settings-close");

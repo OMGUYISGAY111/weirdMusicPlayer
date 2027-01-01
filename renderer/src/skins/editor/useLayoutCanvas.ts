@@ -1,7 +1,7 @@
 import { computed, nextTick, ref, shallowRef, type Ref } from 'vue'
 import { DRAG_THRESHOLD } from '../gestures'
 import type { SkinPart } from '../layout'
-import { dragBox, dragCanvas, editSection, placePart, type Handle } from '../layoutEdit'
+import { dragBox, dragCanvas, editSection, placePart, selectionRoots, type Handle } from '../layoutEdit'
 import { ancestors, canvasBox, parentKey } from '../layoutGeometry'
 import { resolveState, statePosition } from '../states'
 import type { SkinPlayer } from '../usePlayer'
@@ -47,7 +47,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
   extra: Readonly<Ref<string[]>>
   saving: Readonly<Ref<boolean>>
   select(key: string, event?: MouseEvent): void
-  change(text: string, key?: string): boolean
+  change(text: string, key?: string | null): boolean
 }) {
   const { doc, layout, message, beginEdit, previewEdit, finishEdit } = draft
   const { board, frame, items, item, extra, saving, select, change } = editor
@@ -58,7 +58,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
   const zoom = ref(0)
 
   const hotspotKey = ref('')
-  const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; clickKey?: string; handle: Handle; anchor: Anchor; targets?: ReturnType<typeof alignmentTargets> }>()
+  const drag = shallowRef<{ id: number; x: number; y: number; factor: number; moving: SkinPart[]; clickKey?: string; handle: Handle; anchor: Anchor; targets?: ReturnType<typeof alignmentTargets> }>()
   const drawing = ref<{ id: number; x: number; y: number; endX: number; endY: number }>()
   const interacting = computed(() => !!drag.value || !!drawing.value)
   const drawnBox = computed(() => {
@@ -85,11 +85,17 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     return boxStyle(displayBox(part), layout.value!)
   }
 
-  // 在按下时固定参考层，不将随容器一起移动的后代当成目标。
-  function alignmentTargets(part: SkinPart) {
+  function movingRoots(current: SkinPart) {
+    if (!extra.value.length) return [current]
+    return selectionRoots(items.value, [current, ...items.value.filter(p => extra.value.includes(p.key))])
+  }
+
+  // 在按下时固定参考层，不将随选区一起移动的层当成目标。
+  function alignmentTargets(moving: SkinPart[]) {
+    const part = moving[0]
     const visible = new Set(Array.from(frame.value!.querySelectorAll<HTMLElement>('.piece:not(.off-level)'))
       .filter(el => el.getClientRects().length).map(el => el.dataset.part))
-    const boxes = items.value.filter(p => p !== part && visible.has(p.key) && !ancestors(items.value, p).includes(part))
+    const boxes = items.value.filter(p => visible.has(p.key) && !moving.includes(p) && !ancestors(items.value, p).some(a => moving.includes(a)))
       .map(displayBox)
     boxes.push({ x: 0, y: 0, width: layout.value!.width, height: layout.value!.height })
     const origin = displayBox(part)
@@ -108,7 +114,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
   }
 
   // 拖画布时锁定开始时的比例，松手后再恢复适应窗口。
-  const viewScale = computed(() => drag.value && !drag.value.part ? 1 / drag.value.factor : zoom.value)
+  const viewScale = computed(() => drag.value && !drag.value.moving.length ? 1 / drag.value.factor : zoom.value)
   function keepAnchor(anchor: Anchor) {
     void nextTick(() => {
       if (!board.value || !frame.value || !viewScale.value) return
@@ -166,6 +172,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     const target = event.target as HTMLElement
     const handle = target.dataset.handle as Handle | undefined
     let clickKey: string | undefined
+    let moving: SkinPart[] = []
     if (!handle) {
       const key = target.closest<HTMLElement>('.piece')?.dataset.part ?? 'window'
       if (event.ctrlKey || event.metaKey || event.shiftKey) return select(key, event)
@@ -173,8 +180,16 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
       const hit = items.value.find(p => p.key === key)
       const current = item.value
       const index = current ? stack.indexOf(current.key) : -1
+      if (current && extra.value.length && hit) {
+        const roots = movingRoots(current)
+        const anchor = [hit, ...ancestors(items.value, hit)].find(p => roots.includes(p))
+          ?? roots.find(p => stack.includes(p.key))
+        if (anchor) moving = [anchor, ...roots.filter(p => p !== anchor)]
+      }
       // 即便上面盖着别的图层，拖动仍操作已选层。只有原地单击才向下轮选。
-      if (current && !extra.value.length && hit && (index >= 0 || ancestors(items.value, hit).includes(current))) {
+      if (moving.length) {
+        clickKey = key
+      } else if (current && !extra.value.length && hit && (index >= 0 || ancestors(items.value, hit).includes(current))) {
         const repeat = previous?.key === current.key && Math.hypot(previous.x - event.clientX, previous.y - event.clientY) <= DRAG_THRESHOLD
         const next = repeat && index >= 0 ? stack[(index + 1) % stack.length] : key
         if (stack.length > 1 || next !== current.key) clickKey = next
@@ -190,9 +205,10 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     const y = handle?.includes('n') ? 1 : 0
     frame.value.setPointerCapture(event.pointerId)
     beginEdit()
+    if (!moving.length && item.value) moving = [item.value]
     drag.value = { id: event.pointerId, x: event.clientX, y: event.clientY, handle: handle ?? 'move',
-      factor: doc.value.layout.width / rect.width, part: item.value, clickKey,
-      targets: item.value && alignmentTargets(item.value),
+      factor: doc.value.layout.width / rect.width, moving, clickKey,
+      targets: moving.length ? alignmentTargets(moving) : undefined,
       anchor: { x, y, clientX: rect.left + x * rect.width, clientY: rect.top + y * rect.height } }
     if (!item.value) keepAnchor(drag.value.anchor)
   }
@@ -213,20 +229,25 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     const step = stepFor(event)
     guides.value = {}
     previewEdit(start => {
-      if (!d.part || !d.targets) return dragCanvas(start, d.handle, dx, dy, step)
-      let box = dragBox(start.layout, d.part, d.handle, dx, dy, step, stretch.value)
+      if (!d.targets) return dragCanvas(start, d.handle, dx, dy, step)
+      const part = d.moving[0]
+      let box = dragBox(start.layout, d.moving, d.handle, dx, dy, step, stretch.value)
       if (!event.altKey) {
         const tolerance = snap.value ? 0 : 2 * d.factor
         const { x, y } = alignBox(box, d.handle, d.targets, dx ? tolerance : 0, dy ? tolerance : 0)
-        if (x.delta || y.delta) box = dragBox(start.layout, { ...d.part, ...box }, d.handle, x.delta, y.delta, 0, stretch.value)
+        if (x.delta || y.delta) {
+          box = d.handle === 'move'
+            ? dragBox(start.layout, d.moving, 'move', box.x - part.x + x.delta, box.y - part.y + y.delta, 0)
+            : dragBox(start.layout, { ...part, ...box }, d.handle, x.delta, y.delta, 0, stretch.value)
+        }
         // 再核对边界夹紧后的实际落点。
         const actual = alignBox(box, d.handle, d.targets, 1e-6, 1e-6)
         guides.value = { x: actual.x.line, y: actual.y.line }
       }
-      return placePart(start, d.part, box, stretch.value)
+      return placePart(start, d.moving, box, stretch.value)
     })
     if (message.value) guides.value = {}
-    if (!d.part) keepAnchor(d.anchor)
+    if (!d.moving.length) keepAnchor(d.anchor)
   }
   function finish(cancel = false, event?: PointerEvent) {
     if (event && event.pointerId !== (drawing.value ?? drag.value)?.id) return
@@ -260,7 +281,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
       select(d.clickKey)
       lastClick = { x: d.x, y: d.y, key: d.clickKey }
     }
-    if (!d.part && cancel) keepAnchor(d.anchor)
+    if (!d.moving.length && cancel) keepAnchor(d.anchor)
     if (frame.value?.hasPointerCapture(d.id)) frame.value.releasePointerCapture(d.id)
   }
 
@@ -273,7 +294,9 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     const dy = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0
     if (!dx && !dy) return
     event.preventDefault()
-    change(placePart(doc.value!, p, dragBox(layout.value!, p, 'move', dx, dy, 1)))
+    const moving = movingRoots(p)
+    const box = dragBox(layout.value!, moving, 'move', dx, dy, 1)
+    change(placePart(doc.value!, moving, box), null)
   }
 
   return {

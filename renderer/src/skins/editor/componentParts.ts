@@ -6,7 +6,7 @@ import { INPUT_MODES } from '../continuous'
 import { actionFeature, EVENTS, numericOutputs, type Gesture } from '../interactions'
 import type { FeatureMap } from '@/features/registry'
 import { isLayoutFeature, PART_DEFINITIONS, hasTypography, appearanceFields, partColorFields, imageFields, layerImage, type ImageField, type SkinPart } from '../layout'
-import { editSection, layoutDocument, newLayerKey, type LayoutDocument } from '../layoutEdit'
+import { editSection, layoutDocument, newLayerKey, selectionRoots, type LayoutDocument } from '../layoutEdit'
 import { ancestors, parentName } from '../layoutGeometry'
 import { exposures, componentProviders, providedBy, type Entry } from '../components'
 import { TASKS } from '../../features/tasks'
@@ -16,7 +16,7 @@ import { FORM_FIELDS } from '../forms'
 export function groupSelection(doc: LayoutDocument, keys: string[]) {
   const { items } = doc.layout
   const selected = new Set(keys)
-  const roots = items.filter(p => selected.has(p.key) && !ancestors(items, p).some(a => selected.has(a.key)))
+  const roots = selectionRoots(items, items.filter(p => selected.has(p.key)))
   if (!roots.length) throw Error('请先选择图层')
   if (roots.some(p => p.parent !== roots[0].parent)) throw Error('请选择同一父容器内的图层')
   const members = items.filter(p => roots.includes(p) || ancestors(items, p).some(a => roots.includes(a)))

@@ -232,10 +232,11 @@ const { cursor: numberCursor, start: startNumberDrag } = useNumberDrag(draft, pr
 const busy = computed(() => !!numberCursor.value || saving.value || reading.value || catalog.scanning || interacting.value)
 const canSave = computed(() => hasChanges.value && !!folder.value.trim() && host.canSaveSkinLayout && !busy.value)
 onMounted(() => dialog.value?.focus())
-function change(text: string, key = selected.value, pictures = edits.value) {
+// 方向键微调传入 null，保留多选以便连续移动。
+function change(text: string, key: string | null = selected.value, pictures = edits.value) {
   if (saving.value) return false
   rejected.value = !apply(text, pictures)
-  if (!rejected.value) select(layout.value!.items.some(p => p.key === key) ? key : 'window')
+  if (!rejected.value && key !== null) select(layout.value!.items.some(p => p.key === key) ? key : 'window')
   return !rejected.value
 }
 function history(redo = false) {
@@ -581,7 +582,8 @@ defineExpose({ requestClose })
             @click="deleteSelection">{{ extra.length ? '删除所选 ' + chosen.length + ' 层' : '删除' }}</button>
         </div>
         <code>[{{ doc.sections.get(selected)?.header }}]</code>
-        <p v-if="item?.kind === 'container' && !extra.length" class="drag-tip">拖动内部可整体移动，单击可选中子层。</p>
+        <p v-if="extra.length" class="drag-tip">已选 {{ chosen.length }} 层，拖动任一选中层或按方向键一起移动。按住 Shift + 方向键移动 10 像素。</p>
+        <p v-else-if="item?.kind === 'container'" class="drag-tip">拖动内部可整体移动，单击可选中子层。</p>
         <section v-if="item && hasTypography(item)" :key="item.key" class="fields typography" @pointerdown="!busy && startNumberDrag($event)">
           <strong class="full">文字样式</strong>
           <div v-for="f in FONT_FIELDS" :key="f.key" class="property" :class="{ full: f.type === 'font' }" :title="f.hint">

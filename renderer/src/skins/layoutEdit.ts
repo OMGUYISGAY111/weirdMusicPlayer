@@ -185,18 +185,35 @@ export function dragCanvas(doc: LayoutDocument, handle: Handle, dx: number, dy: 
   return editSection(doc, 'window', changes)
 }
 
-export function dragBox(canvas: SkinLayout, item: SkinPart, handle: Handle, dx: number, dy: number, step: number, stretch = false) {
+// 已选父层负责移动整个子树，子层的局部坐标不需要再次修改。
+export function selectionRoots(items: SkinPart[], selected: SkinPart[]) {
+  return selected.filter(p => !ancestors(items, p).some(a => selected.includes(a)))
+}
+
+// 多选平移时首层为吸附锚点，其他层共用它的实际位移。
+export function dragBox(canvas: SkinLayout, selection: SkinPart | SkinPart[], handle: Handle, dx: number, dy: number, step: number, stretch = false) {
+  const moving = Array.isArray(selection) ? selection : [selection]
+  const item = moving[0]
   const snap = (value: number, delta: number, min: number, max: number) =>
     snapEdge(value, delta, step, min, max)
   const { x, y, width, height } = item
+  if (handle === 'move') {
+    // 只将拖动的锚点吸附一次。各层可能有不同的父级，允许的位移取交集。
+    let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity
+    for (const part of moving) {
+      const parent = part.parent ? canvas.items.find(p => p.key === part.parent) : undefined
+      const area = parent ?? canvas
+      const crop = allowsOverflow(parent, part.kind)
+      left = Math.max(left, (crop ? -part.width : 0) - part.x)
+      top = Math.max(top, (crop ? -part.height : 0) - part.y)
+      right = Math.min(right, area.width - (crop ? 0 : part.width) - part.x)
+      bottom = Math.min(bottom, area.height - (crop ? 0 : part.height) - part.y)
+    }
+    return { x: snap(x, dx, x + left, x + right), y: snap(y, dy, y + top, y + bottom), width, height }
+  }
   const parent = item.parent ? canvas.items.find(p => p.key === item.parent) : undefined
   const area = parent ?? canvas
   const crop = allowsOverflow(parent, item.kind)
-  const minX = crop ? -width : 0, minY = crop ? -height : 0
-  if (handle === 'move') {
-    return { x: snap(x, dx, minX, crop ? area.width : area.width - width),
-      y: snap(y, dy, minY, crop ? area.height : area.height - height), width, height }
-  }
   const children = !(stretch && item.kind === 'container') && canHaveChildren(item) && !item.clip
     ? canvas.items.filter(p => p.parent === item.key).map(p => partExtent(p)) : []
   const minW = Math.max(1, ...children.map(p => p.width))
@@ -219,8 +236,7 @@ export function reparent(doc: LayoutDocument, selection: SkinPart | SkinPart[], 
   const moving = Array.isArray(selection) ? selection : [selection]
   const { items } = doc.layout
   if (!canReparent(items, moving, parent)) return doc.text
-  // 已选父层负责移动整个子树，子层的局部坐标不需要再次修改。
-  const roots = moving.filter(p => !ancestors(items, p).some(a => moving.includes(a)))
+  const roots = selectionRoots(items, moving)
   if (roots.every(p => p.parent === parent?.key)) return doc.text
   const area = parent ?? doc.layout
   const origin = parent ? canvasBox(items, parent) : { x: 0, y: 0 }
@@ -317,7 +333,7 @@ function patchLayers(doc: LayoutDocument, patches: Map<SkinPart, Changes>) {
   return lines.join('')
 }
 
-export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<typeof dragBox>, stretch = false) {
+function placementChanges(doc: LayoutDocument, item: SkinPart, box: ReturnType<typeof dragBox>) {
   const changes: Changes = {}
   for (const key of ['x', 'y', 'width', 'height'] as const) {
     if (Math.abs(box[key] - item[key]) > 1e-7) changes[key] = +box[key].toFixed(4)
@@ -325,6 +341,16 @@ export function placePart(doc: LayoutDocument, item: SkinPart, box: ReturnType<t
   // 省略宽度的文字和进度默认占满剩余空间。平移时固定原宽度。
   if (changes.x !== undefined && changes.width === undefined && !doc.sections.get(item.key)?.entries.has('width'))
     changes.width = item.width
+  return changes
+}
+
+export function placePart(doc: LayoutDocument, selection: SkinPart | SkinPart[], box: ReturnType<typeof dragBox>, stretch = false) {
+  const item = Array.isArray(selection) ? selection[0] : selection
+  if (Array.isArray(selection) && selection.length > 1) {
+    const dx = box.x - item.x, dy = box.y - item.y
+    return patchLayers(doc, new Map(selection.map(p => [p, placementChanges(doc, p, { ...p, x: p.x + dx, y: p.y + dy })])))
+  }
+  const changes = placementChanges(doc, item, box)
   if (stretch && item.kind === 'container' && (box.width !== item.width || box.height !== item.height) &&
     box.width >= 1 && box.height >= 1) return stretchContainer(doc, item, changes, box.width, box.height)
   return editSection(doc, item.key, changes)
