@@ -36,6 +36,7 @@ import { TASKS } from '@/features/tasks'
 import SkinInputEditor from './skin-editor/SkinInputEditor.vue'
 import SkinStateEditor from './skin-editor/SkinStateEditor.vue'
 import SkinBindingEditor from './skin-editor/SkinBindingEditor.vue'
+import SkinFrameEditor from './skin-editor/SkinFrameEditor.vue'
 import { supportsRows } from '@/skins/queueRows'
 import SkinLocalEditor from './skin-editor/SkinLocalEditor.vue'
 import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
@@ -642,6 +643,7 @@ defineExpose({ requestClose })
         <SkinStateEditor :load-fonts="loadFonts" v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"
           :item="item" :layout="layout" :player="player" :assets="assets" :edits="edits" :preview="frame"
           @patch="patchLayer" @simulate="simulate" @choose="chooseImage" @reading="reading = $event" @error="message = $event" />
+        <SkinFrameEditor v-if="item && (slider || item.kind === 'image' && item.closed)" :key="'frames-' + item.key" :item="item" @patch="patchLayer" />
         <SkinBindingEditor v-if="item && canAnimate(item.kind)" :key="item.key" :item="item" :player="player" @patch="patchLayer" />
         <div v-if="item?.kind === 'label'" class="fields text-binding">
           <label class="full">文本来源
@@ -741,6 +743,10 @@ defineExpose({ requestClose })
               <option value="">常显</option>
               <option v-for="group in groups" :key="group" :value="group">{{ group }}</option>
             </select></label>
+            <label v-if="item.target" class="full">
+              <input type="checkbox" name="autoOpen" :checked="item.autoOpen"
+                @change="change(editSection(doc, selected, { AutoOpen: item.autoOpen ? 0 : 1 }))" />加载后自动展开
+            </label>
             <template v-if="item.target || item.group">
               <p v-if="layout.split && !item.parent" class="full">独立表面的滑动需要先开启画布的「按背景裁切」。</p>
               <template v-else>

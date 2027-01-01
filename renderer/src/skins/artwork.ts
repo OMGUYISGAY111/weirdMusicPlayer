@@ -54,6 +54,22 @@ export async function decodeArtwork(url: string, mask = false) {
   return image
 }
 
+// 横向等宽 PNG 帧图。先验证尺寸，错误时保留原画布供轨道回退。
+export function drawStripFrame(ctx: CanvasRenderingContext2D, image: HTMLImageElement, count: number, index: number) {
+  const width = image.naturalWidth / count, height = image.naturalHeight
+  if (!width || !height || !Number.isInteger(width) || index < 0 || index >= count) return false
+  const el = ctx.canvas
+  if (el.width !== width || el.height !== height) {
+    el.width = width
+    el.height = height
+  }
+  ctx.save()
+  ctx.globalCompositeOperation = 'copy'
+  ctx.drawImage(image, index * width, 0, width, height, 0, 0, width, height)
+  ctx.restore()
+  return true
+}
+
 // 目录中的同一份素材会同时用于播放器和多个预览。共享尺寸请求，不长期持有解码位图。
 const assetSizes = new WeakMap<SkinAssets, Map<string, Promise<{ width: number; height: number }>>>()
 export function artworkSize(assets: SkinAssets, key: string, url: string) {
@@ -106,6 +122,35 @@ export async function gifBlob(url: string, signal?: AbortSignal) {
 
 export async function gifData(url: string) {
   return dataUrl(await gifBlob(url))
+}
+
+// 动态裁切与开合动画共用解码器和帧时长，计时由各自的播放方式决定。
+export async function openGif(url: string, signal: AbortSignal) {
+  if (typeof ImageDecoder === 'undefined') throw Error('不支持 GIF 帧解码')
+  const blob = inlineArtwork(url) && isGif(url) ? await (await fetch(url, { signal })).blob() : await gifBlob(url, signal)
+  const data = await blob.arrayBuffer()
+  signal.throwIfAborted()
+  const decoder = new ImageDecoder({ data, type: blob.type })
+  signal.addEventListener('abort', () => decoder.close(), { once: true })
+  await decoder.tracks.ready
+  const track = decoder.tracks.selectedTrack
+  if (!track?.frameCount) throw Error('GIF 没有可用帧')
+  async function draw(ctx: CanvasRenderingContext2D, index: number, current = () => true) {
+    const { image } = await decoder.decode({ frameIndex: index })
+    try {
+      if (signal.aborted || !current()) return
+      const el = ctx.canvas
+      if (el.width !== image.displayWidth || el.height !== image.displayHeight) {
+        el.width = image.displayWidth
+        el.height = image.displayHeight
+      }
+      ctx.globalCompositeOperation = 'copy'
+      ctx.drawImage(image, 0, 0)
+      const ms = (image.duration ?? 0) / 1000
+      return ms < 20 ? 100 : ms
+    } finally { image.close() }
+  }
+  return { frameCount: track.frameCount, repetitionCount: track.repetitionCount, draw }
 }
 
 export async function readArtwork(file: File, pngOnly = false) {

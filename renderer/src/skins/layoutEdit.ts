@@ -368,6 +368,7 @@ export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
   if (item.inline) return []
   const { kind } = item
   const slots = [...(PART_DEFINITIONS[kind].images ?? [])]
+  if (kind === 'image' && item.closed) slots.push(['closedSource', '收起动画'])
   if (item.input?.mode === 'Map') slots.push(positionMapSlot)
   if (item.hitMap) slots.push(hitMapSlot)
   if (item.hotspot) return slots.filter(([field]) => pngMapSlot(field))

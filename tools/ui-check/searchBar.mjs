@@ -144,7 +144,7 @@ async function run() {
   if (args.includes('--updates') && !CHROME) throw new Error('更新测试需要 --chrome 创建临时配置');
   if (args.includes('--skin-canvas') && !CHROME) throw new Error('画布测试需要 --chrome 创建临时配置');
   if (args.includes('--compact') && !CHROME) throw new Error('紧凑模式测试需要 --chrome 创建临时配置');
-  if (['--skin-components', '--skin-forms', '--skin-local', '--skin-lists', '--skin-inputs', '--skin-states', '--skin-lifecycle', '--skin-actions', '--skin-rows', '--skin-sources', '--skin-bindings', '--skin-samples', '--position-map', '--skin-motion', '--skin-containers'].some(flag => args.includes(flag)) && !CHROME) throw new Error('示例测试需要 --chrome 创建临时配置');
+  if (['--skin-components', '--skin-forms', '--skin-local', '--skin-lists', '--skin-inputs', '--skin-states', '--skin-lifecycle', '--skin-actions', '--skin-rows', '--skin-sources', '--skin-bindings', '--skin-samples', '--position-map', '--position-frames', '--skin-motion', '--skin-containers'].some(flag => args.includes(flag)) && !CHROME) throw new Error('示例测试需要 --chrome 创建临时配置');
   if (CHROME) {
     if (!existsSync(CHROME)) throw new Error(`找不到浏览器：${CHROME}`);
     profile = mkdtempSync(join(tmpdir(), 'musicplayer-ui-check-'));
@@ -236,6 +236,11 @@ async function run() {
   if (args.includes('--skin-bindings')) {
     const { checkSkinBindings } = await import('./skinBindings.mjs');
     try { await checkSkinBindings(page, check); } finally { page.close(); }
+    return;
+  }
+  if (args.includes('--position-frames')) {
+    const { checkPositionMapFrames } = await import('./positionMapFrames.mjs');
+    try { await checkPositionMapFrames(page, check); } finally { page.close(); }
     return;
   }
   if (args.includes('--position-map')) {

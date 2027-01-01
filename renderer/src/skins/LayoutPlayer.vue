@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, type CSSProperties } from 'vue'
+import { computed, inject, ref, watch, type CSSProperties } from 'vue'
 import { fontStack, resolvedTypography } from './typography'
 import { formDisabled } from './forms'
 import FormControl from './FormControl.vue'
@@ -16,6 +16,7 @@ import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, showVol
 import { musicFrameKey, resolvePose } from './bindings'
 import LayoutLayer from './LayoutLayer.vue'
 import DynamicGif from './DynamicGif.vue'
+import GroupAnimation from './GroupAnimation.vue'
 import PlayerTransport from './PlayerTransport.vue'
 import { useProgress } from './useProgress'
 import PositionMap from './PositionMap.vue'
@@ -44,6 +45,16 @@ const instance = useLayoutState(props)
 const { local, cycle, sites } = instance
 const groups = useLayoutGroups(props, canvas)
 const { expanded, drawerEvents, dragging, fold, drawerGroups, grabDrawer, groupProgress, isClosed, toggle } = groups
+// 等首批图片挂载后再打开，让各轨从闭合帧开始。编辑和缩略图不触发自动开合。
+watch(() => props.layout, (layout, _, cleanup) => {
+  if (props.editing || props.preview) return
+  const targets = layout.items.filter(p => p.autoOpen && p.target)
+  if (!targets.length) return
+  function open() { for (const item of targets) toggle(item.target!, true) }
+  if (Object.keys(art.value).length || !layout.items.some(p => p.frameMs))
+    open()
+  else cleanup(watch(art, open, { once: true, flush: 'post' }))
+}, { immediate: true, flush: 'post' })
 useLayoutLifecycle(props, groups, () => cycle(1))
 const { gestures, layerActions, stop, rowAction, submitted } = useLayoutActions(props, instance, groups, ratio)
 
@@ -123,6 +134,9 @@ function pose(item: SkinPart, state: StateValues): CSSProperties {
   }
 }
 
+function heldOpen(item: SkinPart) {
+  return !!item.openWhen && matchesCondition(item.openWhen, props.player)
+}
 const placed = computed(() => props.layout.items.map(item => {
   const state = resolveState(item, props.player).values
   const disabled = state.Enabled === false || (!!(item.field || item.submit) &&
@@ -139,11 +153,11 @@ const placed = computed(() => props.layout.items.map(item => {
   }
   const image = state.Source && art.value[state.Source]
   const buttonArt = isButtonArt(item.kind) && !item.inline && item.states?.some(r => r.values.Source)
-  const shown = image && !buttonArt ? { ...item, source: state.Source, closedSource: state.Source } : item
+  // 条件图片覆盖整层，不能把普通状态图当作展开和收起序列去裁切。
+  const shown = image && !buttonArt ? { ...item, source: state.Source, closedSource: state.Source, frameMs: undefined } : item
   // 进度更新只重新计算绑定了进度的图层，静态布局和音量表继续沿用原样式。
   const style = computed(() => {
-    const heldOpen = item.openWhen && matchesCondition(item.openWhen, props.player)
-    const amount = item.group && !heldOpen ? groupProgress(item.group) : 1
+    const amount = item.group && !heldOpen(item) ? groupProgress(item.group) : 1
     const closed = item.closed
     return {
       ...base, ...pose(item, state),
@@ -215,6 +229,10 @@ useLayoutSupply(props, features, visible, clipped)
           <img v-if="switchArt(item)" class="decoration" :src="switchArt(item)" :alt="item.text || item.key" draggable="false" />
           <template v-else-if="!item.hotspot">{{ item.text || (expanded.has(item.target) ? '−' : '+') }}</template>
         </button>
+        <GroupAnimation v-else-if="item.frameMs && item.source && art[item.source]"
+          :item="item" :src="art[item.source]!" :closed-src="item.closedSource && art[item.closedSource]"
+          :open="!isClosed(item) || heldOpen(item)" :paused="preview && !player.playing" :clip="clipImages && item.dynamicClip"
+          class="decoration" />
         <DynamicGif v-else-if="clipImages && item.dynamicClip && item.source && isGif(art[item.source])"
           :key="art[item.source]" :src="art[item.source]!" :playing="player.playing" class="decoration" />
         <img v-else-if="item.source && art[item.source]" class="decoration"
@@ -244,6 +262,7 @@ useLayoutSupply(props, features, visible, clipped)
         <span v-else-if="text" class="caption" :title="text"
           :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
         <PositionMap v-if="!item.input && item.positionMap && art[item.positionMap] && !isGif(art[item.positionMap])" :key="art[item.positionMap]" :fill="fill ?? item.colors?.FillColor"
+          :frame-count="item.frameCount" :track="item.localImages?.[item.kind === 'progress' ? 'progress-track' : 'volume-track']"
           :url="art[item.positionMap]!" :ratio="item.kind === 'progress' ? ratio : player.effectiveVolume"
           :disabled="item.kind === 'progress' && !player.hasDuration"
           @change="item.kind === 'progress' ? player.seekTo($event * player.duration) : player.setVolume($event)" />

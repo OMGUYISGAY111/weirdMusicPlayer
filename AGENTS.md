@@ -78,7 +78,7 @@
 | 33 | 皮肤素材、配置和控件回退 | `renderer/src/skins/external.ts` 的 `ASSET_KEYS` 登记固定素材，`assetKeys` 汇总实际目录图片，`parseSkinFolders` 解析配置，`SkinView.vue` 通过 `artwork.ts` 的 `artworkSize` 按素材快照共享尺寸请求，再通过 `artwork.ts` 的 `useArtwork` 供按钮读取 | 每种素材 1 处登记 | ✅ 已收编 |
 | 34 | 外部皮肤配色 | `renderer/src/skins/external.ts` 的 `COLOR_KEYS` 和 `parseSkinFolders` 校验颜色及不透明度，`SkinView.vue` 的 `skinStyle` 将变量限定在皮肤根节点 | 每个配置键 1 处登记 | ✅ 已收编 |
 | 35 | 外部皮肤自由布局 | `renderer/src/skins/layout.ts` 的 `PART_DEFINITIONS` 登记组件能力与新建尺寸，滑杆配色复用第 79 项，`parseLayout` 校验画布、控件与裁切范围，`LayoutPlayer.vue` 按设计坐标绘制 | 1 处解析 | ✅ 已收编 |
-| 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转，`skins/PositionMap.vue` 处理进度和音量的灰度点亮，采样见第 72 项 | 1 处计算 | ✅ 已收编 |
+| 36 | 皮肤播放进度与缓冲区间 | `renderer/src/skins/useProgress.ts` 的 `useProgress` 计算时间、进度比例和缓冲段，处理原生滑杆跳转，`skins/PositionMap.vue` 处理进度和音量的灰度点亮及序列帧显示，采样见第 72 项 | 1 处计算 | ✅ 已收编 |
 | 37 | 皮肤按钮状态图 | `renderer/src/skins/artwork.ts` 的 `buttonKeys` 派生文件名，`ButtonArtwork.vue` 处理按下、悬停和普通图标的显示顺序 | 1 处选图 | ✅ 已收编 |
 | 38 | 皮肤随播放旋转 | `renderer/src/skins/layout.ts` 校验 `SpinRPM`，`SkinView.vue` 根据 `player.playing` 统一控制 `mp-spin` | 1 处动画 | ✅ 已收编 |
 | 39 | 皮肤缩放范围、按皮肤存档与拖动 | `renderer/src/stores/settings.ts` 的 `SKIN_SCALE`、`setSkinScale` 与 `skinFactor` 提供倍率，`components/QueuePlayer.vue` 的 `resizeSkin` 处理边缘拖动，`components/SkinScale.vue` 提供设置页和桌面工具条共用的滑杆与重置按钮 | 1 处存档和范围校验 | ✅ 已收编 |
@@ -97,7 +97,7 @@
 | 52 | 桌面测试临时目录 | `tools/playback-check/DesktopChecks.cs` 的 `Run` 创建和回收本次独立配置 | 1 处管理 | ✅ 已收编 |
 | 53 | PNG 异形裁切 | `host/DesktopWindow.cs` 的 `AlphaRuns` 读取 `SkinLibrary.FindImage` 快照，沿用桌面表面坐标 | 1 处实现 | ✅ 已收编 |
 | 54 | 音乐可视化 | `layout.ts` 的 `VISUALIZERS` 登记效果，`MusicVisualizer.vue` 读取 `useSkinCss` 分发的音乐变量 | 1 处实现 | ✅ 已收编 |
-| 55 | 图层分组与抽屉 | `layout.ts` 校验 Group、Target 和收起位置，`skins/useLayoutGroups.ts` 管理单个皮肤实例的开合、拖动行程和等待取消 | 1 处实现 | ✅ 已收编 |
+| 55 | 图层分组与抽屉 | `layout.ts` 校验 Group、Target 和收起位置，`skins/useLayoutGroups.ts` 管理单个皮肤实例的开合、拖动行程和等待取消，`layout.ts` 的 `FRAME_FIELDS` 供解析和 `SkinFrameEditor.vue` 共用，`groupAnimation.ts` 的 `runGroupAnimation` 管理分层延时和反向播放 | 1 处实现 | ✅ 已收编 |
 | 56 | WMP 皮肤导入 | `tools/import-wmp.py` 的 `convert` 只读取 BMP，生成常规布局和图片。内嵌队列复用 `QueuePanel.vue` 的选曲逻辑 | 1 处实现 | ✅ 已收编 |
 | 57 | 自由布局事件绑定 | `skins/interactions.ts` 的 `EVENTS`、`actions`、`actionOptions` 和 `readStep` 定义动作参数、默认值与校验，`components/skin-editor/SkinInteractionEditor.vue` 编排动作、条件和等待，`skins/gestures.ts` 的 `gestureDirective` 处理手势互斥，`skins/useLayoutActions.ts` 连接手势、连续输入、表单和行操作，步长沿用 `playback/levels.ts` | 复用已有播放、分组和效果操作 | ✅ 已收编 |
 | 58 | 皮肤内置条件 | `skins/interactions.ts` 的 `CONDITIONS`、`matchesCondition`、`activeBindings` 从 `SkinPlayer` 派生可见性、单层展开和生效手势，`canOpenWhen` 限定适用图层 | 1 处判定 | ✅ 已收编 |
@@ -127,7 +127,7 @@
 | 82 | Windows 发布与数据路径 | `host/MusicPlayer.Host.csproj` 声明发布名、版本和 Velopack 版本，`tools/make-package.ps1` 打包，`tools/Setup.cs` 选择安装路径，`host/DataLocation.cs` 管理启动器根目录、路径存档与便携数据 | 1 处发布配置和路径解析 | ✅ 已收编 |
 | 83 | 设置弹窗移动和尺寸 | `components/useSettingsWindow.ts` 的 `useSettingsWindow` 管理拖动、调整宽高与复位，`SettingsDialog.vue` 提供标题栏与边角 | 第 27 项同步位置，第 28 项固定工作区画布原点 | ✅ 已收编 |
 | 84 | 播放器更新 | `host/PlayerUpdates.cs` 负责更新源、下载、校验和重启，`renderer/src/stores/settings.ts` 保存启动检查偏好并供设置页和入口共用状态 | 1 处更新流程 | ✅ 已收编 |
-| 85 | 桌面动态透明裁切 | `skins/layout.ts` 的 `canDynamicClip` 限定图层，`skins/DynamicGif.vue` 按 GIF 帧时长绘制并发布帧号，`host/DesktopWindow.cs` 的 `GifMasks` 按素材快照和帧号缓存原图轮廓 | 复用第 27、53 项的坐标和透明度扫描，宿主不独立计时 | ✅ 已收编 |
+| 85 | 桌面动态透明裁切 | `skins/layout.ts` 的 `canDynamicClip` 限定图层，`skins/artwork.ts` 的 `openGif` 和 `drawStripFrame` 统一解码 GIF 和截取序列帧，`DynamicGif.vue` 和 `GroupAnimation.vue` 发布 GIF 帧号，`host/DesktopWindow.cs` 的 `GifMasks` 按素材快照和帧号缓存原图轮廓 | 复用第 27、53 项的坐标和透明度扫描，宿主不独立计时 | ✅ 已收编 |
 | 86 | 播放与音源恢复的请求取消 | `renderer/src/playlist/playlist.ts` 的 `beginPlayback` 和 `playback/streamRecovery.ts` 各自持有操作信号，`renderer/src/bridge/host.ts` 的 `invokeMedia` 统一关联请求，`host/HostApi.cs` 登记和撤销请求 ID | 1 处跨进程取消 | ✅ 已收编 |
 | 87 | 列表行拖放 | `renderer/src/components/useListDrag.ts` 管理指针捕获、边缘滚动与取消，移动阈值沿用 `skins/gestures.ts` 的 `DRAG_THRESHOLD` | 歌单与图层树共用 | ✅ 已收编 |
 | 87 | B 站分 P 选曲与曲目标识 | `host/Bilibili.cs` 的 `ParseVideo` 按页码选取分 P 信息和音轨，`renderer/src/search/sources.ts` 的 `parts` 和 `remoteTrackId` 处理链接和曲目 ID，`stores/search.ts` 的 `loadParts` 和 `selectPart` 管理结果 | 搜索和链接共用，沿用第 5 项恢复存档 | ✅ 已收编 |
@@ -292,7 +292,7 @@ rg -n 'int RequestedPage\(|record VideoPart\(|function remoteTrackId\(|function 
 # 86 播放与音源恢复的请求取消
 rg -n 'function beginPlayback\(|function invokeMedia\(|string BeginMediaRequest\(|Task CancelMediaRequest\(|class MediaSourceRegistry' host renderer/src
 # 85 桌面动态透明裁切
-rg -n 'function canDynamicClip\(|new ImageDecoder\(|class GifMasks\b' renderer/src host
+rg -n 'function canDynamicClip\(|new ImageDecoder\(|function drawStripFrame|function runGroupAnimation|const FRAME_FIELDS|class GifMasks\b' renderer/src host
 # 84 播放器更新
 rg -n 'class PlayerUpdates|const string Feed =|function initUpdates\(|function toggleAutoCheck\(|string PlayerUpdate\(' host renderer/src
 # 82 发布入口与数据路径

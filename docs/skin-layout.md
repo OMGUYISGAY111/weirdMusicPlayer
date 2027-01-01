@@ -673,6 +673,27 @@ TrackColor=#314966
 
 图层的外观、悬停和点击范围都按整张图等比例坐标映射。非透明像素必须精确匹配 RGB，其他区域穿透。可用于按钮、图片和色块，不能同时开启连续输入。缺图、GIF、找不到对应颜色或超过 32768 段水平色块时，指针不会命中这张图层。关闭彩色热区即可恢复矩形命中。
 
+## 帧动画
+
+在布局编辑器中选中进度条或音量条，设置灰度位置图，并用 `ProgressTrackSource` 或 `VolumeTrackSource` 指向横向等宽 PNG 序列图。`FrameCount` 是总帧数（1–256），首帧对应零，末帧对应满值。拖动和键盘操作沿用滑杆逻辑，灰度图的透明区域可留给下层控件。
+
+要让遮盖层按顺序开合，在分组图片上填写 `Group` 和收起位置。原地播放时把 `ClosedX` 设成和 `X` 一样。`Source` 用展开 GIF 或 PNG 帧图，收起时默认倒放，也可用 `ClosedSource` 指定另一段。两段独立动画按各自的播放顺序绘制。`OpenDelay` 和 `CloseDelay` 各为 0–60000 毫秒，设为 0 也会启用动画。PNG 帧间隔 `FrameMs` 默认 100 毫秒，可调至 16–60000 毫秒。GIF 遵循原帧时长，支持 `DynamicClip=1`。未配置帧动画的图片保持原有行为。
+
+```ini
+[Toggle.shutter]
+AutoOpen=1
+
+[Image.lid]
+Group=shutter
+X=0
+ClosedX=0
+Source=assets/lid.gif
+OpenDelay=120
+CloseDelay=0
+```
+
+`AutoOpen=1` 让播放器加载后展开分组。编辑器和缩略图不触发自动展开。
+
 ## 灰度图滑杆
 
 把 [双弧](../examples/skins/双弧/) 整个目录复制到用户数据目录的 `Skins` 下，刷新后选中。左弧控制进度，右弧控制音量。点击弧顶约为一半，沿顺时针拖动增加数值。中间的播放和静音按钮是单独摆放的控件。

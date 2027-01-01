@@ -25,6 +25,13 @@ export const DRAWER_PROGRESS = '--mp-drawer'
 
 export const VISUALIZERS = { bars: '律动条', vortex: '旋涡' } as const
 
+export const FRAME_FIELDS = {
+  frameCount: { key: 'FrameCount', label: 'PNG 横向帧数', min: 1, max: 256, initial: 1 },
+  frameMs: { key: 'FrameMs', label: 'PNG 帧间隔 (ms)', min: 16, max: 60000, initial: 100 },
+  openDelay: { key: 'OpenDelay', label: '展开延时 (ms)', min: 0, max: 60000, initial: 0 },
+  closeDelay: { key: 'CloseDelay', label: '收起延时 (ms)', min: 0, max: 60000, initial: 0 },
+} as const
+
 export { SLIDER_COLORS }
 type ColorField = typeof SLIDER_COLORS[number] | typeof ROW_COLORS[number]
 type PartColors = Partial<Record<ColorField['key'], string>>
@@ -194,6 +201,7 @@ export interface SkinPart extends Box, Typography {
   input?: Continuous
   field?: FormField
   submit?: Submission
+  autoOpen?: boolean
   visibleWhen?: Condition
   openWhen?: Condition
   when?: Partial<Record<Gesture, Condition>>
@@ -204,6 +212,10 @@ export interface SkinPart extends Box, Typography {
   closed?: { x: number; y: number }
   localImages?: LocalImages
   closedSource?: Decoration
+  frameCount: number
+  frameMs?: number
+  openDelay?: number
+  closeDelay?: number
   effect?: keyof typeof VISUALIZERS
   key: string
   kind: Part
@@ -486,9 +498,20 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       x: closedX ? f.number('closedx', crop ? -MAX_LAYOUT_SIZE : 0, crop ? area.width : area.width - box.width) : x,
       y: closedY ? f.number('closedy', crop ? -MAX_LAYOUT_SIZE : 0, crop ? area.height : area.height - box.height) : y,
     } : undefined
-    const alternate = target && (artworkStem(f.values.get('closedsource') ?? '') || undefined)
+    const groupedImage = kind === 'image' && closed
+    const alternate = target || groupedImage ? artworkStem(f.values.get('closedsource') ?? '') : undefined
     const closedSource = isDecoration(alternate) ? alternate : undefined
     if (alternate && !closedSource) f.invalid('closedsource')
+    const frameCount = supportsPositionMap(kind) || kind === 'image' ? f.numeric(FRAME_FIELDS.frameCount) : FRAME_FIELDS.frameCount.initial
+    if (!Number.isInteger(frameCount)) f.invalid('framecount', '应为整数')
+    if (kind === 'image' && frameCount > 1 && !groupedImage) f.invalid('framecount', '需填写 Group 和收起坐标 ClosedX 或 ClosedY')
+    const timing = groupedImage && (closedSource || frameCount > 1 ||
+      Object.values(FRAME_FIELDS).some(field => f.values.get(field.key.toLowerCase()))) ? {
+        frameMs: f.numeric(FRAME_FIELDS.frameMs),
+        openDelay: f.numeric(FRAME_FIELDS.openDelay),
+        closeDelay: f.numeric(FRAME_FIELDS.closeDelay),
+      } : undefined
+    if (timing && dynamicClip && frameCount > 1) f.invalid('dynamicclip', '横向帧图不支持动态透明裁切')
     const requested = kind === 'visualizer' ? f.values.get('effect')?.toLowerCase() ?? 'bars' : undefined
     const effect = kind === 'visualizer' ? (Object.keys(VISUALIZERS) as (keyof typeof VISUALIZERS)[]).find(k => k === requested) : undefined
     if (kind === 'visualizer' && !effect) return f.invalid('effect', '请使用 ' + Object.keys(VISUALIZERS).join('、'))
@@ -513,11 +536,13 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     return {
       ...form,
       ...typography,
+      autoOpen: target ? f.flag('autoopen', false) : undefined,
       parent, clip, states, input, hiddenByOpacity, dynamicClip,
       scope: container?.local ? container.key : container?.scope ?? 'window',
       local, page, detailWhen, component: local ? readComponent(f.values) : undefined,
       rows, inline,
       group, target, closed, closedSource, localImages, effect,
+      frameCount, ...timing,
       showMute: kind === 'volume' && f.values.get('showmute') ? f.flag('showmute', false) : undefined,
       hitMap, hitColor,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,

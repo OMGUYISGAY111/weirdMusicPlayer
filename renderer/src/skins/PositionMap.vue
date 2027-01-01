@@ -1,15 +1,31 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { readPixels, sampleGray } from './positionMap'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchPostEffect } from 'vue'
+import { decodeArtwork, drawStripFrame, isGif, useArtwork } from './artwork'
+import type { Decoration } from './layout'
+import { alphaPath, readPixels, sampleGray } from './positionMap'
 
-const props = defineProps<{ url: string; fill?: string; ratio: number; disabled: boolean }>()
+const props = defineProps<{ url: string; fill?: string; ratio: number; disabled: boolean; frameCount: number; track?: Decoration }>()
 const emit = defineEmits<{ change: [ratio: number] }>()
 const canvas = ref<HTMLCanvasElement>()
-const ready = ref(false)
+const art = useArtwork()
+const pixels = shallowRef<ImageData>()
+const mask = computed(() => props.frameCount > 1 && pixels.value && alphaPath(pixels.value))
+const strip = shallowRef<HTMLImageElement>()
 const level = computed(() => Math.round(props.ratio * 255))
-let pixels: ImageData | undefined
+const frameIndex = computed(() => Math.round(props.ratio * (props.frameCount - 1)))
 let stop: (() => void) | undefined
 onBeforeUnmount(() => stop?.())
+
+watch(() => props.frameCount > 1 && props.track && art.value[props.track], async (url, _, cleanup) => {
+  strip.value = undefined
+  if (!url || isGif(url)) return
+  let stale = false
+  cleanup(() => { stale = true })
+  try {
+    const image = await decodeArtwork(url, true)
+    if (!stale) strip.value = image
+  } catch { /* 轨道图不可用时仍按位置图点亮。 */ }
+}, { immediate: true })
 
 // 父组件按图片 URL 重建实例。只在加载时回读一次，播放期间最多重绘 256 档。
 onMounted(async () => {
@@ -19,54 +35,65 @@ onMounted(async () => {
     if (!result || !canvas.value) return
     const { ctx, source } = result
     const data = source.data
-    pixels = source
     const frame = ctx.createImageData(el.width, el.height)
-    const paint = (value: number) => {
+    stop = watchPostEffect(() => {
+      if (strip.value && drawStripFrame(ctx, strip.value, props.frameCount, frameIndex.value)) return
+      const value = level.value
+      if (el.width !== frame.width) el.width = frame.width
+      if (el.height !== frame.height) el.height = frame.height
       for (let i = 0; i < data.length; i += 4) {
         frame.data[i + 3] = value > 0 && data[i] <= value ? data[i + 3] : data[i + 3] * .25
       }
       ctx.putImageData(frame, 0, 0)
       ctx.globalCompositeOperation = 'source-in'
+      // 主题和条件样式通过父层的 CSS 变量生效，换色后即使进度静止也要重绘。
+      void props.fill
       ctx.fillStyle = getComputedStyle(el).color
       ctx.fillRect(0, 0, frame.width, frame.height)
-    }
-    stop = watch([level, () => props.fill], ([value]) => paint(value), { immediate: true, flush: 'post' })
-    ready.value = true
+    })
+    pixels.value = source
   } catch { /* 图片损坏或无法回读时沿用原生滑杆。 */ }
 })
 
-
 function sample(event: PointerEvent) {
-  const el = canvas.value!
-  if (!pixels || props.disabled || !event.isPrimary) return
-  return sampleGray(pixels, event.offsetX / el.clientWidth, event.offsetY / el.clientHeight)
+  const el = event.currentTarget as Element
+  if (!pixels.value || props.disabled || !event.isPrimary) return
+  return sampleGray(pixels.value, event.offsetX / el.clientWidth, event.offsetY / el.clientHeight)
 }
 function start(event: PointerEvent) {
   if (event.button !== 0) return
+  const el = event.currentTarget as Element
   const value = sample(event)
   if (value === undefined) {
     // 触屏按下自带隐式捕获，在透明处起手不应拖动滑杆。
-    if (canvas.value!.hasPointerCapture(event.pointerId)) canvas.value!.releasePointerCapture(event.pointerId)
+    if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId)
     return
   }
   event.preventDefault()
-  canvas.value!.setPointerCapture(event.pointerId)
-  canvas.value!.parentElement?.querySelector('input')?.focus({ preventScroll: true })
+  el.setPointerCapture(event.pointerId)
+  el.parentElement?.querySelector('input')?.focus({ preventScroll: true })
   emit('change', value)
 }
 function move(event: PointerEvent) {
-  if (!canvas.value?.hasPointerCapture(event.pointerId)) return
+  if (!(event.currentTarget as Element).hasPointerCapture(event.pointerId)) return
   const value = sample(event)
   if (value !== undefined) emit('change', value)
 }
 </script>
 
 <template>
-  <canvas ref="canvas" v-show="ready" :class="{ mapped: ready }" aria-hidden="true"
+  <canvas ref="canvas" v-show="pixels" :class="{ mapped: pixels, masked: mask }" aria-hidden="true"
     :style="{ cursor: disabled ? 'default' : 'pointer' }"
     @pointerdown="start" @pointermove="move" />
+  <svg v-if="pixels && mask" :viewBox="`0 0 ${pixels.width} ${pixels.height}`" preserveAspectRatio="none"
+    aria-hidden="true" :style="{ cursor: disabled ? 'default' : 'pointer' }" @pointerdown="start" @pointermove="move">
+    <path :d="mask" fill="transparent" />
+  </svg>
 </template>
 
 <style scoped>
-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; touch-action: none; color: var(--mp-accent); }
+canvas, svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; color: var(--mp-accent); }
+canvas { pointer-events: auto; }
+canvas.masked, svg { pointer-events: none; }
+path { pointer-events: fill; }
 </style>

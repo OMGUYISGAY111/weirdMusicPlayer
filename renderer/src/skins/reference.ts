@@ -16,6 +16,7 @@ import { TEXT_SOURCES, textSources } from './textBindings'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys, sourceNames } from './bindings'
 import { MUSIC_CHANNELS } from '@/playback/music'
 import { assetKeys, COLOR_VARIABLES, type SkinAssets } from './external'
+import { FRAME_FIELDS } from './layout'
 import { numericOutputs, actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
@@ -221,6 +222,8 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
         entry('HitMap=assets/buttons.png\nHitColor=#0099ff', '彩色点击图 · 用指定颜色限定按钮和图片的命中区域'),
+        ...Object.values(FRAME_FIELDS).map(f => entry(f.key + '=' + f.initial, f.label + ' · ' + f.min + '–' + f.max)),
+        entry('AutoOpen=1', '分组开关 · 加载皮肤后自动展开'),
         entry('ShowMute=1', 'Volume 自带静音键 · 1 显示，0 隐藏，留空时有独立静音键就隐藏'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),
