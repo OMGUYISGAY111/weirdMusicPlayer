@@ -25,7 +25,7 @@ function createContext(player: SkinPlayer, entries: () => FeatureMap) {
   }
 
   function toggle(id: FeatureId | 'more', event: MouseEvent) {
-    if (panel.value === id && (id !== 'more' || trigger.value === event.currentTarget)) return close(true)
+    if (panel.value === id && trigger.value === event.currentTarget) return close(true)
     openPanel(id, event.currentTarget as HTMLElement)
   }
 

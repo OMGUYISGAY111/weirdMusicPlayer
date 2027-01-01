@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { SkinFamily } from '@/skins/types'
 import type { SkinPart } from '@/skins/layout'
 import {
-  CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, canBindEvent, canHide, fixedClick,
+  CONDITIONS, EVENTS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, eventVisible, canHide, fixedClick,
   groupPrefix, type Gesture,
 } from '@/skins/interactions'
 import { HOLD_MS } from '@/skins/gestures'
@@ -30,7 +30,7 @@ function describe(key: string, wait: boolean) {
 // 等待跟随前一项移动，避免重排产生悬空的 WaitDrawer。
 type ActionRow = ReturnType<typeof describe>
 const events = computed(() => (Object.keys(EVENTS) as Gesture[]).filter(event =>
-  canBindEvent(item.kind, event) && (event !== 'OnRowActivate' || rowEvent.value)))
+  eventVisible(item, event)))
 const gestures = computed(() => events.value.map(event => {
   const sequence = item.bindings?.[event] ?? []
   const rows = sequence.flatMap((key, index): ActionRow[] =>

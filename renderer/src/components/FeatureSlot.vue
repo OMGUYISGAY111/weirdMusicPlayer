@@ -5,14 +5,14 @@ import { useFeatures } from '@/features/context'
 import ButtonArtwork from '@/skins/ButtonArtwork.vue'
 import { isButtonArt } from '@/skins/artwork'
 
-const props = defineProps<{ name: FeatureId | 'more'; inMenu?: boolean; fallback?: boolean }>()
+const props = defineProps<{ name: FeatureId | 'more'; inMenu?: boolean; fallback?: boolean; customClick?: boolean }>()
 const icon = computed(() => !props.inMenu && isButtonArt(props.name) ? props.name : undefined)
 const { player, entries, claim, overflow, panel, trigger, toggle, close } = useFeatures()
-const moreButton = ref<HTMLButtonElement>()
+const button = ref<HTMLButtonElement>()
 const feature = computed(() => props.name === 'more' ? undefined : entries()[props.name])
 const placement = shallowRef<ReturnType<typeof claim>>()
-watch(() => [props.name, props.inMenu, props.fallback] as const, ([name, inMenu, fallback], _, cleanup) => {
-  // 菜单内的控件和外层兜底按钮不占用皮肤位置。
+watch(() => [props.name, props.inMenu, props.fallback || props.customClick] as const, ([name, inMenu, fallback], _, cleanup) => {
+  // 单击改作其他用途时，原功能仍要在菜单中可用。
   placement.value = inMenu || fallback ? undefined : claim(name)
   if (placement.value) cleanup(placement.value.release)
 }, { immediate: true })
@@ -43,9 +43,9 @@ function activate(event: MouseEvent) {
 <template>
   <template v-if="active">
     <button
-      v-if="name === 'more' && overflow.length"
-      ref="moreButton" type="button" class="mp-icon-btn feature-btn more-btn"
-      aria-haspopup="dialog" :aria-expanded="panel === name && trigger === moreButton"
+      v-if="name === 'more' && (customClick || overflow.length)"
+      ref="button" type="button" class="mp-icon-btn feature-btn more-btn"
+      :aria-haspopup="customClick ? undefined : 'dialog'" :aria-expanded="customClick ? undefined : panel === name && trigger === button"
       aria-label="更多操作" title="更多操作" @click="activate"
     >
       <ButtonArtwork name="more">
@@ -60,10 +60,10 @@ function activate(event: MouseEvent) {
         <component :is="feature.control" :player="player" :in-menu="!!inMenu" />
       </template>
       <button
-        v-else type="button" :data-feature="name"
+        v-else ref="button" type="button" :data-feature="name"
         :class="inMenu ? 'more-item' : ['mp-icon-btn', 'feature-btn', name + '-btn']"
-        :aria-haspopup="'panel' in feature ? 'dialog' : undefined"
-        :aria-expanded="'panel' in feature ? panel === name : undefined"
+        :aria-haspopup="!customClick && 'panel' in feature ? 'dialog' : undefined"
+        :aria-expanded="!customClick && 'panel' in feature ? panel === name && trigger === button : undefined"
         :aria-label="feature.title || feature.label"
         :title="feature.title || feature.label"
         :disabled="feature.disabled" @click="activate"

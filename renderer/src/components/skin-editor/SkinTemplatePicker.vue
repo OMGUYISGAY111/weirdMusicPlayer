@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useFeatures } from '@/features/context'
 import type { SkinAssets } from '@/skins/external'
-import { PART_NAMES, repeatablePart, type SkinPart } from '@/skins/layout'
+import { PART_NAMES, type SkinPart } from '@/skins/layout'
 import { groupSelection, properties, defineComponent, capabilities, type Property } from '@/skins/editor/componentParts'
 import type { LayoutDocument } from '@/skins/layoutEdit'
 import {
@@ -155,7 +155,6 @@ async function insertFromLibrary(label: string) {
         <label>组件分类<input v-model="category" name="category" maxlength="24" placeholder="未分类" /></label>
       </div>
       <p v-if="info.dependencies.length">依赖 · {{ info.dependencies.join('、') }}</p>
-      <p v-if="group.members.some(p => !repeatablePart(p.kind))">含单例控件，目标皮肤已有同类控件时无法重复插入。</p>
       <fieldset v-if="info.provides.size">
         <legend>提供功能</legend>
         <label v-for="[id, label] in info.provides" :key="id"><input v-model="provides" type="checkbox" :value="id" />{{ label }} · 可见且可用时从更多收起</label>

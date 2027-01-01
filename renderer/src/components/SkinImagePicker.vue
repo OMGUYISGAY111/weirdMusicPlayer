@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ARTWORK_ACCEPT, PNG_ACCEPT, artworkFile, playImage, isGif, readArtwork } from '@/skins/artwork'
+import { computed, ref, watch } from 'vue'
+import { ARTWORK_ACCEPT, PNG_ACCEPT, artworkFile, localImage, isGif, readArtwork } from '@/skins/artwork'
 import type { SkinAssets } from '@/skins/external'
 import { PART_DEFINITIONS, isDecoration, type SkinLayout, type ImageSlot, type SkinPart } from '@/skins/layout'
 import { imageSlots, isImageField, slotAsset, type Slot } from '@/skins/layoutEdit'
@@ -21,19 +21,29 @@ const file = ref<HTMLInputElement>()
 const gallery = ref(false)
 const slots = computed(() => props.single ? [props.single] : imageSlots(props.layout, props.item))
 // 切换图层时由父级 key 重建，优先展示已绑定的位置图。
-const index = ref(props.item?.positionMap ? slots.value.findIndex(([name]) => name === 'positionMap') : 0)
-const slot = computed(() => slots.value[index.value]?.[0] ?? slots.value[0]?.[0])
+const slot = ref<Slot>(props.item?.positionMap && !props.single ? 'positionMap' : slots.value[0]?.[0])
+const index = computed({
+  get: () => slots.value.findIndex(([name]) => name === slot.value),
+  set: (i: number) => { slot.value = slots.value[i][0] },
+})
+// 切换喇叭或热区后用途可能改变，按字段保留选择，失效时关闭图库并明确选回第一项。
+watch(slots, choices => {
+  if (!choices.some(([name]) => name === slot.value)) {
+    gallery.value = false
+    slot.value = choices[0]?.[0]
+  }
+}, { immediate: true })
 const key = computed(() => slotAsset(slot.value, props.item))
 const canRestore = computed(() => {
   if (!key.value) return false
   if (!isImageField(slot.value)) return !!props.edits[key.value]
   return !(slot.value === 'source' && props.item && PART_DEFINITIONS[props.item.kind].requiresImage)
 })
-const playSlot = computed(() => playImage(slot.value))
+const localSlot = computed(() => localImage(slot.value))
 const inherited = computed(() => {
   if (key.value) return
   if (slot.value === 'closedSource') return props.item?.source
-  const fallback = playSlot.value?.key
+  const fallback = localSlot.value?.key
   return fallback && props.assets[fallback] ? fallback : undefined
 })
 const previewKey = computed(() => key.value ?? inherited.value)
@@ -99,14 +109,14 @@ async function load(event: Event) {
       </button>
     </div>
     <div class="hint">
-      <span v-if="inherited">{{ playSlot ? '皮肤默认' : '沿用展开图' }} · {{ artworkFile(inherited, image) }}</span>
+      <span v-if="inherited">{{ localSlot ? '皮肤默认' : '沿用展开图' }} · {{ artworkFile(inherited, image) }}</span>
       <span v-else>{{ key ? artworkFile(key, image) : '原始外观' }}</span>
       <button v-if="canRestore"
         class="restore" @click="emit('choose', slot, undefined)">还原</button>
     </div>
-    <small v-if="playSlot && !single">仅修改当前播放键，未设置的状态沿用皮肤默认图。</small>
+    <small v-if="localSlot && !single">仅修改当前图层，未设置的图片沿用皮肤默认图。</small>
     <small v-if="slot === 'closedSource'">画布展示展开态。收起图留空时沿用展开图。</small>
-    <small v-if="item?.kind === 'cover' && item.source && slot === 'cover-mask'">还原固定封面后可见遮罩。</small>
+    <small v-if="item?.kind === 'cover' && item.source && localSlot?.key === 'cover-mask'">还原固定封面后可见遮罩。</small>
   </section>
 </template>
 

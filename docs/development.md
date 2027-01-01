@@ -40,6 +40,8 @@ pnpm build:web
 dotnet run --project tools/playback-check -c Release -- desktop
 ```
 
+设置 `$env:MP_CHECK_INSTANCES='1'` 后运行桌面测试，可检查重复控件。临时皮肤中包含三个队列按钮、两组标题、进度条和音量条，验证独立换图、框选同类热区、静音键设置、面板焦点、自定义单击动作与本地 WAV 的进度和音量同步。完成后执行 `Remove-Item Env:MP_CHECK_INSTANCES`。
+
 只检查多个播放键时，在运行桌面测试前设置 `$env:MP_CHECK_MULTI_PLAY='1'`，结束后运行 `Remove-Item Env:MP_CHECK_MULTI_PLAY`。测试在临时皮肤的容器内添加第二个播放键，检查隐藏保护和撤销，给第二个按钮配置六张独立状态图并还原其中一张再撤销，保存重载后用两个按钮交替播放、暂停本地 WAV，逐项检查两组图片尺寸。
 
 只检查 B 站分 P 时，在运行桌面测试前设置 `$env:MP_CHECK_PARTS='1'`，结束后运行 `Remove-Item Env:MP_CHECK_PARTS`。测试在真实 CEF 窗口使用模拟的搜索和视频详情，检查按需展开、重复展开复用详情、同一 BV 的两段分别加入歌单、播放选中段的 `cid` 和带参链接换 P。测试在选轨后停止，不请求音频。

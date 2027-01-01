@@ -5,7 +5,7 @@ import { canHaveChildren, editLayerKeys } from './layoutGeometry'
 import { DRAWER_PROGRESS, type SkinPart } from './layout'
 import type { Bindings } from './interactions'
 import type { gestureDirective } from './gestures'
-import { isGif, StateButtonArt, useArtwork } from './artwork'
+import { isButtonArt, isGif, StateButtonArt, useArtwork } from './artwork'
 
 export interface Layer {
   control?: InputControl
@@ -16,6 +16,7 @@ export interface Layer {
   clickable: boolean | undefined
   handle: boolean
   disabled: boolean
+  localAssets?: string
   buttonArt?: boolean
   image?: string
   fill?: string
@@ -30,7 +31,7 @@ const props = defineProps<{
   alphaClip: boolean
   afterLeave: () => void
 }>()
-defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle' | 'fill' | 'disabled'>): unknown }>()
+defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle' | 'fill' | 'disabled' | 'bindings'>): unknown }>()
 const vGestures = props.gestures
 const art = useArtwork()
 const shownKeys = props.editing ? inject(editLayerKeys, null) : null
@@ -38,9 +39,9 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
 
 <template>
   <TransitionGroup name="drawer" :css="!editing" @after-leave="afterLeave()" @before-leave="el => el.setAttribute('inert', '')">
-    <template v-for="{ item, style, text, bindings, clickable, handle, disabled, buttonArt, image, fill, control } in layers.get(parent)" :key="item.key">
+    <template v-for="{ item, style, text, bindings, clickable, handle, disabled, localAssets, buttonArt, image, fill, control } in layers.get(parent)" :key="item.key">
       <div class="piece"
-        :data-container="canHaveChildren(item) ? '' : undefined" :data-part="item.key"
+        :data-container="canHaveChildren(item) ? '' : undefined" :data-part="item.key" :data-kind="item.kind" :data-local-assets="localAssets"
         :aria-disabled="disabled || undefined" :data-states="item.states ? '' : undefined"
         v-gestures="control ? undefined : bindings" :data-interactive="!control && bindings ? '' : undefined"
         :role="clickable ? 'button' : undefined" :tabindex="clickable ? 0 : undefined"
@@ -53,10 +54,10 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
         :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
         :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source && !isGif(art[item.source]) ? art[item.source] : undefined" :style="style">
         <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
-          <StateButtonArt v-if="buttonArt || item.playImages" :url="image" :images="item.playImages">
-            <slot :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />
+          <StateButtonArt v-if="buttonArt || (item.localImages && isButtonArt(item.kind))" :url="image" :images="item.localImages">
+            <slot :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" :bindings="bindings" />
           </StateButtonArt>
-          <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" />
+          <slot v-else :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" :bindings="bindings" />
         </div>
         <!-- 子项相对外层定位，独立于装饰层的 CSS 变换和编辑态 inert。 -->
         <LayoutLayer v-if="canHaveChildren(item)" v-bind="$props" :parent="item.key" v-slot="child">
@@ -154,9 +155,9 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
 .piece :deep(.mp-volume .mp-volume-range) { flex: 1; width: 0; margin: 0; min-width: 0; opacity: 1; }
 .piece :deep(.mode-hint) { display: none; }
 .piece:not([data-container]):focus-within { z-index: 1000 !important; }
-.piece[data-part="title"] { color: var(--mp-skin-title, var(--mp-text)); }
-.piece[data-part="artist"] { color: var(--mp-skin-artist, var(--mp-dim)); }
-.piece[data-part="error"] { color: var(--mp-danger); }
+.piece[data-kind="title"] { color: var(--mp-skin-title, var(--mp-text)); }
+.piece[data-kind="artist"] { color: var(--mp-skin-artist, var(--mp-dim)); }
+.piece[data-kind="error"] { color: var(--mp-danger); }
 /* 保留原生滑杆的键盘和读屏语义，位置图可用后才接管指针。 */
 .visual:has(> .mapped) > :deep(:is(.mp-progress, .mp-volume)) { opacity: 0; }
 .visual:has(> .mapped) :deep(input) { pointer-events: none; }

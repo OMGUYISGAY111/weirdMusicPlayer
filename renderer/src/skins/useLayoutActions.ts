@@ -1,3 +1,4 @@
+import { isButtonArt } from './artwork'
 import { computed, type Ref } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import { BIND_SOURCES } from './bindings'
@@ -7,7 +8,6 @@ import { ancestors } from './layoutGeometry'
 import type { useLayoutGroups } from './useLayoutGroups'
 import type { LayoutPlayerProps, useLayoutState } from './useLayoutState'
 import { pointerPosition } from './useProgress'
-import { supportsRows } from './queueRows'
 import { useFeatures } from '@/features/context'
 import { gestureDirective, type GestureInput } from './gestures'
 import { actionSources, activeBindings, runActions, type Sequence, type RowSelection } from './interactions'
@@ -71,7 +71,7 @@ export function useLayoutActions(props: LayoutPlayerProps, instance: ReturnType<
 
   function layerActions(item: SkinPart, disabled: boolean) {
     const { player, editing, preview } = props
-    const bindings = disabled || editing || preview || supportsRows(item.kind) ? undefined : activeBindings(item, player)
+    const bindings = disabled || editing || preview || item.inline ? undefined : activeBindings(item, player)
     const config = item.input
     const control = config && !disabled && !editing && !preview &&
       (config.output.feedback !== 'progress' || player.hasDuration) ? {
@@ -90,7 +90,7 @@ export function useLayoutActions(props: LayoutPlayerProps, instance: ReturnType<
         },
         get value() { return BIND_SOURCES[config.output.feedback].read(player, ratio) },
       } : undefined
-    const clickable = !control && bindings?.OnClick && !['play', 'next', 'previous', 'stop', 'mode', 'mute'].includes(item.kind)
+    const clickable = !control && bindings?.OnClick && !isButtonArt(item.kind)
     return { bindings, control, clickable }
   }
 

@@ -8,7 +8,7 @@ import { copyText } from '@/lib/clipboard'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinCatalog } from '@/skins/catalog'
 import { externalSkinId, variantId, type SkinAssets } from '@/skins/external'
-import { isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canDynamicClip, canHotspot, repeatablePart, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
+import { isLayerSection, supportsPositionMap, PART_DEFINITIONS, PART_NAMES as names, VISUALIZERS, LAYOUT_PARTS, isDecoration, isAssetPath, type ImageField, layerImage, canAnimate, canDynamicClip, canHotspot, appearanceFields, partColorFields, hasTypography, type SkinPart } from '@/skins/layout'
 import { useNumberDrag } from '@/skins/editor/useNumberDrag'
 import { type LayoutDocument, startLayout, isImageField, type Slot, editSection, removeLayers, layerPlacement, newLayerKey, placePart, canReparent, reparent } from '@/skins/layoutEdit'
 import { useLayoutCanvas } from '@/skins/editor/useLayoutCanvas'
@@ -22,7 +22,7 @@ import SkinLayerTree from './skin-editor/SkinLayerTree.vue'
 import SkinCheatSheet from './SkinCheatSheet.vue'
 import SkinView from '@/skins/SkinView.vue'
 import SkinImagePicker from './SkinImagePicker.vue'
-import { ARTWORK_ACCEPT, artworkFile, artworkStem, readArtwork } from '@/skins/artwork'
+import { ARTWORK_ACCEPT, TRACK_IMAGES, artworkFile, artworkStem, readArtwork } from '@/skins/artwork'
 import { useLayoutDocument } from '@/skins/editor/useLayoutDocument'
 import { musicFrameKey } from '@/skins/bindings'
 import type { MusicLevels } from '@/playback/music'
@@ -179,7 +179,6 @@ function patchLayer(changes: Record<string, string>) {
 const groups = computed(() => groupsFor(items.value))
 const images = computed(() => Object.keys(assets.value).filter(isDecoration).filter(key => assets.value[key]))
 const sizes = shallowRef<ArtworkSizes>({})
-const definition = computed(() => item.value && PART_DEFINITIONS[item.value.kind])
 const inheritedStyle = () => getComputedStyle(frame.value?.querySelector('.layout-player') ?? document.documentElement)
 const canvasFields = BASE_FIELDS.filter(f => f.key === 'Radius' || f.key === 'Background')
 const appearance = computed(() => item.value && layout.value ? appearanceFields(item.value, layout.value) : [])
@@ -202,10 +201,22 @@ const colorFields = computed(() => {
 })
 const slider = computed(() => item.value && supportsPositionMap(item.value.kind))
 const sliderImages = computed(() => slider.value
-  ? definition.value?.images?.filter(([key]) => !isImageField(key) && sizes.value[key]).map(([, label]) => label)
+  ? TRACK_IMAGES.filter(({ name, key }) => {
+      const local = item.value?.localImages?.[key]
+      return name === item.value?.kind && ((local && sizes.value[local]) || sizes.value[key])
+    }).map(({ label }) => label)
   : undefined)
 const available = computed(() => LAYOUT_PARTS.filter(kind =>
-  (!PART_DEFINITIONS[kind].requiresImage || images.value.length) && (repeatablePart(kind) || !doc.value?.sections.has(kind))))
+  !PART_DEFINITIONS[kind].requiresImage || images.value.length))
+const hotspotOptions = computed(() => {
+  const used = new Set(doc.value?.sections.keys())
+  return LAYOUT_PARTS.filter(kind => canHotspot(kind) && kind !== 'toggle').flatMap(kind => {
+    const existing = items.value.filter(p => p.kind === kind && !p.inline).map(p => ({
+      key: p.key, label: names[kind] + p.key.slice(kind.length) + ' · 重画',
+    }))
+    return [...existing, { key: newLayerKey(used, kind), label: names[kind] + (existing.length ? ' · 新增' : '') }]
+  })
+})
 const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, section]) => {
   if (!isLayerSection(key) || items.value.some(p => p.key === key)) return []
   const parent = parentKey(section.entries.get('parent')?.value)
@@ -213,8 +224,10 @@ const hidden = computed(() => [...(doc.value?.sections ?? [])].flatMap(([key, se
 }))
 const {
   zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep, stretch, guides,
-  handles, selection, secondaryStyle, hotspotKind, drawing, dragging, interacting, begin, move, finish, nudge,
+  handles, selection, secondaryStyle, hotspotKey, drawing, dragging, interacting, begin, move, finish, nudge,
 } = useLayoutCanvas(draft, player, { board, frame, items, item, extra, saving, select, change })
+// 新增、删除或撤销可能使待画热区的名字指向另一个图层。
+watch(doc, () => { if (!drawing.value) hotspotKey.value = '' })
 const { cursor: numberCursor, start: startNumberDrag } = useNumberDrag(draft, propertyText)
 const busy = computed(() => !!numberCursor.value || saving.value || reading.value || catalog.scanning || interacting.value)
 const canSave = computed(() => hasChanges.value && !!folder.value.trim() && host.canSaveSkinLayout && !busy.value)
@@ -459,7 +472,7 @@ function requestClose() {
   if (adding.value) return showAdd(false)
   if (pending.value) { pending.value = undefined; return }
   if (context.value) { context.value = undefined; return }
-  if (hotspotKind.value) { finish(true); hotspotKind.value = ''; return }
+  if (hotspotKey.value) { finish(true); hotspotKey.value = ''; return }
   if (dragging.value) return finish(true)
   if (!commitField()) return
   if (!dirty.value) return emit('close')
@@ -520,18 +533,16 @@ defineExpose({ requestClose })
             <option v-for="scale in zoomSteps" :key="scale" :value="scale">{{ scale * 100 }}%</option>
           </select>
           <label><input v-model="snap" type="checkbox" />吸附 {{ gridStep }} px</label>
-          <select v-model="hotspotKind" aria-label="框选透明热区" :disabled="interacting">
+          <select v-model="hotspotKey" aria-label="框选透明热区" :disabled="interacting">
             <option value="">框选热区…</option>
-            <option v-for="kind in LAYOUT_PARTS.filter(kind => canHotspot(kind) && kind !== 'toggle')" :key="kind" :value="kind">
-              {{ names[kind] }}{{ doc.sections.has(kind) ? ' · 重画' : '' }}
-            </option>
+            <option v-for="option in hotspotOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
           </select>
           <label v-if="base.css"><input v-model="visibleCss" type="checkbox" />CSS</label>
           <button :aria-pressed="state.playing" @click="simulate(state.playing ? 'paused' : 'playing')">{{ state.playing ? '暂停模拟' : '模拟播放' }}</button>
         </div>
         <div ref="board" class="artboard" :class="{ free: viewScale }" @wheel.prevent.stop="zoomAt"
           @pointerdown.self="select('window')">
-          <div ref="frame" class="design" :class="{ marking: hotspotKind, positioning: dragging }" tabindex="0" aria-label="布局画布"
+          <div ref="frame" class="design" :class="{ marking: hotspotKey, positioning: dragging }" tabindex="0" aria-label="布局画布"
             title="在同一位置重复单击可轮选重叠图层，拖动操作已选图层"
             :style="viewScale ? { width: layout.width * viewScale + 'px', height: layout.height * viewScale + 'px' }
               : { aspectRatio: layout.width / layout.height, width: 'min(100cqw, ' + (100 * layout.width / layout.height) + 'cqh)' }"
@@ -548,14 +559,14 @@ defineExpose({ requestClose })
             <div v-if="guides.y !== undefined" class="guide horizontal" :style="{ top: guides.y / layout.height * 100 + '%' }" />
             <div v-for="p in items.filter(p => extra.includes(p.key))" :key="p.key" class="selection secondary"
               :style="secondaryStyle(p)" />
-            <div v-if="!hotspotKind || drawing" class="selection" :class="{ 'canvas-selection': !item && !drawing }" :style="selection">
+            <div v-if="!hotspotKey || drawing" class="selection" :class="{ 'canvas-selection': !item && !drawing }" :style="selection">
               <i v-for="handle in drawing ? [] : handles" :key="handle" :data-handle="handle" :style="{ cursor: handle + '-resize' }"></i>
             </div>
           </div>
         </div>
         <div class="readout">
           <span>画布 {{ layout.width }} × {{ layout.height }}</span>
-          <span v-if="hotspotKind">在画布拖出「{{ names[hotspotKind] }}」热区 · Esc 取消</span>
+          <span v-if="hotspotKey">在画布拖出「{{ hotspotOptions.find(o => o.key === hotspotKey)?.label }}」热区 · Esc 取消</span>
           <span v-else-if="item">X {{ item.x }}　Y {{ item.y }}　{{ item.width }} × {{ item.height }}</span>
           <span v-else>拖动外框调整大小 · 滚轮缩放视图</span>
         </div>
@@ -663,6 +674,13 @@ defineExpose({ requestClose })
           <p v-if="item.positionMap">灰度位置图 {{ item.positionMap }}.png 沿用填充色，未点亮处降低透明度。轨道颜色仅用于直线滑杆。</p>
           <p v-if="sliderImages?.length">直线滑杆的{{ sliderImages.join('、') }}使用图片，优先显示原图。</p>
         </section>
+        <label v-if="item?.kind === 'volume' && !item.hotspot && !item.positionMap">自带静音键
+          <select name="showMute" :value="item.showMute === undefined ? '' : Number(item.showMute)" @change="update('ShowMute', $event)">
+            <option value="">自动（有独立静音键时隐藏）</option>
+            <option value="1">显示</option>
+            <option value="0">隐藏</option>
+          </select>
+        </label>
         <SkinImagePicker :key="selected" :item="item" :assets="assets" :edits="edits" :layout="layout"
           @choose="chooseImage"
           @error="message = $event" @reading="reading = $event" />

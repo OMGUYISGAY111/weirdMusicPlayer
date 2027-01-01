@@ -4,11 +4,11 @@ import { isSkinTarget, MAIN_SKIN } from './types'
 import type { ExternalSkinDefinition, ExternalSkinId, Skin, SkinFamily } from './types'
 import { DECORATIONS, isAssetPath, type AssetPath, imageFields, layerImage, isHexColor, parseLayout } from './layout'
 import { compileSkinCss } from './skinCss'
-import { BUTTON_ASSETS, isArtworkUrl, isGif } from './artwork'
+import { BUTTON_ASSETS, TRACK_IMAGES, isArtworkUrl, isGif } from './artwork'
 
 export const ASSET_KEYS = [
   ...BUTTON_ASSETS,
-  'background', 'cover-mask', 'volume-track', 'volume-thumb', 'progress-track', 'progress-fill', 'progress-thumb', ...DECORATIONS,
+  'background', ...TRACK_IMAGES.map(image => image.key), ...DECORATIONS,
 ] as const
 export type SkinAssets = Partial<Record<typeof ASSET_KEYS[number] | AssetPath, string>>
 

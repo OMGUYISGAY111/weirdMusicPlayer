@@ -1,7 +1,7 @@
 import type { ComponentManifest, ComponentPackage } from '@/bridge/host'
 import type { FeatureMap } from '@/features/registry'
 import { exposures } from '../components'
-import { imageFields, isDecoration, layerImage, repeatablePart, type SkinPart } from '../layout'
+import { imageFields, isDecoration, layerImage, type SkinPart } from '../layout'
 import { canvasBox } from '../layoutGeometry'
 import { artworkStem, decodeArtwork, inlineArtwork, isGif } from '../artwork'
 import type { SkinAssets } from '../external'
@@ -40,7 +40,6 @@ function inspectIni(ini: string, entries: FeatureMap) {
     }
     if (item.fontFamily) warnings.add('本机字体 ' + item.fontFamily + '，未安装时使用默认字体。')
     if (item.rows?.collection?.playlistId) warnings.add('绑定了本机歌单，换设备后可能需要重新选择。')
-    if (!repeatablePart(item.kind)) warnings.add('[' + item.key + '] 为单例，目标皮肤已有时不能重复插入。')
   }
   if (fields.length !== count || (count && !root.component)) throw Error('存在未支持的对外属性或缺少组件声明。')
   if (fields.length) {

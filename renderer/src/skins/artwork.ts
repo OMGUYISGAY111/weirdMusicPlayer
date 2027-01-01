@@ -3,7 +3,7 @@ import type { SkinAssets } from './external'
 import type { Decoration } from './layout'
 
 const buttons = [
-  'play', 'pause', 'previous', 'next', 'volume', 'mute', 'search', 'queue', 'more', 'mode', 'library', 'settings',
+  'play', 'pause', 'previous', 'next', 'volume', 'mute', 'search', 'queue', 'more', 'mode', 'library', 'settings', 'stop', 'minimize', 'close',
 ] as const
 export type ButtonArt = typeof buttons[number]
 export function isButtonArt(key: string): key is ButtonArt {
@@ -13,25 +13,35 @@ export function isButtonArt(key: string): key is ButtonArt {
 export function buttonKeys(name: ButtonArt) {
   return { normal: name, hover: `${name}-hover`, pressed: `${name}-pressed` } as const
 }
-export const BUTTON_ASSETS = buttons.flatMap(name => Object.values(buttonKeys(name)))
-type ButtonKey = typeof BUTTON_ASSETS[number]
-export type PlayImages = Partial<Record<ButtonKey, Decoration>>
-
-// 图层字段、皮肤默认素材和编辑器名称一一对应。
-export function buttonSlots(name: ButtonArt, label: string) {
+// 同一个映射供布局解析、编辑器、组件打包与运行时回退使用。
+const buttonImagesByName = buttons.flatMap(name => {
   const keys = buttonKeys(name)
+  const prefix = (name[0].toUpperCase() + name.slice(1)) as Capitalize<ButtonArt>
+  const title = ({ play: '播放', pause: '暂停', volume: '音量', mute: '静音' } as Partial<Record<ButtonArt, string>>)[name] ?? '按钮'
   return [
-    [keys.normal, label + ' · 常态', 'Source'],
-    [keys.hover, label + ' · 悬停', 'HoverSource'],
-    [keys.pressed, label + ' · 按下', 'PressedSource'],
-  ] as const
-}
-export const PLAY_IMAGES = [
-  ...buttonSlots('play', '播放').map(([key, label, suffix]) => ({ field: `Play${suffix}` as const, key, label })),
-  ...buttonSlots('pause', '暂停').map(([key, label, suffix]) => ({ field: `Pause${suffix}` as const, key, label })),
-]
-export function playImage(field: string) {
-  return PLAY_IMAGES.find(image => image.field === field)
+    { name, key: keys.normal, field: `${prefix}Source` as const, label: title + ' · 常态' },
+    { name, key: keys.hover, field: `${prefix}HoverSource` as const, label: title + ' · 悬停' },
+    { name, key: keys.pressed, field: `${prefix}PressedSource` as const, label: title + ' · 按下' },
+  ]
+})
+export const BUTTON_ASSETS = buttonImagesByName.map(image => image.key)
+type ButtonKey = typeof BUTTON_ASSETS[number]
+export const TRACK_IMAGES = [
+  { name: 'volume', field: 'VolumeTrackSource', key: 'volume-track', label: '音量轨道' },
+  { name: 'volume', field: 'VolumeThumbSource', key: 'volume-thumb', label: '音量滑块' },
+  { name: 'progress', field: 'ProgressTrackSource', key: 'progress-track', label: '轨道' },
+  { name: 'progress', field: 'ProgressFillSource', key: 'progress-fill', label: '填充' },
+  { name: 'progress', field: 'ProgressThumbSource', key: 'progress-thumb', label: '滑块' },
+  { name: 'cover', field: 'CoverMaskSource', key: 'cover-mask', label: '歌曲封面遮罩' },
+] as const
+export const LOCAL_IMAGES = [...TRACK_IMAGES, ...buttonImagesByName]
+export type LocalImages = Partial<Record<typeof LOCAL_IMAGES[number]['key'], Decoration>>
+const byField = new Map<string, typeof LOCAL_IMAGES[number]>(LOCAL_IMAGES.map(image => [image.field, image]))
+export function localImage(field: string) { return byField.get(field) }
+export function imagesFor(kind: string, withButtons = true) {
+  const names = kind === 'play' ? ['play', 'pause'] : kind === 'volume' || kind === 'mute' ? ['volume', 'mute'] : [kind]
+  const tracks = TRACK_IMAGES.filter(image => image.name === kind)
+  return withButtons ? [...tracks, ...buttonImagesByName.filter(image => names.includes(image.name))] : tracks
 }
 
 export type ArtworkSizes = Partial<Record<keyof SkinAssets, { width: number; height: number; file?: string }>>
@@ -124,7 +134,7 @@ export function useArtwork() {
 }
 
 // 条件图片只覆盖常态，独立状态图缺失或解码失败时逐项沿用皮肤素材。
-type LayerArt = { url?: string; images?: PlayImages }
+type LayerArt = { url?: string; images?: LocalImages }
 export function buttonImages(name: ButtonArt, art: SkinAssets, layer?: LayerArt) {
   const keys = buttonKeys(name)
   function image(key: ButtonKey) {
@@ -135,7 +145,7 @@ export function buttonImages(name: ButtonArt, art: SkinAssets, layer?: LayerArt)
 }
 export const stateArtKey: InjectionKey<LayerArt> = Symbol('state-button')
 export const StateButtonArt = defineComponent({
-  props: { url: String, images: Object as PropType<PlayImages> },
+  props: { url: String, images: Object as PropType<LocalImages> },
   setup(props, { slots }) {
     provide(stateArtKey, props)
     return () => slots.default?.()

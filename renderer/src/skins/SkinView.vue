@@ -133,22 +133,22 @@ const skinStyle = computed(() => {
 .mp-player[data-skin-assets~="background"] .mp-artist {
   --mp-photo-artist: color-mix(in srgb, var(--mp-text) 86%, var(--mp-bg));
 }
-[data-skin-assets~="cover-mask"] :is(.mp-cover, .art) {
+:is([data-skin-assets~="cover-mask"], [data-local-assets~="cover-mask"]) :is(.mp-cover, .art) {
   mask: var(--mp-art-cover-mask) center / 100% 100% no-repeat;
   border-radius: 0;
 }
-:is(.mp-player, .layout-player)[data-skin-assets~="progress-track"] .mp-progress-track { background: var(--mp-art-progress-track) center / 100% 100%; }
-:is(.mp-player, .layout-player)[data-skin-assets~="progress-fill"] .mp-progress-fill { background: var(--mp-art-progress-fill) center / 100% 100%; }
-:is(.mp-player, .layout-player)[data-skin-assets~="progress-thumb"] .mp-progress-thumb {
+:is(.mp-player, .layout-player, .piece):is([data-skin-assets~="progress-track"], [data-local-assets~="progress-track"]) .mp-progress-track { background: var(--mp-art-progress-track) center / 100% 100%; }
+:is(.mp-player, .layout-player, .piece):is([data-skin-assets~="progress-fill"], [data-local-assets~="progress-fill"]) .mp-progress-fill { background: var(--mp-art-progress-fill) center / 100% 100%; }
+:is(.mp-player, .layout-player, .piece):is([data-skin-assets~="progress-thumb"], [data-local-assets~="progress-thumb"]) .mp-progress-thumb {
   background: var(--mp-art-progress-thumb) center / contain no-repeat;
   border: 0;
   border-radius: 0;
 }
-.layout-player[data-skin-assets~="volume-track"] [data-part="volume"] .mp-volume-range {
+:is(.layout-player[data-skin-assets~="volume-track"] [data-kind="volume"], .layout-player [data-local-assets~="volume-track"]) .mp-volume-range {
   background: var(--mp-art-volume-track) center / 100% 100% no-repeat !important;
   height: var(--mp-control-size);
 }
-.layout-player[data-skin-assets~="volume-thumb"] [data-part="volume"] .mp-volume-range::-webkit-slider-thumb {
+:is(.layout-player[data-skin-assets~="volume-thumb"] [data-kind="volume"], .layout-player [data-local-assets~="volume-thumb"]) .mp-volume-range::-webkit-slider-thumb {
   width: var(--mp-control-size); height: var(--mp-control-size);
   border: 0; border-radius: 0; box-shadow: none;
   background: var(--mp-art-volume-thumb) center / contain no-repeat;

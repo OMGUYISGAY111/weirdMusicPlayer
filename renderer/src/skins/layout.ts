@@ -1,4 +1,4 @@
-import { artworkStem, isButtonArt, PLAY_IMAGES, playImage, type PlayImages } from './artwork'
+import { artworkStem, isButtonArt, LOCAL_IMAGES, imagesFor, localImage, type LocalImages } from './artwork'
 import { BASE_FIELDS, NUMERIC_FIELDS, SLIDER_COLORS } from './propertyFields'
 import { readTypography, type Typography } from './typography'
 import { exposures, readComponent, type ComponentInfo } from './components'
@@ -29,14 +29,15 @@ type ColorField = typeof SLIDER_COLORS[number] | typeof ROW_COLORS[number]
 type PartColors = Partial<Record<ColorField['key'], string>>
 
 export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
-export type ImageField = typeof IMAGE_FIELDS[number] | typeof PLAY_IMAGES[number]['field'] | `State${StateIndex}Source`
-export function imageFields(): ImageField[] {
-  return [...IMAGE_FIELDS, ...PLAY_IMAGES.map(image => image.field), ...STATE_SLOTS.map(n => stateKey(n, 'Source'))]
+export type ImageField = typeof IMAGE_FIELDS[number] | typeof LOCAL_IMAGES[number]['field'] | `State${StateIndex}Source`
+let allImageFields: readonly ImageField[] | undefined
+export function imageFields() {
+  return allImageFields ??= [...IMAGE_FIELDS, ...LOCAL_IMAGES.map(image => image.field), ...STATE_SLOTS.map(n => stateKey(n, 'Source'))]
 }
 export function layerImage(item: SkinPart | undefined, field: ImageField) {
   if (field === 'source' || field === 'closedSource' || field === 'positionMap') return item?.[field]
-  const image = playImage(field)
-  if (image) return item?.playImages?.[image.key]
+  const image = localImage(field)
+  if (image) return item?.localImages?.[image.key]
   return item?.states?.find(rule => stateKey(rule.index, 'Source') === field)?.values.Source
 }
 export type ImageSlot = [keyof SkinAssets | ImageField, string]
@@ -46,7 +47,6 @@ export const positionMapSlot: ImageSlot = ['positionMap', '灰度位置图']
 interface PartDefinition {
   colors?: readonly ColorField[]
   name: string
-  repeatable?: boolean
   text?: boolean
   animate?: boolean
   hotspot?: boolean
@@ -60,21 +60,21 @@ interface PartDefinition {
 const features = {
   volume: {
     name: '音量', size: [144, 40], colors: SLIDER_COLORS,
-    images: [['volume-track', '音量轨道'], ['volume-thumb', '音量滑块'], positionMapSlot],
+    images: [positionMapSlot],
   },
   mode: { name: TEXT_SOURCES.mode.name },
   search: { name: PANEL_LABELS.search },
   queue: { name: PANEL_LABELS.queue, colors: ROW_COLORS },
   library: { name: PANEL_LABELS.library },
   settings: { name: '设置' },
-  more: { name: '更多', repeatable: true },
+  more: { name: '更多' },
 } satisfies Partial<Record<FeatureId | 'more', PartDefinition>>
 
 const parts = {
-  play: { name: '播放', repeatable: true, images: PLAY_IMAGES.map(({ field, label }) => [field, label]) },
+  play: { name: '播放' },
   previous: { name: '上一首' },
   next: { name: '下一首' },
-  cover: { name: '封面', repeatable: true, animate: true, images: [['source', '固定封面'], ['cover-mask', '歌曲封面遮罩']] },
+  cover: { name: '封面', animate: true, images: [['source', '固定封面']] },
   title: { name: TEXT_SOURCES.title.name, text: true, images: layerImages },
   artist: { name: TEXT_SOURCES.artist.name, text: true, images: layerImages },
   currenttime: { name: TEXT_SOURCES.currenttime.name, text: true, images: layerImages },
@@ -82,28 +82,28 @@ const parts = {
   time: { name: TEXT_SOURCES.time.name, text: true, images: layerImages },
   progress: {
     name: '进度', hotspot: true, size: [144, 8], colors: SLIDER_COLORS,
-    images: [['progress-track', '轨道'], ['progress-fill', '填充'], ['progress-thumb', '滑块'], positionMapSlot],
+    images: [positionMapSlot],
   },
   mute: { name: '静音' },
   loading: { name: '加载提示', text: true, images: layerImages },
   error: { name: TEXT_SOURCES.error.name, text: true, images: layerImages },
-  image: { name: '图片', repeatable: true, animate: true, requiresImage: true, images: layerImages },
-  label: { name: '文本', repeatable: true, text: true, images: layerImages },
-  shape: { name: '色块', repeatable: true, animate: true, images: layerImages },
-  field: { name: '表单输入', repeatable: true, size: [166, 34] },
-  submit: { name: '提交按钮', repeatable: true, size: [98, 34] },
-  list: { name: '列表', repeatable: true, size: [300, 168], colors: ROW_COLORS },
-  container: { name: '容器', repeatable: true, size: [160, 96], images: layerImages },
-  surface: { name: '独立表面', repeatable: true, images: layerImages },
-  visualizer: { name: '音乐可视化', repeatable: true },
+  image: { name: '图片', animate: true, requiresImage: true, images: layerImages },
+  label: { name: '文本', text: true, images: layerImages },
+  shape: { name: '色块', animate: true, images: layerImages },
+  field: { name: '表单输入', size: [166, 34] },
+  submit: { name: '提交按钮', size: [98, 34] },
+  list: { name: '列表', size: [300, 168], colors: ROW_COLORS },
+  container: { name: '容器', size: [160, 96], images: layerImages },
+  surface: { name: '独立表面', images: layerImages },
+  visualizer: { name: '音乐可视化' },
   toggle: {
-    name: '分组开关', repeatable: true, hotspot: true,
+    name: '分组开关', hotspot: true,
     images: [['source', '展开图'], ['closedSource', '收起图']],
   },
-  effects: { name: '效果选择', repeatable: true },
-  stop: { name: '停止', hotspot: true },
-  minimize: { name: '最小化', hotspot: true },
-  close: { name: '关闭窗口', hotspot: true },
+  effects: { name: '效果选择' },
+  stop: { name: '停止' },
+  minimize: { name: '最小化' },
+  close: { name: '关闭窗口' },
   ...features,
 } satisfies Record<string, PartDefinition>
 type Part = keyof typeof parts
@@ -113,7 +113,6 @@ export const PART_NAMES = Object.fromEntries(LAYOUT_PARTS.map(k => [k, parts[k].
 export function supportsPositionMap(kind: Part) {
   return !!PART_DEFINITIONS[kind].images?.some(([field]) => field === 'positionMap')
 }
-export function repeatablePart(kind: Part) { return !!PART_DEFINITIONS[kind].repeatable }
 export function textPart(kind: Part) { return !!PART_DEFINITIONS[kind].text }
 export function hasTypography({ kind, inline }: Pick<SkinPart, 'kind' | 'inline'>) {
   return textPart(kind) || !!inline || kind === 'field' || kind === 'submit' || kind === 'toggle'
@@ -125,7 +124,7 @@ export function appearanceFields(item: SkinPart, layout: SkinLayout) {
     if (f.key === 'Rotation') return item.kind !== 'surface' && item.kind !== 'container'
     if (f.key === 'SpinRPM') return canAnimate(item.kind)
     if (f.key === 'Color') return !PART_DEFINITIONS[item.kind].requiresImage && (!supportsPositionMap(item.kind) ||
-      (item.kind === 'volume' && !hasSeparateMute(layout) && !item.hotspot && !item.positionMap))
+      (item.kind === 'volume' && showVolumeButton(layout, item) && !item.positionMap))
     return true
   })
 }
@@ -194,7 +193,7 @@ export interface SkinPart extends Box, Typography {
   group?: string
   target?: string
   closed?: { x: number; y: number }
-  playImages?: PlayImages
+  localImages?: LocalImages
   closedSource?: Decoration
   effect?: keyof typeof VISUALIZERS
   key: string
@@ -202,6 +201,7 @@ export interface SkinPart extends Box, Typography {
   x: number
   y: number
   opacity: number
+  showMute?: boolean
   hotspot: boolean
   dynamicClip?: boolean
   rotation: number
@@ -224,8 +224,8 @@ export interface SkinLayout extends Box {
   alphaClip: boolean
   fold?: { group: string; width?: number; height?: number }
 }
-export function hasSeparateMute(layout: SkinLayout) {
-  return layout.items.some(item => item.kind === 'mute')
+export function showVolumeButton(layout: SkinLayout, item: SkinPart) {
+  return !item.hotspot && (item.showMute ?? !layout.items.some(p => p.kind === 'mute'))
 }
 
 export function isDrawerHandle(item: SkinPart) {
@@ -351,7 +351,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
   function readPart(name: string): SkinPart | undefined {
     const kind = LAYOUT_PARTS.find(part => part === name.split('.')[0])
     const f = fields(name)
-    if (!kind || (name.includes('.') && !repeatablePart(kind))) {
+    if (!kind) {
       throw new Error(`${f.values.at()} 未知布局区块`)
     }
     if (kind === 'container' && !/^container\.[^.\s]+$/.test(name)) f.invalid('parent', '容器需要名称，例如 [Container.body]')
@@ -417,20 +417,18 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (!warn) f.invalid('textbind', reason)
       else warn(`${f.values.at('textbind')} TextBind ${reason}，已忽略`)
     }
-    let playImages: PlayImages | undefined
-    if (kind === 'play') {
-      for (const { field, key } of PLAY_IMAGES) {
-        const raw = f.values.get(field.toLowerCase())
-        if (!raw) continue
-        const image = artworkStem(raw)
-        if (!isDecoration(image)) {
-          if (!warn) f.invalid(field.toLowerCase(), '请使用装饰图素材')
-          else warn(`${f.values.at(field.toLowerCase())} ${field} 图片路径无效，已沿用皮肤默认图`)
-          continue
-        }
-        playImages ??= {}
-        playImages[key] = image
+    let localImages: LocalImages | undefined
+    for (const { field, key } of imagesFor(kind)) {
+      const raw = f.values.get(field.toLowerCase())
+      if (!raw) continue
+      const image = artworkStem(raw)
+      if (!isDecoration(image)) {
+        if (!warn) f.invalid(field.toLowerCase(), '请使用装饰图素材')
+        else warn(`${f.values.at(field.toLowerCase())} ${field} 图片路径无效，已沿用皮肤默认图`)
+        continue
       }
+      localImages ??= {}
+      localImages[key] = image
     }
     const src = artworkStem(f.values.get('source') ?? '') || undefined
     const hotspot = f.flag('hotspot', false)
@@ -496,7 +494,8 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       scope: container?.local ? container.key : container?.scope ?? 'window',
       local, page, detailWhen, component: local ? readComponent(f.values) : undefined,
       rows, inline,
-      group, target, closed, closedSource, playImages, effect,
+      group, target, closed, closedSource, localImages, effect,
+      showMute: kind === 'volume' && f.values.get('showmute') ? f.flag('showmute', false) : undefined,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
       key: name, kind, ...box, x, y, rotation, spinRPM, opacity, motion, source, hotspot,
       textBind, text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),

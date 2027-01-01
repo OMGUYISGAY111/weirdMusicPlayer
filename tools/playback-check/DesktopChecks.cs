@@ -793,6 +793,140 @@ internal static partial class DesktopChecks
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_INSTANCES") == "1")
+        {
+            await Click(".settings-close");
+            await SeedQueue();
+            await Wait("!!document.querySelector('.queue-dock .mp-play:enabled')");
+            await SetUpAudio();
+            await SetUpInputs();
+            var dir = Directory.CreateDirectory(Path.Combine(form.Options.Skins.EnsureFolder(), "重复控件")).FullName;
+            var path = Path.Combine(dir, "skin.ini");
+            WritePng(Path.Combine(dir, "queue.png"), 16, 16, Color.Blue);
+            WritePng(Path.Combine(dir, "art-1.png"), 32, 32, Color.Green);
+            File.WriteAllText(path, """
+                [Window]
+                Width=520
+                Height=180
+                [Play]
+                X=10
+                Y=12
+                [Queue]
+                X=80
+                Y=15
+                [Container.side]
+                X=140
+                Y=8
+                Width=60
+                Height=50
+                [Stop]
+                X=220
+                Y=15
+                StopSource=art-1.png
+                [More]
+                X=238
+                Y=83
+                Width=24
+                Height=15
+                OnClick=Stop
+                [Queue.custom]
+                X=238
+                Y=120
+                Width=24
+                OnClick=ToggleMute
+                [Title]
+                X=272
+                Y=6
+                [Title.alt]
+                X=272
+                Y=34
+                [Progress]
+                X=10
+                Y=85
+                Width=220
+                Height=15
+                [Progress.alt]
+                X=270
+                Y=85
+                Width=220
+                Height=15
+                ProgressTrackSource=art-1.png
+                [Volume]
+                X=10
+                Y=120
+                Width=220
+                [Volume.alt]
+                X=270
+                Y=120
+                Width=220
+                VolumeTrackSource=art-1.png
+                VolumeSource=art-1.png
+                """);
+            await Menu("settings");
+            await Click(".refresh-skins");
+            await PickSkin("重复控件");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"container.side\"]");
+            await Js("inputValue('.layers .add', 'queue', 'change')");
+            await Wait("document.querySelectorAll('.design .queue-btn').length === 3");
+            await Click(".inspect .picture .toggle-gallery");
+            await Click(".inspect .picture .gallery [title=\"art-1.png\"]");
+            await Js("inputValue('[aria-label=框选透明热区]', 'stop.1', 'change')");
+            await Js("inputValue('.layers .add', 'stop', 'change')");
+            await Wait("document.querySelector('[aria-label=框选透明热区]').value === '' && !!document.querySelector('[data-layer=\"stop.1\"]')");
+            await Click(".layout-editor .undo");
+            await Click("[data-layer=volume]");
+            await Js("inputValue('.inspect .picture select', [...document.querySelector('.inspect .picture select').options].find(o => o.text.includes('静音 · 按下')).value, 'change')");
+            await Js("inputValue('.inspect [name=showMute]', '0', 'change')");
+            await Wait("document.querySelector('.inspect .picture select').selectedOptions[0]?.textContent.includes('轨道')");
+            await Wait("document.querySelectorAll('.design .mp-volume button').length === 1");
+            await Js("inputValue('[aria-label=框选透明热区]', 'stop.1', 'change')");
+            await MouseClick(".design", 28, 25);
+            await Wait("!!document.querySelector('.design [data-part=\"stop.1\"].hotspot')");
+            await Click(".layout-editor .undo");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            await Click(".settings-close");
+            const string first = ".queue-dock [data-part=queue] .queue-btn";
+            const string second = ".queue-dock [data-part=\"queue.1\"] .queue-btn";
+            await Wait($"document.querySelector('{first} img')?.naturalWidth === 16 && document.querySelector('{second} img')?.naturalWidth === 32");
+            Check(File.ReadAllText(path).Contains("QueueSource=art-1.png") && await Js("""
+                !!document.querySelector('.queue-dock .fallback .more-btn') &&
+                !!document.querySelector('.queue-dock [data-part=more] .more-btn') &&
+                document.querySelector('.queue-dock [data-part=stop] img')?.naturalWidth === 32 &&
+                !document.querySelector('.queue-dock [data-part=volume] button') &&
+                document.querySelector('.queue-dock [data-part="volume.alt"] button img')?.naturalWidth === 32 &&
+                document.querySelectorAll('.queue-dock [data-kind=title] .caption').length === 2 &&
+                ['.mp-progress-track','.mp-volume-range'].every(selector => {
+                  const nodes = document.querySelectorAll('.queue-dock ' + selector)
+                  return nodes.length === 2 && !getComputedStyle(nodes[0]).backgroundImage.includes('skin://') &&
+                    getComputedStyle(nodes[1]).backgroundImage.includes('skin://')
+                })
+                """), "队列图标、滑杆贴图和喇叭各自独立，新增同类热区可撤销，停止图与双标题正常渲染");
+            await MouseClick(first);
+            await Wait("!!document.querySelector('.queue-panel')");
+            await MouseClick(second);
+            await Wait($"document.querySelector('{first}').ariaExpanded === 'false' && document.querySelector('{second}').ariaExpanded === 'true' && document.querySelectorAll('.queue-panel').length === 1");
+            var keys = browser.GetBrowser().GetHost();
+            keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.RawKeyDown, WindowsKeyCode = (int)Keys.Escape });
+            keys.SendKeyEvent(new KeyEvent { Type = KeyEventType.KeyUp, WindowsKeyCode = (int)Keys.Escape });
+            await Wait($"!document.querySelector('.queue-panel') && document.activeElement === document.querySelector('{second}')");
+            await MouseClick(".queue-dock .mp-play");
+            await Wait("document.querySelector('.queue-dock .mp-progress input')?.max === '120'");
+            await Js("""
+                inputValue('.queue-dock [data-part="progress.alt"] input', 25)
+                inputValue('.queue-dock [data-part=volume] input', 0.36)
+                """);
+            await Wait("""
+                document.querySelectorAll('.queue-dock .mp-progress input').length === 2 &&
+                [...document.querySelectorAll('.queue-dock .mp-progress input')].every(el => el.valueAsNumber >= 25) &&
+                document.querySelector('.queue-dock [data-part="volume.alt"] input').valueAsNumber === 0.36
+                """);
+            await MouseClick(".queue-dock [data-part=\"queue.custom\"] .queue-btn");
+            await Wait("!document.querySelector('.queue-panel') && document.querySelector('.queue-dock .mp-volume-range').valueAsNumber === 0");
+            Check(true, "重复队列入口共用面板且焦点正确，进度和音量同步，第三个入口只触发自定义动作");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_MULTI_PLAY") == "1")
         {
             await Click(".settings-close");

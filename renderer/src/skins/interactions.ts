@@ -1,3 +1,4 @@
+import { isButtonArt } from './artwork'
 import { isSkinTarget, MAIN_SKIN, type SkinFamily } from './types'
 import { directoryScope, pagesFor, selectLocalRow, type LocalState } from './localState'
 import { supportsRows } from './queueRows'
@@ -54,10 +55,10 @@ export function matchesCondition(condition: Condition | undefined, player: SkinP
 }
 
 export function activeBindings(item: SkinPart, player: SkinPlayer) {
-  if (!item.when) return item.bindings
+  if (!item.bindings || (!item.when && !supportsRows(item.kind))) return item.bindings
   const active = { ...item.bindings }
-  for (const key of Object.keys(item.when) as Gesture[]) {
-    if (!matchesCondition(item.when[key], player)) delete active[key]
+  for (const key of Object.keys(active) as Gesture[]) {
+    if (!eventVisible(item, key) || !matchesCondition(item.when?.[key], player)) delete active[key]
   }
   return Object.keys(active).length ? active : undefined
 }
@@ -296,12 +297,21 @@ export async function runActions(sequence: Sequence, ctx: Controls) {
 }
 
 export function canBind(kind: SkinPart['kind']) {
-  return ['cover', 'image', 'shape', 'label', 'artist', 'title', 'time', 'currenttime', 'duration',
-    'visualizer', 'play', 'next', 'previous', 'stop', 'mute', 'mode'].includes(kind)
+  return isButtonArt(kind) || ['cover', 'image', 'shape', 'label', 'artist', 'title', 'time', 'currenttime', 'duration',
+    'visualizer', 'progress', 'loading', 'error'].includes(kind)
 }
 
-export function canBindEvent(kind: SkinPart['kind'], event: Gesture) {
-  return event === 'OnRowActivate' ? supportsRows(kind) : canBind(kind)
+function canBindEvent(kind: SkinPart['kind'], event: Gesture) {
+  if (event === 'OnRowActivate') return supportsRows(kind)
+  // 滑杆的单击和拖动保留原生连续输入，滚轮可逐层配置。
+  if (kind === 'volume' || kind === 'progress') return event === 'OnWheelUp' || event === 'OnWheelDown'
+  return canBind(kind)
+}
+
+// 队列按钮和内嵌队列共用同一区块。切换显示方式时保留另一种方式的绑定。
+export function eventVisible(item: SkinPart, event: Gesture) {
+  if (event === 'OnRowActivate') return !!(item.inline && item.rows)
+  return !item.inline && canBindEvent(item.kind, event)
 }
 
 export function groupsFor(items: SkinPart[], exampleGroup?: string) {
@@ -403,9 +413,9 @@ export function fixedClick(kind: SkinPart['kind'], event: Gesture) {
 
 export function opensGroup(part: SkinPart, group: string) {
   // 列表可能为空，歌曲行不能充当抽屉的唯一入口。
-  if (supportsRows(part.kind)) return false
-  return part.target === group || Object.values(part.bindings ?? {}).some(sequence =>
-    sequence.some(action => prefixes.some(prefix => groupActions[prefix][1] !== false && action === prefix + group)))
+  if (part.inline) return false
+  return part.target === group || Object.entries(part.bindings ?? {}).some(([event, sequence]) =>
+    event !== 'OnRowActivate' && sequence.some(action => prefixes.some(prefix => groupActions[prefix][1] !== false && action === prefix + group)))
 }
 
 // 扫描时逐条降级，编辑器则在写入前提示具体行号。

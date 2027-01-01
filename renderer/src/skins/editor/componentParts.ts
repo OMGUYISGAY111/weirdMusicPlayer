@@ -1,5 +1,5 @@
 import { colorField, type FieldControl } from '../propertyFields'
-import { artworkStem } from '../artwork'
+import { artworkStem, localImage } from '../artwork'
 import { FONT_FIELDS, fontValue } from '../typography'
 import { BIND_SOURCES, BIND_TARGETS, bindingKeys } from '../bindings'
 import { INPUT_MODES } from '../continuous'
@@ -95,7 +95,7 @@ export function properties(doc: LayoutDocument, item: SkinPart) {
   const defaults = exposures(section)
   for (const field of imageFields()) {
     const image = layerImage(item, field)
-    if (image || imageDefault(defaults, field)) add(field, field === 'source' ? '图片' : field, 'image', image)
+    if (image || imageDefault(defaults, field)) add(field, field === 'source' ? '图片' : localImage(field)?.label ?? field, 'image', image)
   }
   const appearance = appearanceFields(item, doc.layout)
   for (const f of appearance) register(f.key, f, item[f.name])

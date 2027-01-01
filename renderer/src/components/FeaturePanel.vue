@@ -23,7 +23,7 @@ watch([panel, trigger], ([id], _, cleanup) => {
     // 操作桌面工具条时保留面板，避免窗口在按下和松开之间改变位置。
     if (target instanceof Element && target.closest('.desktop-bar')) return
     // 同一播放器换入口时保留菜单，避免桌面窗口收起后第二个按钮移出鼠标下方。
-    if (id === 'more' && target instanceof Element && target.closest('.more-btn') &&
+    if (target instanceof Element && target.closest('.feature-btn[aria-haspopup="dialog"]:enabled') &&
         target.closest('.player-frame') === root.value?.closest('.player-frame')) return
     if (target instanceof Node && !root.value?.contains(target) && !trigger.value?.contains(target)) close()
   }

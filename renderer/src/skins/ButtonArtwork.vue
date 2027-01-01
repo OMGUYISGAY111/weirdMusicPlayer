@@ -17,7 +17,7 @@ const images = computed(() => name && buttonImages(name, art.value, override))
 
 <style>
 /* 只切换已解码的图层，命中、焦点和禁用语义仍属于原按钮。 */
-:is(.mp-icon-btn, .mp-play) > :is(.mp-art-normal, .mp-art-hover, .mp-art-pressed) {
+:is(.mp-icon-btn, .mp-play, .group-switch) > :is(.mp-art-normal, .mp-art-hover, .mp-art-pressed) {
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -28,8 +28,8 @@ const images = computed(() => name && buttonImages(name, art.value, override))
 .mp-art-hover, .mp-art-pressed { display: none; }
 button:enabled:hover > .mp-art-hover,
 button:enabled:active > .mp-art-pressed { display: block; }
-button:enabled:hover:has(> .mp-art-hover) > :is(svg, .mp-art-normal),
-button:enabled:active:has(> .mp-art-pressed) > :is(svg, .mp-art-normal, .mp-art-hover) { display: none; }
+button:enabled:hover:has(> .mp-art-hover) > :is(svg, .mp-button-text, .mp-art-normal),
+button:enabled:active:has(> .mp-art-pressed) > :is(svg, .mp-button-text, .mp-art-normal, .mp-art-hover) { display: none; }
 /* 只给缺失的状态补反馈，保留作者画好的对应状态图。 */
 button:enabled:hover:not(:active):not(:has(> .mp-art-hover)) > .mp-art-normal {
   filter: brightness(1.16) drop-shadow(0 0 2px rgb(255 255 255 / 35%));

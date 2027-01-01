@@ -19,7 +19,6 @@ const { useSkinCatalog, isSkinId } = await vite.ssrLoadModule('/src/skins/catalo
 const { ASSET_KEYS, parseSkinFolders } = await vite.ssrLoadModule('/src/skins/external.ts')
 const { layoutDocument, editSection, removeLayers, startLayout, dragBox, dragCanvas, placePart, reparent, checkArtwork, imageSlots } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
 const { useLayoutDocument } = await vite.ssrLoadModule('/src/skins/editor/useLayoutDocument.ts')
-const { repeatablePart } = await vite.ssrLoadModule('/src/skins/layout.ts')
 const { canvasBox } = await vite.ssrLoadModule('/src/skins/layoutGeometry.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { default: SkinView } = await vite.ssrLoadModule('/src/skins/SkinView.vue')
@@ -35,18 +34,6 @@ test('组件模板插入普通图层，重复插入不覆盖隐藏项，整组�
   for (const { ini } of COMPONENT_TEMPLATES) {
     const template = parseTemplate(ini)
     const { root, items } = template
-    if (!repeatablePart(root.kind)) {
-      const draft = useLayoutDocument(templateBase, {})
-      const first = insertTemplate(draft.doc.value, undefined, {}, template)
-      assert.equal(draft.apply(first.text), true)
-      assert.deepEqual(draft.layout.value.items.at(-1).rows, root.rows)
-      assert.throws(() => insertTemplate(draft.doc.value, undefined, {}, template), /无法重复添加/)
-      draft.history(false)
-      assert.equal(draft.doc.value.text, templateBase)
-      draft.history(true)
-      assert.equal(draft.doc.value.text, first.text)
-      continue
-    }
     const initial = templateBase + '[' + root.key + ']\r\nVisible=0\r\n'
     const draft = useLayoutDocument(initial, {})
     const first = insertTemplate(draft.doc.value, undefined, {}, template)
@@ -59,7 +46,7 @@ test('组件模板插入普通图层，重复插入不覆盖隐藏项，整组�
     const placed = draft.layout.value.items
     assert.equal(placed.length, 1 + items.length * 2)
     assert.equal(placed.filter(p => p.parent === second.key).length, items.length - 1)
-    if (root.rows?.collection) assert.deepEqual(placed.find(p => p.key === second.key).rows, root.rows)
+    if (root.rows) assert.deepEqual(placed.find(p => p.key === second.key).rows, root.rows)
     else assert.ok(placed.some(p => p.motion?.bindings || p.textBind))
     draft.history(false)
     assert.equal(draft.doc.value.text, first.text)
@@ -118,13 +105,13 @@ Visible=0`)
   assert.deepEqual([caption.width, caption.text], [180, '测试=文本'])
 })
 
-test('模板缺图、单例冲突、容器过小或外部依赖给出诊断，原稿保持不变', () => {
+test('模板缺图、容器过小或外部依赖给出诊断，原稿保持不变', () => {
   const doc = layoutDocument(templateBase + '[Volume]\n[Container.small]\nWidth=20\nHeight=20')
   const original = doc.text
   const image = parseTemplate('[Image.logo]\nSource=art-1.png')
   assert.throws(() => insertTemplate(doc, undefined, {}, image), /art-1.png/)
   assert.equal(layoutDocument(insertTemplate(doc, undefined, { 'art-1': 'url' }, image).text).layout.items.at(-1).source, 'art-1')
-  assert.throws(() => insertTemplate(doc, undefined, {}, parseTemplate('[Volume]')), /已有/)
+  assert.equal(insertTemplate(doc, undefined, {}, parseTemplate('[Volume]')).key, 'volume.1')
   assert.throws(() => insertTemplate(doc, doc.layout.items[2], {}, parseTemplate(COMPONENT_TEMPLATES[0].ini)), /请选择更大/)
   for (const ini of ['[Play]\nVisible=0', '[Window]', '[Colors]', '[Skin]', '[Toggle.x]', '[Shape.x]\n[Shape.y]',
     '[Shape.a]\nParent=outside', '[Shape.x]\nOnClick=ToggleGroup:outside', '[Shape.x]\nVisible=0',
@@ -679,6 +666,17 @@ test('内嵌队列默认沿用原始行，自定义字段和配色可以复用�
   assert.deepEqual(single.layout.items[1].rows, { lines: [['title']], cover: false, action: 'single', height: 28 })
 })
 
+test('队列入口的独立手势与内嵌队列行操作切换时互不干扰', () => {
+  const doc = layoutDocument(templateBase + '[Queue]\n[Queue.side]\nOnClick=Stop\nRowLayout=Title\nOnRowActivate=Next')
+  assert.deepEqual(activeBindings(doc.layout.items.at(-1), {}), { OnClick: ['Stop'] })
+  const inline = layoutDocument(editSection(doc, 'queue.side', { Inline: 1 }))
+  assert.deepEqual(activeBindings(inline.layout.items.at(-1), {}), { OnRowActivate: ['Next'] })
+  const button = layoutDocument(editSection(inline, 'queue.side', { Inline: 0 }))
+  assert.deepEqual(activeBindings(button.layout.items.at(-1), {}), { OnClick: ['Stop'] })
+  assert.doesNotThrow(() => layoutDocument(templateBase + '[Queue.alt]\nOnClick=OpenGroup:g\n[Shape.x]\nGroup=g'))
+  assert.throws(() => layoutDocument(templateBase + '[Queue.alt]\nOnRowActivate=OpenGroup:g\n[Shape.x]\nGroup=g'), /缺少开关/)
+})
+
 test('当前列表项随行激活传入，不把歌曲 ID 作为配置或全局变量', async () => {
   const base = templateBase + '[Queue]\nInline=1\nRowLayout=Title\nOnRowActivate='
   const item = layoutDocument(base + 'picktrack:@ITEM.ID,SetMode:repeat-one\nOnRowActivateWhen=Playing').layout.items[1]
@@ -695,7 +693,9 @@ test('当前列表项随行激活传入，不把歌曲 ID 作为配置或全局�
   }
   assert.throws(() => bindAction('PickTrack:@item.id'), /OnClick/)
   assert.throws(() => layoutDocument(templateBase + '[Cover]\nOnRowActivate=Play'), /OnRowActivate/)
-  assert.throws(() => layoutDocument(base + 'PickTrack:@item.id\nOnClick=Play'), /OnClick/)
+  const rows = layoutDocument(base + 'PickTrack:@item.id\nOnClick=Play').layout.items[1]
+  assert.deepEqual(activeBindings(rows, {}), { OnRowActivate: ['PickTrack:@item.id'] })
+  assert.throws(() => layoutDocument(base + 'Play\nOnClick=PickTrack:@item.id'), /OnClick/)
   assert.throws(() => layoutDocument(base + 'OpenGroup:info\n[Artist]\nGroup=info'), /Toggle.info/)
   const scan = readLayout(base + 'PickTrack:@item.unknown')
   assert.match(scan.issues.join(), /OnRowActivate/)
@@ -874,14 +874,14 @@ test('开关两张状态图分别参与素材检查，共用时只计一次', ()
 })
 
 test('布局定义驱动滑杆素材、功能占位和图片能力', async () => {
-  const { PART_DEFINITIONS, canAnimate, repeatablePart, isLayoutFeature } = await vite.ssrLoadModule('/src/skins/layout.ts')
+  const { PART_DEFINITIONS, canAnimate, isLayoutFeature } = await vite.ssrLoadModule('/src/skins/layout.ts')
   const { layout } = layoutDocument('[Window]\nWidth=480\nHeight=160\n[Play]\n[Progress]\n[Volume]\n[Mute]\n[Image.a]\nSource=art-1')
   const keys = kind => imageSlots(layout, layout.items.find(p => p.kind === kind)).map(([key]) => key)
-  assert.deepEqual(keys('progress'), ['progress-track', 'progress-fill', 'progress-thumb', 'positionMap'])
-  assert.deepEqual(keys('volume'), ['volume-track', 'volume-thumb', 'positionMap'])
+  assert.deepEqual(keys('progress'), ['ProgressTrackSource', 'ProgressFillSource', 'ProgressThumbSource', 'positionMap'])
+  assert.deepEqual(keys('volume'), ['VolumeTrackSource', 'VolumeThumbSource', 'positionMap'])
   assert.equal(isLayoutFeature('volume'), true)
   assert.equal(isLayoutFeature('progress'), false)
-  assert.equal(canAnimate('image') && repeatablePart('image'), true)
+  assert.equal(canAnimate('image'), true)
   assert.deepEqual(PART_DEFINITIONS.progress.size, [144, 8])
   assert.equal(layout.items.find(p => p.kind === 'progress').height, 6)
 })
@@ -1596,7 +1596,7 @@ test('交互绑定沿用 INI 覆盖和撤销语义，封面也能作为分组开
 test('未知动作、脚本、无效组合和受保护控件逐条忽略，保留其他绑定与旧布局', () => {
   const base = '[Window]\nWidth=300\nHeight=100\n[Play]\n'
   assert.equal(layoutDocument(base).layout.items[0].bindings, undefined)
-  for (const entry of ['OnClick=Next', '[More]\nOnClick=Stop', '[Progress]\nOnWheelUp=Next',
+  for (const entry of ['OnClick=Next', '[Volume]\nOnClick=Stop', '[Progress]\nOnClick=Next',
     '[Cover]\nOnClick=ToggleGroup:missing', '[Cover]\nOnClick=constructor', '[Cover]\nOnClick=host.closeWindow()',
     '[Cover]\nOnClick=Next,,Stop', '[Cover]\nOnClick=__proto__']) {
     const ini = base + entry + '\n[Next]\nOnLongPress=SeekForward'
@@ -1672,10 +1672,10 @@ PausePressedSource=art-6.png`)
   const [first, second] = layout.items
   const art = { play: 'p', 'play-hover': 'ph', 'play-pressed': 'pp', pause: 's', 'pause-hover': 'sh', 'pause-pressed': 'sp',
     'art-1': '1', 'art-2': '2', 'art-3': '3', 'assets/right/pause': '4', 'art-5': '5', 'art-6': '6' }
-  const layer = { images: second.playImages }
+  const layer = { images: second.localImages }
   assert.deepEqual(buttonImages('play', art, layer), { normal: '1', hover: '2', pressed: '3' })
   assert.deepEqual(buttonImages('pause', art, layer), { normal: '4', hover: '5', pressed: '6' })
-  assert.deepEqual(buttonImages('play', art, { images: first.playImages }), { normal: 'p', hover: 'ph', pressed: 'pp' })
+  assert.deepEqual(buttonImages('play', art, { images: first.localImages }), { normal: 'p', hover: 'ph', pressed: 'pp' })
   delete art['art-2']
   assert.deepEqual(buttonImages('play', art, { ...layer, url: '条件' }), { normal: '条件', hover: 'ph', pressed: '3' })
   const sizes = Object.fromEntries(Object.keys(art).map(k => [k, { width: 50, height: 50 }]))
@@ -1686,7 +1686,7 @@ PausePressedSource=art-6.png`)
   const loaded = readLayout(invalid)
   assert.equal(loaded.definitions.length, 1)
   assert.equal(loaded.issues.length, 2)
-  assert.equal(buttonImages('pause', art, { images: loaded.definitions[0].layout.items[0].playImages }).normal, 's')
+  assert.equal(buttonImages('pause', art, { images: loaded.definitions[0].layout.items[0].localImages }).normal, 's')
 })
 
 test('播放键打包携带独立素材，重复插入和共享图片换图互不覆盖', async () => {
@@ -1699,11 +1699,79 @@ test('播放键打包携带独立素材，重复插入和共享图片换图互�
   const copy = insertTemplate(doc, undefined, { 'art-1': url }, template, { 'art-1': data })
   const next = layoutDocument(copy.text)
   assert.deepEqual(copy.additions, { 'art-2': data })
-  assert.deepEqual(next.layout.items[1].playImages, { play: 'art-2', 'pause-pressed': 'art-2' })
+  assert.deepEqual(next.layout.items[1].localImages, { play: 'art-2', 'pause-pressed': 'art-2' })
   assert.match(copy.text, /PlaySource=art-2.gif/)
   const restored = layoutDocument(editSection(next, copy.key, { PlaySource: null }))
-  assert.deepEqual(restored.layout.items[1].playImages, { 'pause-pressed': 'art-2' })
-  assert.equal(restored.layout.items[0].playImages.play, 'art-1')
+  assert.deepEqual(restored.layout.items[1].localImages, { 'pause-pressed': 'art-2' })
+  assert.equal(restored.layout.items[0].localImages.play, 'art-1')
+})
+
+test('重复原生图层使用各自的布局、绑定和图片，封装后独立分配', async () => {
+  const { newLayerKey } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
+  const { buttonImages } = await vite.ssrLoadModule('/src/skins/artwork.ts')
+  for (const kind of ['previous','next','stop','mute','mode','search','queue','library','settings','more','close','minimize',
+    'volume','progress','title','artist','time','currenttime','duration','loading','error']) {
+    assert.equal(newLayerKey(new Set(), kind), kind)
+    assert.equal(newLayerKey(new Set([kind, kind + '.1']), kind), kind + '.2')
+    const { items } = layoutDocument(templateBase + `[${kind}]\nWidth=80\n[${kind}.right]\nWidth=42`).layout
+    assert.deepEqual(items.slice(1).map(p => p.width), [80, 42])
+  }
+  const doc = layoutDocument(templateBase + `[Next]
+NextSource=art-1.png
+[Container.box]
+Width=160
+Height=96
+[Next.right]
+Parent=box
+NextSource=art-2.png
+NextPressedSource=art-3.gif
+OnClick=Previous
+[More.alt]
+Parent=box
+OnClick=Stop
+MoreSource=art-2.png`)
+  const art = { 'art-1': '1', 'art-2': '2', 'art-3': '3', 'next-hover': 'h' }
+  const [left, root, right] = doc.layout.items.slice(1)
+  assert.equal(left.bindings, undefined)
+  assert.deepEqual(right.bindings.OnClick, ['Previous'])
+  assert.deepEqual(buttonImages('next', art, { images: right.localImages }), { normal: '2', hover: 'h', pressed: '3' })
+  const pack = parseTemplate(captureTemplate(doc, root), true)
+  assert.deepEqual([...pack.images], ['art-2','art-3'])
+  const copy = insertTemplate(doc, undefined, art, pack, { 'art-2': 'data:image/png;base64,AAAA', 'art-3': 'data:image/gif;base64,AAAA' })
+  const added = layoutDocument(copy.text).layout.items.filter(p => p.parent === copy.key)
+  assert.deepEqual(added[0].localImages, { next: 'art-4', 'next-pressed': 'art-5' })
+  assert.equal(added[1].localImages.more, 'art-4')
+  assert.deepEqual(added[0].bindings.OnClick, ['Previous'])
+  assert.throws(() => parseTemplate('[Title]\nNextSource=art-1', true), /不兼容/)
+})
+
+test('有独立静音键时每个音量条仍能单独选择喇叭按钮及其状态图', () => {
+  const { layout } = layoutDocument(templateBase + '[Volume]\n[Volume.side]\nShowMute=1\nMuteSource=art-1\n[Mute]')
+  const [, automatic, force] = layout.items
+  assert.equal(imageSlots(layout, automatic).length, 3)
+  assert.equal(imageSlots(layout, force).length, 9)
+  assert.equal(force.localImages.mute, 'art-1')
+  assert.throws(() => layoutDocument(templateBase + '[Volume]\nShowMute=maybe'), /showmute/)
+})
+
+test('独立滑杆图片和滚轮绑定按图层生效，未指定时继承原图', () => {
+  const { layout } = layoutDocument(templateBase + `[Progress]
+[Progress.alt]
+ProgressTrackSource=assets/red.png
+ProgressThumbSource=art-2
+OnWheelUp=SeekForward:5
+[Volume.alt]
+VolumeThumbSource=art-3
+MuteSource=art-4
+OnWheelUp=VolumeUp
+[Cover.right]
+CoverMaskSource=art-5`)
+  const sizes = Object.fromEntries(['progress-track', 'assets/red', 'art-2','art-3','art-4','art-5'].map(k => [k, { width: 32, height: 32 }]))
+  const report = checkArtwork(layout, sizes, 1, 1)
+  assert.deepEqual(report.map(r => r.key), ['progress-track', 'assets/red', 'art-2','art-3','art-4','art-5'])
+  assert.equal(report[2].w, 10)
+  assert.deepEqual(layout.items[2].bindings.OnWheelUp, ['SeekForward:5'])
+  assert.deepEqual(layout.items[3].bindings.OnWheelUp, ['VolumeUp'])
 })
 
 test('按钮状态图可单独提供，仅允许已登记的按钮及宿主图片地址', () => {
@@ -2065,7 +2133,7 @@ test('播放键可重复添加和封装，隐藏或移除图层时主皮肤至�
   assert.equal(parseTemplate('[Play.right]', true).root.kind, 'play')
 })
 
-test('已有更多入口仍可插入含更多按钮的组件，其他功能保留单例限制', async () => {
+test('已有更多和队列入口仍可重复插入，保留旧区块名', async () => {
   const { newLayerKey } = await vite.ssrLoadModule('/src/skins/layoutEdit.ts')
   const doc = layoutDocument(templateBase + '[More]\nX=64\n[More.right]\nX=120\n[Queue]')
   assert.equal(newLayerKey(new Set(), 'more'), 'more')
@@ -2073,8 +2141,8 @@ test('已有更多入口仍可插入含更多按钮的组件，其他功能保�
   const next = layoutDocument(insertTemplate(doc, undefined, {}, template).text)
   assert.deepEqual(next.layout.items.filter(p => p.kind === 'more').map(p => p.key), ['more', 'more.right', 'more.1'])
   assert.equal(next.layout.items.find(p => p.key === 'more.1').parent, 'container.nav')
-  assert.throws(() => newLayerKey(new Set(doc.sections.keys()), 'queue'), /已有/)
-  assert.throws(() => layoutDocument(doc.text + '\n[Queue.other]'), /未知布局区块/)
+  assert.equal(newLayerKey(new Set(doc.sections.keys()), 'queue'), 'queue.1')
+  assert.equal(layoutDocument(doc.text + '\n[Queue.other]').layout.items.at(-1).kind, 'queue')
 })
 
 test('组合翻页按钮保留切歌和切换皮肤，插入时检查目标', async () => {

@@ -57,7 +57,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
   let lastClick: { x: number; y: number; key: string } | undefined
   const zoom = ref(0)
 
-  const hotspotKind = ref<SkinPart['kind'] | ''>('')
+  const hotspotKey = ref('')
   const drag = shallowRef<{ id: number; x: number; y: number; factor: number; part?: SkinPart; clickKey?: string; handle: Handle; anchor: Anchor; targets?: ReturnType<typeof alignmentTargets> }>()
   const drawing = ref<{ id: number; x: number; y: number; endX: number; endY: number }>()
   const interacting = computed(() => !!drag.value || !!drawing.value)
@@ -156,7 +156,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     if (event.button !== 0 || saving.value || interacting.value || !frame.value || !doc.value) return
     const previous = lastClick
     lastClick = undefined
-    if (hotspotKind.value) {
+    if (hotspotKey.value) {
       frame.value.focus({ preventScroll: true })
       frame.value.setPointerCapture(event.pointerId)
       const { x, y } = point(event)
@@ -232,22 +232,22 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
     if (event && event.pointerId !== (drawing.value ?? drag.value)?.id) return
     if (drawing.value) {
       if (event && !cancel) move(event)
-      const box = drawnBox.value!, kind = hotspotKind.value, id = drawing.value.id
+      const box = drawnBox.value!, key = hotspotKey.value, id = drawing.value.id
       drawing.value = undefined
       if (frame.value?.hasPointerCapture(id)) frame.value.releasePointerCapture(id)
-      if (cancel || !kind) return
+      if (cancel || !key) return
       if (box.width < 1 || box.height < 1) { message.value = '请拖出有宽高的热区。'; return }
-      const owner = parentKey(doc.value!.sections.get(kind)?.entries.get('parent')?.value)
+      const owner = parentKey(doc.value!.sections.get(key)?.entries.get('parent')?.value)
       const parent = items.value.find(p => p.key === owner)
       if (parent) {
         const origin = canvasBox(items.value, parent)
         box.x -= origin.x
         box.y -= origin.y
       }
-      const applied = change(editSection(doc.value!, kind, {
+      const applied = change(editSection(doc.value!, key, {
         X: box.x, Y: box.y, Width: box.width, Height: box.height, Hotspot: 1, Visible: 1, Opacity: 1, Rotation: 0,
-      }), kind)
-      if (applied) hotspotKind.value = ''
+      }), key)
+      if (applied) hotspotKey.value = ''
       return
     }
     const d = drag.value
@@ -278,7 +278,7 @@ export function useLayoutCanvas(draft: ReturnType<typeof useLayoutDocument>, pla
 
   return {
     zoom, zoomSteps, viewScale, zoomAt, chooseZoom, snap, gridStep, stretch, guides,
-    handles, selection, secondaryStyle, hotspotKind, begin, move, finish, nudge,
+    handles, selection, secondaryStyle, hotspotKey, begin, move, finish, nudge,
     interacting, drawing: computed(() => !!drawing.value), dragging: computed(() => !!drag.value),
   }
 }

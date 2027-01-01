@@ -1,19 +1,13 @@
 import { computed, shallowReactive } from 'vue'
 
-/** 以实际挂载的插槽为准。普通功能只显示第一个插槽，「更多」允许多个入口共用菜单。 */
+/** 以实际挂载的插槽为准。每个入口独立显示，按功能去重后决定「更多」的内容。 */
 export function createLayout<K extends string>(entries: () => Partial<Record<K, { priority?: number }>>) {
   const slots = shallowReactive(new Map<symbol, K | 'more'>())
 
   function claim(id: K | 'more') {
     const token = Symbol()
     slots.set(token, id)
-    const active = computed(() => {
-      if (id === 'more') return slots.has(token)
-      for (const [key, name] of slots) {
-        if (name === id) return key === token
-      }
-      return false
-    })
+    const active = computed(() => slots.has(token))
     return { active, release: () => slots.delete(token) }
   }
 

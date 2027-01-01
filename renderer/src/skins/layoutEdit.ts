@@ -3,10 +3,10 @@ import { bindingKeys } from './bindings'
 import { FONT_FIELDS } from './typography'
 import { NUMERIC_FIELDS } from './propertyFields'
 import { stateKey } from './states'
-import { buttonSlots, playImage, isButtonArt, type ArtworkSizes, type ButtonArt } from './artwork'
+import { imagesFor, localImage, isButtonArt, type ArtworkSizes } from './artwork'
 import { readSections, type IniSections } from './external'
 import { allowsOverflow, ancestors, canHaveChildren, groupLayers, canvasBox, parentKey, parentName, partExtent } from './layoutGeometry'
-import { isLayerSection, hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, PART_NAMES, repeatablePart, MAX_LAYOUT_SIZE, PROGRESS_THUMB, hasSeparateMute, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { isLayerSection, hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, MAX_LAYOUT_SIZE, PROGRESS_THUMB, showVolumeButton, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -78,13 +78,10 @@ export function layoutDocument(text: string, family?: SkinFamily) {
 export type LayoutDocument = ReturnType<typeof layoutDocument>
 type Changes = Record<string, string | number>
 
-// 普通添加和模板插入都要避开隐藏区块，保留单例控件原有的功能占位。
+// 保留原来的首个区块名，重复添加和模板插入也避开隐藏区块。
 export function newLayerKey(used: Set<string>, kind: SkinPart['kind'], preferred?: string) {
-  if (!repeatablePart(kind)) {
-    if (used.has(kind)) throw new Error('已有「' + PART_NAMES[kind] + '」图层，无法重复添加')
-    return kind
-  }
-  if (!preferred && ['cover', 'visualizer', 'effects', 'more', 'play'].includes(kind) && !used.has(kind)) return kind
+  if (!preferred && !used.has(kind) &&
+      !['image', 'label', 'shape', 'field', 'submit', 'list', 'container', 'surface', 'toggle'].includes(kind)) return kind
   if (preferred && !used.has(preferred)) return preferred
   let index = 1
   const prefix = preferred && preferred !== kind && !/^[^.]+\.\d+$/.test(preferred)
@@ -340,9 +337,6 @@ export function isImageField(slot: Slot): slot is ImageField {
 export function slotAsset(slot: Slot, item?: SkinPart) {
   return isImageField(slot) ? layerImage(item, slot) : slot
 }
-function button(name: ButtonArt, label: string): ImageSlot[] {
-  return buttonSlots(name, label).map(([key, title]) => [key, title])
-}
 export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
   if (!item) return layout.split ? [] : [['background', '画布背景']]
   if (item.inline) return []
@@ -350,10 +344,10 @@ export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
   const slots = [...(PART_DEFINITIONS[kind].images ?? [])]
   if (item.input?.mode === 'Map') slots.push(positionMapSlot)
   if (item.hotspot) return slots.filter(([field]) => field === 'positionMap')
-  if (kind === 'play') return slots
-  if (kind === 'volume' || kind === 'mute') {
-    if (kind === 'mute' || !hasSeparateMute(layout)) slots.push(...button('volume', '音量'), ...button('mute', '静音'))
-  } else if (isButtonArt(kind)) slots.push(...button(kind, '按钮'))
+  const images = imagesFor(kind, kind !== 'volume' || showVolumeButton(layout, item))
+  const fields = images.map(({ field, label }): ImageSlot => [field, label])
+  if (kind === 'cover') slots.push(...fields)
+  else slots.unshift(...fields)
   return slots
 }
 
@@ -368,16 +362,18 @@ export function checkArtwork(layout: SkinLayout, sizes: ArtworkSizes, factor: nu
   }
   return [undefined, ...layout.items].flatMap(item => allSlots(item).flatMap(([slot]) => {
     const local = slotAsset(slot, item)
-    const key = local && sizes[local] ? local : playImage(slot)?.key
+    const fallback = localImage(slot)?.key
+    const role = fallback ?? slot
+    const key = local && sizes[local] ? local : fallback
     if (slot === 'closedSource' && key === item?.source) return []
     const image = key && sizes[key]
-    if (!image || !key || (item?.source && key === 'cover-mask')) return []
+    if (!image || !key || (item?.source && role === 'cover-mask')) return []
     const box = item ?? layout
     let width = box.width * factor, height = box.height * factor
-    if (key === 'volume-thumb') width = height
-    else if (slot !== 'positionMap' && key !== 'volume-track' && (item?.kind === 'volume' || item?.kind === 'mute')) width = Math.min(width, height)
-    if (key === 'progress-thumb') width = height = Math.max(PROGRESS_THUMB.min, Math.min(width, height) * PROGRESS_THUMB.ratio)
-    if (key === 'background' || key === 'progress-thumb' || (slot !== 'positionMap' && item && isButtonArt(item.kind))) {
+    if (role === 'volume-thumb') width = height
+    else if (slot !== 'positionMap' && role !== 'volume-track' && (item?.kind === 'volume' || item?.kind === 'mute')) width = Math.min(width, height)
+    if (role === 'progress-thumb') width = height = Math.max(PROGRESS_THUMB.min, Math.min(width, height) * PROGRESS_THUMB.ratio)
+    if (key === 'background' || role === 'progress-thumb' || (slot !== 'positionMap' && item && isButtonArt(item.kind))) {
       const fit = key === 'background' ? Math.max : Math.min
       const scale = fit(width / image.width, height / image.height)
       width = image.width * scale

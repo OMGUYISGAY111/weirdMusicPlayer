@@ -1,4 +1,4 @@
-import { artworkFile, PLAY_IMAGES } from './artwork'
+import { artworkFile, LOCAL_IMAGES } from './artwork'
 import type { FeatureMap } from '@/features/registry'
 import { componentProviders } from './components'
 import { BASE_FIELDS, fieldHint } from './propertyFields'
@@ -19,7 +19,7 @@ import { assetKeys, COLOR_VARIABLES, type SkinAssets } from './external'
 import { numericOutputs, actionSources, EVENTS, CONDITIONS, MAX_ACTIONS, WAIT_DRAWER, actionOptions, parameterHint, canBind, canHide, groupsFor } from './interactions'
 import { HOLD_MS } from './gestures'
 import {
-  DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canDynamicClip, canHotspot, repeatablePart, type SkinPart,
+  DRAWER_PROGRESS, EASINGS, LAYOUT_PARTS, PART_NAMES, SLIDER_COLORS, VISUALIZERS, canAnimate, canDynamicClip, canHotspot, type SkinPart,
 } from './layout'
 import {
   CSS_FILTERS, CSS_FUNCTIONS, CSS_PROPERTIES, CSS_PSEUDO_CLASSES, CSS_PSEUDO_ELEMENTS, PLAYBACK_VARIABLES,
@@ -68,9 +68,9 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
     },
     {
       title: '组件', css: false,
-      note: '用于 skin.ini 的自由布局。可重复的组件用不同后缀命名。主皮肤至少保留一个可见的播放键，如 [Play] 或 [Play.1]。',
-      rows: LAYOUT_PARTS.map(kind => entry(`[${kind}${repeatablePart(kind) ? '.1' : ''}]`, [
-        PART_NAMES[kind], repeatablePart(kind) && '可重复', canBind(kind) && '手势', canHide(kind) && '条件显示',
+      note: '用于 skin.ini 的自由布局。同类图层用不同后缀命名，首个图层可沿用原区块名。主皮肤至少保留一个可见的播放键，如 [Play] 或 [Play.1]。',
+      rows: LAYOUT_PARTS.map(kind => entry(`[${kind}.1]`, [
+        PART_NAMES[kind], canBind(kind) && '手势', canHide(kind) && '条件显示',
         canHotspot(kind) && '热区', canInput(kind) && '连续输入', canAnimate(kind) && '数值绑定',
         canDynamicClip(kind) && '桌面动态裁切 DynamicClip=1（需 AlphaClip=1）',
       ].filter(Boolean).join(' · '))),
@@ -215,11 +215,12 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Text=正在播放\nFontSize=16\nColor=#FFFFFF\nBold=1\nAlign=center', '文本图层'),
         ...[...FONT_FIELDS, ...BASE_FIELDS].map(f => entry(f.key + '=' + f.example, fieldHint(f))),
         ...textSources.map(key => entry('TextBind=' + key, '文本图层 · ' + TEXT_SOURCES[key].name + '，无数据时显示 Text')),
-        ...PLAY_IMAGES.map(({ field, label, key }) => entry(field + '=assets/' + key + '.png', '当前播放键 · ' + label + '，留空沿用皮肤默认图')),
+        ...LOCAL_IMAGES.map(({ name, field, label, key }) => entry(field + '=assets/' + key + '.png', (name === 'pause' ? PART_NAMES.play : PART_NAMES[name]) + ' · ' + label + '，留空沿用皮肤默认图')),
         entry('Source=art-1.png', '图片图层 · 原有装饰图仍可使用'),
         entry('Source=assets/knob/base.png', '独立素材 · 皮肤目录内 PNG/GIF，使用 / 分隔，支持中文、英文字母、数字、下划线和短横线。状态图、收起图均可使用，灰度图仅限 PNG。'),
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
+        entry('ShowMute=1', 'Volume 自带静音键 · 1 显示，0 隐藏，留空时有独立静音键就隐藏'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),
         entry('Source=art-1.png\nClosedSource=art-2.png', '分组开关 · 展开图和收起图，省略收起图时沿用展开图'),

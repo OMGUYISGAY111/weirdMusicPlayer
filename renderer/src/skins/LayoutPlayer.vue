@@ -8,9 +8,11 @@ import FeatureSlot from '@/components/FeatureSlot.vue'
 import VolumeControl from '@/features/VolumeControl.vue'
 import { caption } from './textBindings'
 import { resolveState, statePosition, type StateValues } from './states'
-import { isButtonArt, isGif, useArtwork } from './artwork'
+import ButtonArtwork from './ButtonArtwork.vue'
+import { artVariable } from './skinCss'
+import { isButtonArt, isGif, TRACK_IMAGES, useArtwork } from './artwork'
 import { host } from '@/bridge/host'
-import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, hasSeparateMute, isDrawerHandle, isLayoutFeature, type SkinPart } from './layout'
+import { PART_DEFINITIONS, DRAWER_PROGRESS, VISUALIZERS, PROGRESS_THUMB, showVolumeButton, isDrawerHandle, isLayoutFeature, type SkinPart } from './layout'
 import { musicFrameKey, resolvePose } from './bindings'
 import LayoutLayer from './LayoutLayer.vue'
 import DynamicGif from './DynamicGif.vue'
@@ -27,7 +29,7 @@ import { useLayoutActions } from './useLayoutActions'
 import { useLayoutSupply } from './useLayoutSupply'
 import { useLayoutTargets } from './useLayoutTargets'
 import { groupLayers } from './layoutGeometry'
-import { matchesCondition } from './interactions'
+import { actionFeature, matchesCondition } from './interactions'
 
 const props = defineProps<LayoutPlayerProps>()
 const canvas = ref<HTMLElement>()
@@ -50,7 +52,6 @@ const queuePanel = computed(() => {
   const queue = features.entries().queue
   return queue && 'panel' in queue ? queue.panel : undefined
 })
-const splitVolume = computed(() => hasSeparateMute(props.layout))
 // 容器宽度是唯一缩放基准。命中区、圆角和文字都使用同一套设计坐标。
 const units = (value: number) => `${value / props.layout.width * 100}cqw`
 const mask = computed(() => props.layout.alphaClip && !isGif(art.value.background) ? art.value.background : undefined)
@@ -127,6 +128,15 @@ const placed = computed(() => props.layout.items.map(item => {
   const disabled = state.Enabled === false || (!!(item.field || item.submit) &&
     (props.editing || props.preview || formDisabled(item, features.entries())))
   const base = placement(item, state)
+  const localAssets: string[] = []
+  if (item.localImages) {
+    for (const { key } of TRACK_IMAGES) {
+      const image = item.localImages[key]
+      if (!image || !art.value[image]) continue
+      localAssets.push(key)
+      base[artVariable(key) as `--${string}`] = `var(${artVariable(image)})`
+    }
+  }
   const image = state.Source && art.value[state.Source]
   const buttonArt = isButtonArt(item.kind) && !item.inline && item.states?.some(r => r.values.Source)
   const shown = image && !buttonArt ? { ...item, source: state.Source, closedSource: state.Source } : item
@@ -145,7 +155,7 @@ const placed = computed(() => props.layout.items.map(item => {
   const { bindings, control, clickable } = layerActions(item, disabled)
   const handle = !props.editing && isDrawerHandle(item)
   return {
-    item: shown, control, bindings, clickable, handle, disabled, buttonArt, image, fill: state.FillColor,
+    item: shown, localAssets: localAssets.join(' ') || undefined, control, bindings, clickable, handle, disabled, buttonArt, image, fill: state.FillColor,
     get style() { return style.value }, get text() { return caption(item, { ...textContext, local: local(item.scope) }) },
   }
 }))
@@ -168,7 +178,7 @@ useLayoutSupply(props, features, visible, clipped)
       :data-pulling="dragging && dragging.group === fold?.group ? '' : undefined"
       :data-desktop-surface="layout.split ? undefined : ''" :data-desktop-mask="mask" :style="canvasStyle">
       <LayoutLayer :editing="editing" :layers="layers" :gestures="gestures" :drawer-groups="drawerGroups" :pulling="dragging?.group"
-        :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle, fill, disabled }">
+        :alpha-clip="layout.alphaClip" :after-leave="fitTargets" v-slot="{ item, text, handle, fill, disabled, bindings }">
         <PlayerTransport v-if="item.kind === 'play' || item.kind === 'previous' || item.kind === 'next'"
           :player="player" :part="item.kind" />
         <MusicVisualizer v-else-if="item.effect" :effect="local(item.scope).effect" />
@@ -179,11 +189,17 @@ useLayoutSupply(props, features, visible, clipped)
           <span>{{ VISUALIZERS[local(item.scope).effect] }}</span>
           <button aria-label="下一个效果" type="button" @click="cycle(1, local(item.scope))">›</button>
         </div>
-        <button v-else-if="item.kind === 'stop'" class="group-switch" type="button" title="停止" aria-label="停止" @click="stop">■</button>
+        <button v-else-if="item.kind === 'stop'" class="group-switch" type="button" title="停止" aria-label="停止" @click="stop">
+          <ButtonArtwork name="stop"><span class="mp-button-text">■</span></ButtonArtwork>
+        </button>
         <button v-else-if="item.kind === 'minimize'" class="group-switch" type="button" title="最小化" aria-label="最小化"
-          :disabled="preview" @click="host.minimize()">−</button>
+          :disabled="preview" @click="host.minimize()">
+          <ButtonArtwork name="minimize"><span class="mp-button-text">−</span></ButtonArtwork>
+        </button>
         <button v-else-if="item.kind === 'close'" class="group-switch" type="button" title="关闭播放器" aria-label="关闭播放器"
-          :disabled="preview" @click="host.closeWindow()">×</button>
+          :disabled="preview" @click="host.closeWindow()">
+          <ButtonArtwork name="close"><span class="mp-button-text">×</span></ButtonArtwork>
+        </button>
         <template v-else-if="item.kind === 'list'">
           <component v-if="queuePanel" :is="queuePanel" :local="local(item.scope)" :embedded="player" :preview="preview || editing"
             :rows="item.rows" :activate-row="rowAction(item)" />
@@ -220,10 +236,11 @@ useLayoutSupply(props, features, visible, clipped)
             :value="player.currentTime" :disabled="!player.hasDuration" @input="seek" />
         </div>
         <FeatureSlot v-else-if="item.kind === 'volume'" name="volume">
-          <VolumeControl :player="player" :in-menu="false" :part="splitVolume || item.hotspot ? 'range' : undefined" />
+          <VolumeControl :player="player" :in-menu="false" :part="showVolumeButton(layout, item) ? undefined : 'range'" />
         </FeatureSlot>
         <VolumeControl v-else-if="item.kind === 'mute'" :player="player" :in-menu="false" part="mute" />
-        <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind" />
+        <FeatureSlot v-else-if="isLayoutFeature(item.kind)" :name="item.kind"
+          :custom-click="!!bindings?.OnClick && !bindings.OnClick.some(step => actionFeature(step) === item.kind)" />
         <span v-else-if="text" class="caption" :title="text"
           :role="item.kind === 'error' ? 'alert' : undefined">{{ text }}</span>
         <PositionMap v-if="!item.input && item.positionMap && art[item.positionMap] && !isGif(art[item.positionMap])" :key="art[item.positionMap]" :fill="fill ?? item.colors?.FillColor"

@@ -30,12 +30,13 @@ test('搜索随皮肤入口在播放条和更多之间切换，不影响独立�
   assert.deepEqual(standalone.overflow.value, ['volume'])
 })
 
-test('同功能只展示一次，条件插槽卸载后恢复备用位置或公共入口', () => {
+test('同功能多个入口同时展示，最后一个卸载后恢复公共入口', () => {
   const layout = createLayout(() => ({ volume: {} }))
   const first = layout.claim('volume')
   const second = layout.claim('volume')
   assert.equal(first.active.value, true)
-  assert.equal(second.active.value, false)
+  assert.equal(second.active.value, true)
+  assert.deepEqual(layout.overflow.value, [])
   first.release()
   assert.equal(second.active.value, true)
   assert.equal(layout.fallback.value, false)

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { BADGES } from '@/playlist/presentation'
 import type { PlaybackStatus } from '@/playback/types'
 import type { SkinAssets } from '@/skins/external'
-import { EASINGS, hasSeparateMute, type SkinLayout, type SkinPart } from '@/skins/layout'
+import { EASINGS, showVolumeButton, type SkinLayout, type SkinPart } from '@/skins/layout'
 import type { Slot } from '@/skins/layoutEdit'
 import type { SkinPlayer } from '@/skins/usePlayer'
 import { CONDITIONS, type Condition } from '@/skins/interactions'
@@ -30,7 +30,7 @@ const selected = computed(() => rules.value[Math.min(current.value, rules.value.
 const resolved = computed(() => resolveState(item, player))
 const opened = ref(false)
 const supported = (key: StateField) => supportsState(item.kind, key, item.inline) && (key !== 'Source' ||
-  (!item.hotspot && !item.inline && !(item.kind === 'volume' && hasSeparateMute(layout))))
+  (!item.hotspot && !item.inline && (item.kind !== 'volume' || showVolumeButton(layout, item))))
 const input = (e: Event) => (e.target as HTMLInputElement).value
 function add(event: Event) {
   const select = event.target as HTMLSelectElement
