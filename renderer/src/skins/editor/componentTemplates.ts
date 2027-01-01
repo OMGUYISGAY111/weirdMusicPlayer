@@ -2,11 +2,11 @@ import { skinTarget } from '../interactions'
 import { MAIN_SKIN } from '../types'
 import { exposures } from '../components'
 import { imageDefault } from './componentParts'
-import { artVariable } from '../skinCss'
+import { artVariable, compileSkinCss, mapCssArt } from '../skinCss'
 import { artworkFile, artworkStem, decodeArtwork, gifData, inlineArtwork, isGif } from '../artwork'
 import { DECORATIONS, isDecoration, type Decoration, imageFields, layerImage, MAX_LAYOUT_SIZE, parseLayout, type SkinPart } from '../layout'
 import { appendSection, layerPlacement, newLayerKey, sectionsFor, type LayoutDocument } from '../layoutEdit'
-import { ancestors, parentName } from '../layoutGeometry'
+import { parentName, subtree } from '../layoutGeometry'
 import { readSections, type IniSections, type SkinAssets } from '../external'
 import type { ComponentPackage } from '@/bridge/host'
 import meter from './templates/meter.ini?raw'
@@ -67,6 +67,10 @@ export function parseTemplate(ini: string, strict = false) {
   if (items.length !== sections.size || roots.length !== 1) throw new Error('组件需要一个可见的根图层')
   if (items.some(p => p.group || p.target || p.kind === 'surface')) throw new Error('组件暂不支持抽屉和独立表面')
   const images = new Set(items.flatMap(p => imageFields().map(field => layerImage(p, field))).filter(key => key !== undefined))
+  if (layout.componentCss) mapCssArt(layout.componentCss, key => {
+    if (isDecoration(key)) images.add(key)
+    return undefined
+  })
   // 有覆盖图的实例再次保存时，仍要保留恢复默认所需的素材。
   for (const section of sections.values()) {
     const entries = exposures(section)
@@ -95,12 +99,23 @@ function layerFields(sections: IniSections, part: SkinPart) {
   return { ...fields, X: part.x, Y: part.y, Width: part.width, Height: part.height, Parent: parentName(part.parent) }
 }
 
-export function captureTemplate(doc: LayoutDocument, root: SkinPart) {
+export function captureTemplate(doc: LayoutDocument, root: SkinPart, css?: string) {
   let ini = ''
-  for (const part of doc.layout.items) {
-    if (part.key !== root.key && !ancestors(doc.layout.items, part).some(p => p.key === root.key)) continue
+  const members = subtree(doc.layout.items, root)
+  for (const part of members) {
     const fields = layerFields(doc.sections, part)
-    if (part.key === root.key) Object.assign(fields, { X: 0, Y: 0, Parent: '' })
+    if (part.key === root.key) {
+      Object.assign(fields, { X: 0, Y: 0, Parent: '' })
+      const key = doc.sections.get(part.key)!.entries.get('componentcss')?.key ?? 'ComponentCss'
+      const props: Record<string, string | number> = fields
+      const source = [props[key], css].filter(Boolean).join('\n')
+      if (source) {
+        const parts = new Map(members.map(p => [p.key, p.key]))
+        const style = compileSkinCss(source, () => {}, { parts })
+        if (style) props[key] = style
+        else delete props[key]
+      }
+    }
     ini = appendSection(ini, part.key, fields)
   }
   parseTemplate(ini)
@@ -128,7 +143,7 @@ export async function packageImages(template: Template, assets: SkinAssets) {
 }
 
 export function reservedImage(doc: LayoutDocument, css: string | undefined, id: string, layer?: string, slot?: string) {
-  return css?.includes(artVariable(id)) || [...doc.sections].some(([key, section]) => {
+  return css?.includes(artVariable(id)) || doc.layout.componentCss?.includes(artVariable(id)) || [...doc.sections].some(([key, section]) => {
     const defaults = exposures(section)
     return imageFields().some(field => imageDefault(defaults, field) === id ||
       ((key !== layer || field !== slot) && artworkStem(section.entries.get(field.toLowerCase())?.value ?? '') === id))
@@ -176,6 +191,11 @@ export function insertTemplate(doc: LayoutDocument, current: SkinPart | undefine
   let text = doc.text
   for (const part of items) {
     const fields = layerFields(sections, part)
+    const style = sections.get(part.key)!.entries.get('componentcss')
+    if (style) {
+      const scoped = compileSkinCss(style.value, () => {}, { parts: keys })
+      Object.assign(fields, { [style.key]: mapCssArt(scoped, key => remap.get(key)) })
+    }
     if (remap.size) {
       const defaults = exposures(sections.get(part.key)!)
       const patch: Record<string, string | number> = fields

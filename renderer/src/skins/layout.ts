@@ -10,7 +10,8 @@ import { readLifecycle, type Lifecycle } from './lifecycle'
 import { supportsRows, readQueueRows, ROW_COLORS, type QueueRows } from './queueRows'
 import { TEXT_SOURCES, textSources, type TextSource } from './textBindings'
 import { BIND_TARGETS, bindingKeys, sourceNames, type MotionBindings } from './bindings'
-import { allowsOverflow, ancestors, parentKey, partExtent } from './layoutGeometry'
+import { allowsOverflow, ancestors, parentKey, partExtent, subtree } from './layoutGeometry'
+import { compileSkinCss } from './skinCss'
 import { PANEL_LABELS, type FeatureId } from '../features/registry'
 import { MAIN_SKIN, type SkinFamily } from './types'
 import type { IniSections, SkinAssets } from './external'
@@ -217,6 +218,7 @@ export interface SkinPart extends Box, Typography {
   source?: Decoration
 }
 export interface SkinLayout extends Box {
+  componentCss?: string
   local: LocalConfig
   lifecycle?: Lifecycle
   items: SkinPart[]
@@ -571,5 +573,17 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       }
     }
   }
-  return { ...layout, split: !alphaClip && surfaces.length > 0, fold, lifecycle }
+  // 不信任归档或手写 INI。每次只允许本层及其当前子树，移出容器后自动失效。
+  const styles: string[] = []
+  for (const item of items) {
+    const section = sections.get(item.key)!
+    const source = section.get('componentcss')
+    if (!source) continue
+    const parts = new Map(subtree(items, item).map(p => [p.key, p.key]))
+    const css = compileSkinCss(source, message => warn?.(section.at('componentcss') + ' ComponentCss ' + message),
+      { parts, instance: styles.length })
+    if (css) styles.push(css)
+  }
+  return { ...layout, split: !alphaClip && surfaces.length > 0, fold, lifecycle,
+    ...(styles.length && { componentCss: styles.join('\n') }) }
 }

@@ -37,6 +37,10 @@ export function ancestors(items: SkinPart[], item: SkinPart) {
   return path
 }
 
+export function subtree(items: SkinPart[], root: SkinPart) {
+  return items.filter(p => p.key === root.key || ancestors(items, p).some(a => a.key === root.key))
+}
+
 // 不跟随画布的抽屉可以独立开合，两端都要放得下。
 export function partExtent(item: SkinPart, closedGroup?: string) {
   const follows = closedGroup && item.group === closedGroup && !item.openWhen && item.closed

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { setupEditor } from './skinBindings.mjs'
+import { checkComponentCss } from './componentCss.mjs'
 
 export async function checkSkinComponents(page, check) {
   const ini = readFileSync(new URL('./component-knob.ini', import.meta.url), 'utf8')
@@ -18,7 +19,9 @@ export async function checkSkinComponents(page, check) {
   })
   const url = 'skin://images/'
   const assets = { 'art-1': url + 'a'.repeat(64), 'art-2': url + 'b'.repeat(64) }
-  await run(setupEditor, ini, '封装', 'external:pack', { images, assets })
+  check('组件包选择器、关键帧、图片重映射与导入隔离', await run(checkComponentCss, images))
+  const css = '[data-part="shape.base"] { rotate: 11deg }'
+  await run(setupEditor, ini, '封装', 'external:pack', { images, assets, css })
   await run(() => {
     const { folder, get, tick } = window.meter
     window.meter.change = async (selector, value, type = 'change') => {
@@ -99,6 +102,8 @@ export async function checkSkinComponents(page, check) {
     if (!image().includes('art-1.png') || get(field).value !== '-135') throw Error('第一份实例被改写')
     await click('.save-layout')
     await click('.edit-layout')
+    if (getComputedStyle(get('.design [data-part="shape.base-1"] > .visual')).rotate !== '11deg')
+      throw Error('保存重开后组件 CSS 未跟随新实例')
     await click('[data-layer="container.component-1"]')
     if (get(field).value !== '-100') throw Error('未保存')
     await click('.reset-component')

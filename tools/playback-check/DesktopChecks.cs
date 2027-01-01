@@ -530,6 +530,12 @@ internal static partial class DesktopChecks
             var knob = File.ReadAllText(Path.Combine("tools", "ui-check", "component-knob.ini"))
                 .Replace("art-1.png", "assets/旋钮/needle.png");
             File.WriteAllText(Path.Combine(source, "skin.ini"), knob);
+            File.WriteAllText(Path.Combine(source, "skin.css"), """
+                @keyframes needle { to { opacity: 0.8 } }
+                [data-part="shape.base"] { rotate: 9deg; background-image: var(--mp-art-assets___x65cb_x94ae__needle) }
+                [data-part="shape.hand"]:hover { animation: needle 1s }
+                [data-part="play"] { rotate: 42deg }
+                """);
             Directory.CreateDirectory(Path.Combine(source, "assets", "旋钮"));
             WritePng(Path.Combine(source, "assets", "旋钮", "needle.png"), 4, 45, Color.MediumSeaGreen);
             var occupied = Path.Combine(target, "art-1.png");
@@ -606,8 +612,10 @@ internal static partial class DesktopChecks
             await Wait("!document.querySelector('.package[open]') || !!document.querySelector('.package [role=alert]')");
             if (await Js("!!document.querySelector('.package[open]')"))
                 throw new Exception((await browser.EvaluateScriptAsync("document.querySelector('.package [role=alert]').innerText")).Result?.ToString());
+            await Js("""inputValue('.instance [aria-label=起始角度]', '-95', 'change')""");
             await Click(".library-open");
             await Wait("!!document.querySelector('.component-library .preview .layout-player')");
+            await Wait("""getComputedStyle(document.querySelector('.component-library .preview [data-part="shape.base"] > .visual')).rotate === '9deg'""");
             await Js("""
                 window.hostApi.exportComponent = async json => { window.shared = json; return JSON.stringify({value:'demo.mpcomponent'}) }
                 window.hostApi.importComponent = async () => JSON.stringify({value:window.incoming})
@@ -628,6 +636,18 @@ internal static partial class DesktopChecks
             var shared = (string)(await browser.EvaluateScriptAsync("window.shared")).Result;
             var checkedJson = CheckComponentArchive(form.Options.UserDataDir, shared);
             await Js("window.archives = " + checkedJson + "; window.originalPack = archives.pack");
+            Check(await Js("""
+                originalPack.ini.includes('ComponentCss=') && originalPack.ini.includes('@keyframes needle') &&
+                originalPack.ini.includes(':hover') && !originalPack.ini.includes('42deg')
+                """), "导出再读取保留组件样式、悬停和关键帧，排除其他图层的 CSS");
+            await Click(".component-library .export-pack");
+            await Click(".component-library .from-canvas input");
+            await Click(".component-library .save-file");
+            await Wait("!document.querySelector('.component-library form')");
+            Check(await Js("""
+                !originalPack.ini.includes('InputStart=-95') && JSON.parse(shared).ini.includes('InputStart=-95') &&
+                JSON.parse(shared).ini.includes('ComponentCss=')
+                """), "从画布补导可带上当前实例的修改和皮肤样式，保留库中版本");
             async Task TryImport(string change)
             {
                 await Js("window.incoming = structuredClone(window.originalPack); " + change);
@@ -753,6 +773,24 @@ internal static partial class DesktopChecks
                 await Js("""inputValue('select.add', 'custom:测试旋钮', 'change')""");
                 await Wait($"document.querySelector('.instance .hint')?.innerText.includes('{slot}')");
             }
+            await Js("""
+                window.checkKnobs = (scope, enabled) => {
+                  const style = key => {
+                    const layer = document.querySelector(scope + ' [data-part="' + key + '"] > .visual')
+                    return layer && getComputedStyle(layer)
+                  }
+                  return ['shape.base','shape.base-1'].every(key => {
+                    const base = style(key)
+                    return base && (enabled ? base.rotate === '9deg' && base.backgroundImage.startsWith('url(') : base.rotate !== '9deg')
+                  }) && style('play')?.rotate !== '42deg'
+                }
+                """);
+            await Wait("checkKnobs('.design',true)");
+            const string cssToggle = ".layout-editor .bar label:has(input[type=checkbox]):last-of-type input";
+            await Click(cssToggle);
+            await Wait("checkKnobs('.design',false)");
+            await Click(cssToggle);
+            await Wait("checkKnobs('.design',true)");
             // 本机组件库只用于插入，已生成实例的默认图片不能依赖模板仍然存在。
             await Click(".templates summary");
             await Click(".templates .forget");
@@ -764,6 +802,10 @@ internal static partial class DesktopChecks
             await Click(".save-layout");
             await Wait("!document.querySelector('.layout-editor')");
             Check(before.SequenceEqual(File.ReadAllBytes(occupied)), "跨皮肤添加两个实例保留目标皮肤已有的 art-1.png");
+            await Wait("checkKnobs('.queue-dock',true)");
+            var savedKnobs = File.ReadAllText(ini);
+            Check(savedKnobs.Contains("--mp-art-art-8") && savedKnobs.Contains("--mp-art-assets__art-9") &&
+                !File.Exists(Path.Combine(target, "skin.css")), "两份组件 CSS 分别引用重命名后的图片，开关与正式播放生效，目标皮肤无需新增 CSS 文件");
             foreach (var slot in slots)
             {
                 using var image = new Bitmap(Path.Combine(target, slot));
@@ -780,6 +822,7 @@ internal static partial class DesktopChecks
             }
             await Inspect("container.component", "art-8", -135);
             await Inspect("container.component-1", "art-1", -80);
+            await Wait("checkKnobs('.design',true)");
             await Click(".reset-component");
             await Click(".save-layout");
             await Wait("!document.querySelector('.layout-editor')");

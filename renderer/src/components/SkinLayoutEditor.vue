@@ -514,7 +514,7 @@ defineExpose({ requestClose })
         :item="item" :available="available" :hidden="hidden"
          :layout="layout" :sizes="sizes" :library="library" :selection="chosen"
         @move="moveLayers" @select="select" @add="add" @menu="menu" @pack="pack" @insert="picker?.insertSaved($event)">
-        <SkinTemplatePicker ref="picker" :doc="doc" :item="item" :assets="assets" :css="base.css"
+        <SkinTemplatePicker ref="picker" :doc="doc" :item="item" :assets="assets" :skin="base"
           @library="library = $event" @insert="insert" />
         <details class="asset-import">
           <summary>导入素材 · {{ images.length }} 张</summary>
@@ -538,7 +538,7 @@ defineExpose({ requestClose })
             <option value="">框选热区…</option>
             <option v-for="option in hotspotOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
           </select>
-          <label v-if="base.css"><input v-model="visibleCss" type="checkbox" />CSS</label>
+          <label v-if="base.css || layout.componentCss"><input v-model="visibleCss" type="checkbox" />CSS</label>
           <button :aria-pressed="state.playing" @click="simulate(state.playing ? 'paused' : 'playing')">{{ state.playing ? '暂停模拟' : '模拟播放' }}</button>
         </div>
         <div ref="board" class="artboard" :class="{ free: viewScale }" @wheel.prevent.stop="zoomAt"

@@ -84,7 +84,7 @@
 | 39 | 皮肤缩放范围、按皮肤存档与拖动 | `renderer/src/stores/settings.ts` 的 `SKIN_SCALE`、`setSkinScale` 与 `skinFactor` 提供倍率，`components/QueuePlayer.vue` 的 `resizeSkin` 处理边缘拖动，`components/SkinScale.vue` 提供设置页和桌面工具条共用的滑杆与重置按钮 | 1 处存档和范围校验 | ✅ 已收编 |
 | 40 | 皮肤制作模式和配置诊断 | `host/MainForm.cs` 的 `SetSkinPreview` 通知文件变化，`renderer/src/skins/catalog.ts` 合并刷新，`external.ts` 的 `IniSection` 记录实际读取的键和行号 | 1 处监听，沿用原扫描与解析 | ✅ 已收编 |
 | 41 | 自由布局支点、状态过渡与数值绑定 | `renderer/src/skins/layout.ts` 的 `motion` 校验参数，`skins/bindings.ts` 的 `BIND_SOURCES`、`BIND_TARGETS`、`bindingKeys` 和 `resolvePose` 统一提供信号、目标、配置键与映射结果，绑定目标由第 79 项派生，`components/skin-editor/SkinBindingEditor.vue` 负责编辑和模拟调节 | 1 处校验和派生 | ✅ 已收编 |
-| 42 | 外部皮肤 CSS | `renderer/src/skins/skinCss.ts` 的 `compileSkinCss` 校验规则，`useSkinCss` 隔离实例，`SkinView.vue` 提供播放数据 | 1 处编译与挂载 | ✅ 已收编 |
+| 42 | 外部皮肤 CSS | `renderer/src/skins/skinCss.ts` 的 `compileSkinCss` 校验规则并按组件图层筛选样式、隔离关键帧，`mapCssArt` 重映射组件样式中的图片变量，`useSkinCss` 隔离实例，`SkinView.vue` 提供播放数据 | 1 处编译与挂载 | ✅ 已收编 |
 | 43 | CSS 编辑与模拟播放 | `renderer/src/components/SkinCssEditor.vue` 管理草稿与预设，`skins/useSkinPreview.ts` 提供独立快照，`skinCss.ts` 的 `partSelector` 从实际图层生成选择器 | 复用皮肤视图与播放状态派生 | ✅ 已收编 |
 | 44 | 皮肤 CSS 与布局文件保存 | `host/SkinLibrary.cs` 的 `SaveFile` 检查目录、原文和大小，`skins/catalog.ts` 的 `saveDraft` 和 `createVariant` 通过 `writeDraft` 保存并检查扫描结果 | 1 处写入 | ✅ 已收编 |
 | 45 | 复制文本 | `renderer/src/lib/clipboard.ts` 的 `copyText` 处理剪贴板和兼容回退 | 1 处实现 | ✅ 已收编 |
@@ -107,8 +107,8 @@
 | 62 | IRIS 实验与试听音频 | `experiments/Iris.vue` 的 `irisForm` 从播放与展开状态派生，`playback/demoTone.ts` 的 `createDemoTone` 生成试听文件 | 复用 `usePlayer` 与 `useProgress`，测试页共用琶音 | ✅ 已收编 |
 | 63 | 抽屉拖动与行程 | `skins/useDrawerDrag.ts` 的 `useDrawerDrag` 管理指针与吸附，`skins/layout.ts` 的 `isDrawerHandle` 判定拨片，`LayoutPlayer.vue` 按组提供 `DRAWER_PROGRESS` | IRIS 和外部皮肤共用拖动逻辑 | ✅ 已收编 |
 | 64 | 分组伸缩画布 | `skins/layout.ts` 的 `parseLayout` 校验 `SkinLayout.fold`，`skins/layoutGeometry.ts` 的 `partExtent` 计算控件边界，`LayoutPlayer.vue` 的 `canvasSize` 从 `groupProgress` 派生可见尺寸 | 共用分组行程与展开坐标系 | ✅ 已收编 |
-| 65 | 皮肤容器与局部坐标 | `skins/layout.ts` 的 `parseLayout` 校验父级和裁切，`skins/layoutGeometry.ts` 的 `groupLayers`、`ancestors` 和 `canvasBox` 供 `LayoutLayer.vue` 递归绘制与编辑器换算，`layoutGeometry.ts` 的 `parentKey`、`parentName` 读写容器和独立表面标识，`layoutEdit.ts` 的 `canReparent` 和 `reparent` 检查并回写父级 | 编辑与播放共用层级和坐标 | ✅ 已收编 |
-| 66 | 布局组件模板 | `skins/editor/componentTemplates.ts` 登记 `COMPONENT_TEMPLATES`、本机存档键、模板提取与插入，`SkinTemplatePicker.vue` 负责选择与组合，第 81 项管理组件资源库。`layoutEdit.ts` 的 `newLayerKey`、`layerPlacement`、`appendSection` 与普通添加共用 | 模板和组件共用 INI、图片重映射与撤销 | ✅ 已收编 |
+| 65 | 皮肤容器与局部坐标 | `skins/layout.ts` 的 `parseLayout` 校验父级和裁切，`skins/layoutGeometry.ts` 的 `groupLayers`、`ancestors`、`subtree` 和 `canvasBox` 供 `LayoutLayer.vue` 递归绘制与编辑器换算，`layoutGeometry.ts` 的 `parentKey`、`parentName` 读写容器和独立表面标识，`layoutEdit.ts` 的 `canReparent` 和 `reparent` 检查并回写父级 | 编辑与播放共用层级和坐标 | ✅ 已收编 |
+| 66 | 布局组件模板 | `skins/editor/componentTemplates.ts` 登记 `COMPONENT_TEMPLATES`、本机存档键、模板提取与插入，`captureTemplate` 和 `insertTemplate` 复用第 42 项处理组件样式，`SkinTemplatePicker.vue` 负责选择与组合，第 81 项管理组件资源库。`layoutEdit.ts` 的 `newLayerKey`、`layerPlacement`、`appendSection` 与普通添加共用 | 模板和组件共用 INI、图片重映射与撤销 | ✅ 已收编 |
 | 67 | 自由布局文本来源 | `skins/textBindings.ts` 的 `TEXT_SOURCES` 和 `caption` 根据当前播放器与功能上下文读取文本，`features/queueFeatures.ts` 暴露来源歌单名 | 常规图层、Label、编辑器和速查表共用 | ✅ 已收编 |
 | 68 | 内嵌歌单和队列行 | `skins/queueRows.ts` 的 `ROW_FIELDS`、`ROW_ACTIONS`、`ROW_COLORS`、`ROW_PRESETS` 和 `readQueueRows` 定义字段取值与配置，`features/QueueRows.vue` 管理当前视图的临时选中 | 编辑器与速查表共用，沿用 `QueuePanel.vue` 的 `onPick` | ✅ 已收编 |
 | 69 | 动作参数来源 | `skins/interactions.ts` 的 `actionSources` 复用 `PLAYBACK_VARIABLES` 和当前实例的 `groupProgress`，`useProgress.ts` 的 `pointerPosition` 提供手势坐标，`QueuePanel.vue` 的 `activateRow` 向歌曲行事件传入当前项和选曲操作 | 由动作描述限制单位，编辑器、速查表与运行时共用 | ✅ 已收编 |
@@ -206,7 +206,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 41 支点、状态过渡和数值绑定
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function motion\(','function pose\(','const EASINGS =','const BIND_SOURCES =','const BIND_TARGETS =','function bindingKeys\(','function resolvePose\(','<SkinBindingEditor','function patchLayer\('
 # 42 外部皮肤 CSS
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function compileSkinCss','function useSkinCss','adoptedStyleSheets\.push'
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function compileSkinCss','function mapCssArt','function useSkinCss','adoptedStyleSheets\.push'
 # 43–45 编辑器、保存和复制文本
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function useSkinPreview','function partSelector','const externalSkinId =','function copyText','navigator\.clipboard\.writeText','host\.saveSkinCss\('
 Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'string SaveFile\(','string SaveCss\(','string SaveSkinCss\(','string SaveLayout\(','string SaveSkinLayout\('
@@ -250,7 +250,7 @@ Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -P
 # 64 分组伸缩画布
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function partExtent\(','function groupProgress\(','const canvasSize =','fold\?: \{ group:'
 # 65 皮肤容器与局部坐标
-Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function groupLayers<','function ancestors\(','function canvasBox\(','function reparent\(','const MAX_CONTAINERS =','class="piece"'
+Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function groupLayers<','function subtree\(','function ancestors\(','function canvasBox\(','function reparent\(','const MAX_CONTAINERS =','class="piece"'
 # 66 布局组件模板及普通添加
 Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'const COMPONENT_TEMPLATES =','music-player\.component-templates','function parseTemplate\(','function captureTemplate\(','function insertTemplate\(','function newLayerKey\(','function layerPlacement\(','function appendSection\(','function parentName\(','<SkinTemplatePicker'
 # 81 组件资源库与离线分享

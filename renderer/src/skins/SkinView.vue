@@ -17,8 +17,14 @@ const { ratio } = useProgress(props.player)
 const state = computed(() => cssState(props.player))
 const frame = (props.editing && inject(musicFrameKey, null)) || shallowRef<MusicLevels>()
 provide(musicFrameKey, frame)
+const styles = computed(() => {
+  const skin = props.skin
+  if (skin.kind !== 'external') return props.draftCss
+  // 同权重时允许目标皮肤覆盖组件自带的外观。
+  return [skin.layout?.componentCss, props.draftCss ?? skin.css].filter(Boolean).join('\n')
+})
 const scope = useSkinCss(
-  () => props.cssEnabled ? props.draftCss ?? (props.skin.kind === 'external' ? props.skin.css : undefined) : undefined,
+  () => props.cssEnabled ? styles.value : undefined,
   () => state.value !== 'playing' || props.player.silent ? null : props.draftCss !== undefined ? 'preview' : props.player.music,
   () => props.skin.kind === 'external' && !!props.skin.layout?.items.some(p => p.kind === 'visualizer'),
   () => props.skin.kind === 'external' && !!props.skin.layout?.items.some(usesMusic),
@@ -52,7 +58,7 @@ const usedPaths = computed(() => {
       if (key && isAssetPath(key)) used.add(key)
     }
   }
-  const css = props.draftCss ?? skin.css
+  const css = styles.value
   if (css) for (const key of Object.keys(skin.assets ?? {})) {
     if (isAssetPath(key) && css.includes(artVariable(key))) used.add(key)
   }

@@ -20,8 +20,19 @@ export const CSS_STATES = {
 
 export const musicVariable = (key: keyof MusicLevels) => '--mp-' + key
 // 路径分隔符和下划线分别编码，避免不同目录或文件名映射到同一个 CSS 变量。
-export const artVariable = (key: string) => '--mp-art-' + key.replace(/[^a-z0-9-]/g,
+const artPrefix = '--mp-art-'
+export const artVariable = (key: string) => artPrefix + key.replace(/[^a-z0-9-]/g,
   c => c === '/' ? '__' : c === '_' ? '_u' : '_x' + c.charCodeAt(0).toString(16))
+
+// 只替换完整变量名，一次完成映射，避免 art-1 → art-2 → art-3 和 art-10 前缀冲突。
+export function mapCssArt(css: string, map: (key: string) => string | undefined) {
+  return css.replace(new RegExp('([vV][aA][rR]\\(\\s*)' + artPrefix + '([\\w-]+)', 'g'), (text, start, encoded: string) => {
+    const key = encoded.replace(/__|_u|_x[\da-f]{4}/g, s =>
+      s === '__' ? '/' : s === '_u' ? '_' : String.fromCharCode(parseInt(s.slice(2), 16)))
+    const next = artVariable(key) === artPrefix + encoded && map(key)
+    return next ? start + artVariable(next) : text
+  })
+}
 
 // 用浏览器解析语法，只从独立样式表复制允许的规则。原文永不挂到 document。
 export const CSS_PROPERTIES: ReadonlySet<string> = new Set((
@@ -61,10 +72,21 @@ export function skinParts(root?: HTMLElement) {
     el => el.dataset.part!).filter(key => partSelector(key)))]
 }
 
-function target(text: string) {
+interface CssComponent {
+  parts: ReadonlyMap<string, string>
+  // 归档保留可重新校验的选择器，挂载时才隔离实例和动画名。
+  instance?: number
+}
+
+function target(text: string, component?: CssComponent) {
   const match = selector.exec(text.trim())
   if (!match || (!match[1] && !match[2] && !text.trim().startsWith('.skin'))) return
   const [, state, part, action, pseudo] = match
+  if (component) {
+    const key = part && component.parts.get(part.split('"')[1])
+    if (!key) return ''
+    if (component.instance === undefined) return '.skin' + state + ' ' + partSelector(key) + (action ?? '') + (pseudo ?? '')
+  }
   // 自由布局外层保留 INI 姿态和桌面测量，CSS 只作用于视觉层。
   const layer = part ? ' :is(' + part + ':not(.piece),.piece' + part + ' > .visual)' : ''
   return root + state + layer + (action ?? '') + (pseudo ?? '')
@@ -78,11 +100,14 @@ function allowedValue(value: string) {
   return !/var\((?!\s*--mp-)/i.test(value)
 }
 
-export function compileSkinCss(source: string, warn: (message: string) => void) {
+export function compileSkinCss(source: string, warn: (message: string) => void, component?: CssComponent) {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(source)
   const skipped = new Set<string>()
   const rules: string[] = []
+  const portable = component && component.instance === undefined
+  const prefix = portable ? '' : placeholder + '-' + (component ? component.instance + '-' : '')
+  const animations = new Set<string>()
   function declarations(style: CSSStyleDeclaration, pseudo = false, motion?: string[]) {
     const result: string[] = []
     for (let i = 0; i < style.length; i++) {
@@ -91,7 +116,7 @@ export function compileSkinCss(source: string, warn: (message: string) => void) 
       // Chromium 展开 animation 简写时附加的默认项。
       if (key === 'animation-timeline' || key.startsWith('animation-range-') || key === 'transition-behavior') continue
       if (pseudo && key === 'content' && value === '""') {
-        result.push('content:"";position:absolute;inset:0;pointer-events:none')
+        result.push(portable ? 'content:""' : 'content:"";position:absolute;inset:0;pointer-events:none')
         continue
       }
       if (!CSS_PROPERTIES.has(key) || !allowedValue(value) || style.getPropertyPriority(key)) {
@@ -104,7 +129,11 @@ export function compileSkinCss(source: string, warn: (message: string) => void) 
           skipped.add(key)
           continue
         }
-        value = names.map(name => name === 'none' ? name : placeholder + '-' + name).join(',')
+        value = names.map(name => {
+          if (name === 'none') return name
+          animations.add(name)
+          return prefix + name
+        }).join(',')
       }
       const animated = key.startsWith('animation-') || key.startsWith('transition-')
       const output = animated && motion ? motion : result
@@ -114,26 +143,30 @@ export function compileSkinCss(source: string, warn: (message: string) => void) 
   }
   for (const rule of Array.from(sheet.cssRules)) {
     if (rule instanceof CSSStyleRule) {
-      const targets = rule.selectorText.split(',').map(target)
+      const targets = rule.selectorText.split(',').map(t => target(t, component))
       if (targets.includes(undefined)) {
         skipped.add('选择器 ' + rule.selectorText.slice(0, 60))
         continue
       }
+      const names = targets.filter(Boolean).join(',')
+      if (!names) continue
       // 减少动态效果时仍保留静态配色，避免纯 CSS 皮肤整体消失。
       const motion: string[] = []
-      const body = declarations(rule.style, targets.every(t => t?.includes('::')), motion)
-      const names = targets.join(',')
+      const body = declarations(rule.style, targets.every(t => t?.includes('::')), portable ? undefined : motion)
       if (body) rules.push(names + '{' + body + '}')
       if (motion.length) rules.push('@media (prefers-reduced-motion: no-preference){' + names + '{' + motion.join(';') + '}}')
-    } else if (rule instanceof CSSKeyframesRule && /^[a-z_][\w-]*$/i.test(rule.name)) {
-      const frames = Array.from(rule.cssRules).filter(frame => frame instanceof CSSKeyframeRule).map(frame => frame.keyText + '{' + declarations(frame.style) + '}')
-      rules.push('@keyframes ' + placeholder + '-' + rule.name + '{' + frames.join('') + '}')
-    } else skipped.add('不支持的规则')
+    } else if (!(rule instanceof CSSKeyframesRule && /^[a-z_][\w-]*$/i.test(rule.name))) skipped.add('不支持的规则')
+  }
+  // 动画可以写在引用它的选择器之前。组件只携带自身实际引用的关键帧。
+  for (const rule of Array.from(sheet.cssRules)) {
+    if (!(rule instanceof CSSKeyframesRule) || !/^[a-z_][\w-]*$/i.test(rule.name) || (component && !animations.has(rule.name))) continue
+    const frames = Array.from(rule.cssRules).filter(frame => frame instanceof CSSKeyframeRule).map(frame => frame.keyText + '{' + declarations(frame.style) + '}')
+    rules.push('@keyframes ' + prefix + rule.name + '{' + frames.join('') + '}')
   }
   if (/@import/i.test(source)) skipped.add('@import')
   if (!rules.length && source.trim()) skipped.add('没有可用规则')
   if (skipped.size) warn('skin.css 已忽略 ' + [...skipped].slice(0, 6).join('、'))
-  return rules.join('\n')
+  return portable ? rules.join('').replace(/[\r\n]+/g, ' ') : rules.join('\n')
 }
 
 export function musicChannels(css: string) {

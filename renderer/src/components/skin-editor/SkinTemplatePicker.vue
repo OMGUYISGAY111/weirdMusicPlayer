@@ -12,8 +12,9 @@ import {
 
 import { useComponentLibrary } from '@/skins/editor/useComponentLibrary'
 import SkinComponentLibrary from './SkinComponentLibrary.vue'
+import type { ExternalSkin } from '@/skins/types'
 
-const { doc, item, assets, css } = defineProps<{ doc: LayoutDocument; item?: SkinPart; assets: SkinAssets; css?: string }>()
+const { doc, item, assets, skin } = defineProps<{ doc: LayoutDocument; item?: SkinPart; assets: SkinAssets; skin: ExternalSkin }>()
 const emit = defineEmits<{ insert: [text: string, key: string, additions?: SkinAssets]; library: [saved: SavedTemplate[]] }>()
 const { entries } = useFeatures()
 const library = useComponentLibrary(entries)
@@ -47,7 +48,7 @@ async function insert() {
     const record = saved.value.find(s => s.name === t.name)
     const pictures = record?.pack ? (await library.load(record, assets)).pictures as SkinAssets : record?.pictures
     if (doc !== start) throw Error('布局已改变，请重新插入。')
-    const { text, key, additions } = insertTemplate(start, parent, assets, parsed, pictures, css)
+    const { text, key, additions } = insertTemplate(start, parent, assets, parsed, pictures, skin.css)
     emit('insert', text, key, additions)
     return true
   } catch (error) {
@@ -64,7 +65,7 @@ async function save() {
     return
   }
   try {
-    const ini = captureTemplate(doc, item)
+    const ini = captureTemplate(doc, item, skin.source?.css)
     busy.value = true
     await library.saveTemplate({ name: label, ini }, assets)
     name.value = ''
@@ -108,7 +109,7 @@ async function pack() {
   try {
     const next = defineComponent(group.value, label, category.value, provides.value, fields.value)
     const root = next.layout.items.find(p => p.key === group.value!.key)!
-    const ini = captureTemplate(next, root)
+    const ini = captureTemplate(next, root, skin.source?.css)
     const pictures = native ? undefined : await packageImages(parseTemplate(ini), assets)
     await library.saveTemplate({ name: label, category: root.component!.category, ini, pictures }, assets)
     choice.value = label
@@ -160,7 +161,7 @@ async function insertFromLibrary(label: string) {
         <label v-for="[id, label] in info.provides" :key="id"><input v-model="provides" type="checkbox" :value="id" />{{ label }} · 可见且可用时从更多收起</label>
       </fieldset>
       <h4>对外暴露属性</h4>
-      <p>勾选并修改对外名称。当前值作为默认值，装饰图随组件保存在本机。</p>
+      <p>勾选并修改对外名称。当前值作为默认值，装饰图和图层 CSS 随组件保存在本机。</p>
       <details v-for="part in group.members" :key="part.key" class="member" :open="group.members.length < 4">
         <summary>{{ PART_NAMES[part.kind] }} · {{ part.key }}</summary>
         <div class="pair" v-for="prop in fields.filter(f => f.item.key === part.key)" :key="prop.field">
@@ -177,7 +178,7 @@ async function insertFromLibrary(label: string) {
   <button v-if="native" class="library-open" :disabled="loading || busy" @click="browsing = true">
     {{ loading ? '读取组件库…' : '组件资源库' }}
   </button>
-  <SkinComponentLibrary v-if="browsing" :library="library" :assets="assets" :css="css" :initial="choice"
+  <SkinComponentLibrary v-if="browsing" :library="library" :assets="assets" :skin="skin" :initial="choice" :doc="doc" :item="item"
     :insert="insertFromLibrary" @close="browsing = false" @choose="choice = $event" />
   <p v-if="notice" class="notice">{{ notice }}</p>
   <details ref="panel" class="templates">
@@ -210,7 +211,7 @@ async function insertFromLibrary(label: string) {
         <input v-model="name" placeholder="模板名称" maxlength="40" @keydown.enter.prevent.stop="save" />
       </label>
       <button class="save-template" :disabled="busy || loading || !name.trim()" @click="save">存为本机模板</button>
-      <p>{{ native ? '含可见子层和引用的装饰图，不含皮肤 CSS。' : '含可见子层，不含图片文件和 CSS。' }}</p>
+      <p>{{ native ? '含可见子层、图层 CSS 和引用的装饰图。' : '含可见子层和图层 CSS，不含图片文件。' }}</p>
     </div>
     <p v-if="message" role="status">{{ message }}</p>
   </details>

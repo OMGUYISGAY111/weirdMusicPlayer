@@ -1,31 +1,43 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { host, type ComponentPackage } from '@/bridge/host'
 import type { FeatureId } from '@/features/registry'
-import { artworkKey, readArtwork } from '@/skins/artwork'
+import { readArtwork } from '@/skins/artwork'
 import { externalSkinId, type SkinAssets } from '@/skins/external'
 import { useSkinPreview } from '@/skins/useSkinPreview'
-import LayoutPlayer from '@/skins/LayoutPlayer.vue'
-import { COMPONENT_TEMPLATES, TEMPLATE_STORAGE, parseTemplate, type SavedTemplate } from '@/skins/editor/componentTemplates'
-import { componentId, compareVersions, inspectPackage } from '@/skins/editor/componentPackage'
+import SkinView from '@/skins/SkinView.vue'
+import type { ExternalSkin } from '@/skins/types'
+import type { LayoutDocument } from '@/skins/layoutEdit'
+import type { SkinPart } from '@/skins/layout'
+import { COMPONENT_TEMPLATES, TEMPLATE_STORAGE, captureTemplate, parseTemplate, type SavedTemplate } from '@/skins/editor/componentTemplates'
+import { componentId, compareVersions, inspectPackage, makePackage } from '@/skins/editor/componentPackage'
 import type { ComponentLibrary } from '@/skins/editor/useComponentLibrary'
 
-const { library, initial, assets, css, insert } = defineProps<{
+const { library, initial, assets, skin, doc, item, insert } = defineProps<{
   library: ComponentLibrary
   initial: string
   assets: SkinAssets
-  css?: string
+  skin: ExternalSkin
+  doc: LayoutDocument
+  item?: SkinPart
   insert: (name: string) => Promise<void>
 }>()
 const emit = defineEmits<{ close: []; choose: [name: string] }>()
 const dialog = ref<HTMLDialogElement>()
 const { entries, player, state } = useSkinPreview()
 state.playing = false
-const art = shallowRef<SkinAssets>({})
-provide(artworkKey, art)
 const selected = shallowRef<SavedTemplate>()
 const pack = shallowRef<ComponentPackage>()
 const details = shallowRef<ReturnType<typeof inspectPackage>>()
+const previewSkin = computed<ExternalSkin | undefined>(() => {
+  const current = pack.value
+  if (!current || !details.value) return
+  return {
+    kind: 'external', base: skin.base, id: externalSkinId(current.manifest.id), label: current.manifest.name,
+    layout: details.value.template.layout, desktopWidth: details.value.template.root.width, assets: current.pictures as SkinAssets,
+  }
+})
+const fromCanvas = ref(false)
 const importing = ref(false)
 const exporting = ref(false)
 const removing = ref(false)
@@ -78,7 +90,6 @@ async function run(work: () => Promise<void>) {
 function display(next: ComponentPackage, t?: SavedTemplate) {
   const check = inspectPackage(next, entries)
   details.value = check
-  art.value = next.pictures as SkinAssets
   selected.value = t
   importing.value = !t
   pack.value = next
@@ -88,7 +99,6 @@ async function select(t?: SavedTemplate) {
   selected.value = t
   pack.value = details.value = undefined
   importing.value = exporting.value = removing.value = false
-  art.value = {}
   if (!t) return
   const next = await library.load(t, assets)
   if (builtin.includes(t)) {
@@ -134,6 +144,7 @@ function forget() {
   })
 }
 function editExport() {
+  fromCanvas.value = false
   const { author, description, version, license, id } = pack.value!.manifest
   draft.value = { author, description, version, license, id, preview: pack.value!.preview ?? '' }
   removing.value = false
@@ -152,9 +163,14 @@ function cover(event: Event) {
 function saveFile() {
   void run(async () => {
     const { preview, ...meta } = draft.value
-    const current = pack.value!
-    const data = { ...current, preview: preview || null, manifest: { ...current.manifest, ...meta,
-      requires: details.value!.requires, provides: details.value!.provides } }
+    const saved = pack.value!
+    const current = fromCanvas.value && item?.component?.name === saved.manifest.name
+      ? await makePackage({ name: saved.manifest.name, ini: captureTemplate(doc, item, skin.source?.css) },
+        assets, entries, saved.manifest.id)
+      : saved
+    const check = inspectPackage(current, entries)
+    const data = { ...current, preview: preview || null, manifest: { ...saved.manifest, ...meta,
+      requires: check.requires, provides: check.provides } }
     inspectPackage(data, entries)
     const path = await host.exportComponent(data)
     if (path) {
@@ -205,6 +221,9 @@ function saveFile() {
           </div>
           <template v-if="pack && details">
             <form v-if="exporting" id="export-component" @submit.prevent="saveFile">
+              <label v-if="item?.component?.name === pack.manifest.name" class="from-canvas">
+                <input v-model="fromCanvas" type="checkbox" />使用画布中的当前版本（含 CSS），不修改组件库
+              </label>
               <label>组件 ID<input v-model.trim="draft.id" required maxlength="80" /></label>
               <div class="filters">
                 <label>版本<input v-model.trim="draft.version" required placeholder="1.0.0" /></label>
@@ -214,7 +233,7 @@ function saveFile() {
               <label>描述<input v-model.trim="draft.description" maxlength="500" /></label>
               <label>分享缩略图（PNG，最多 512 KiB）<input type="file" accept="image/png" @change="cover" /></label>
               <img v-if="draft.preview" :src="draft.preview" alt="缩略图" />
-              <p>仅导出布局和引用的 PNG/GIF。皮肤 CSS、系统字体和本机数据不会打包。请确认有权分享这些内容。</p>
+              <p>导出布局、图层 CSS 和引用的装饰图。整款皮肤的样式、字体文件和本机数据不会打包。请确认有权分享这些内容。</p>
             </form>
             <template v-else>
               <p v-if="importing" class="ok">格式、布局、素材和能力检查通过</p>
@@ -224,8 +243,7 @@ function saveFile() {
               <small>{{ pack.manifest.category }} · v{{ pack.manifest.version }} · {{ pack.manifest.author || '未署名' }}</small>
               <p v-if="pack.manifest.description">{{ pack.manifest.description }}</p>
               <div class="preview" inert>
-                <LayoutPlayer :key="pack.manifest.id" preview :skin-id="externalSkinId(pack.manifest.id)"
-                  :layout="details.template.layout" :player="player" />
+                <SkinView v-if="previewSkin" :key="pack.manifest.id" :skin="previewSkin" :player="player" css-enabled draft-css="" />
               </div>
               <small>模拟预览 · {{ details.template.root.width }} × {{ details.template.root.height }} ·
                 {{ details.template.items.length }} 层 · {{ details.template.images.size }} 张图</small>
@@ -239,7 +257,7 @@ function saveFile() {
               </details>
             </template>
             <p v-for="tip in details.warnings" :key="tip" class="warning">{{ tip }}</p>
-            <p v-if="css && !importing" class="warning">当前皮肤有独立 CSS，请以这里的无 CSS 预览核对分享效果。</p>
+            <p v-if="details.template.layout.componentCss">包含图层 CSS。预览仅使用组件自带的样式。</p>
           </template>
         </main>
       </div>
@@ -288,6 +306,8 @@ main { padding: 16px 22px; }
 input, label { display: block; width: 100%; }
 label { margin: 10px 0; font-size: 13px; }
 label input { margin-top: 5px; }
+.from-canvas { display: flex; align-items: center; gap: 6px; }
+.from-canvas input { width: auto; margin: 0; }
 .record { width: 100%; height: auto; display: flex; align-items: center; gap: 10px; text-align: left; margin: 4px 0; border-color: transparent; }
 .record span { color: inherit; font-size: 13px; }
 .record small { display: block; margin-top: 3px; }
