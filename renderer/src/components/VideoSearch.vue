@@ -58,6 +58,13 @@ const supportedSites = SEARCH_SOURCES.map((source) => source.kindLabel).join(' /
 const copiedUrl = ref('')
 const targetMenu = ref<InstanceType<typeof PlaylistTargetMenu>>()
 
+const actions = {
+  play: (item: MediaSearchItem) => emit('play', item),
+  add: (item: MediaSearchItem, event: MouseEvent) => targetMenu.value?.open(item, event),
+  open: openItem,
+  copy: copyItem,
+}
+
 // 兼容原来的用法：外部通过 ref 调 search() / clear()，真正执行在 store 里
 defineExpose({ search: () => search.search(), clear: () => search.clear() })
 
@@ -130,13 +137,9 @@ function panelFallback(panel: SearchPanel): string {
             </p>
           </div>
         </div>
-        <VideoParts :key="search.resultScope" :item="linkItem" />
-        <p class="vs-state">{{ linkItem.url }}</p>
-        <div class="vs-item-actions">
-          <button type="button" class="vs-play" @click="emit('play', linkItem)">立即播放</button>
-          <button type="button" class="vs-add" aria-haspopup="menu" @click="targetMenu?.open(linkItem, $event)">加入列表</button>
-          <button type="button" @click="openItem(linkItem)">打开</button>
-        </div>
+        <VideoParts :key="search.resultScope" :item="linkItem" :compact="compact" v-on="actions">
+          <p class="vs-state">{{ linkItem.url }}</p>
+        </VideoParts>
       </section>
       <p v-else class="vs-state">粘贴完整视频链接，按 Enter 或点击搜索图标，然后播放或加入列表。</p>
     </template>
@@ -218,15 +221,7 @@ function panelFallback(panel: SearchPanel): string {
                 <span v-if="item.author" class="vs-author" :title="item.author">{{ item.author }}</span>
                 <span v-for="text in metaText(panel, item)" :key="text">{{ text }}</span>
               </p>
-              <VideoParts :item="item" />
-              <div class="vs-item-actions">
-                <button type="button" class="vs-play" @click="emit('play', item)">立即播放</button>
-                <button type="button" class="vs-add" aria-haspopup="menu" @click="targetMenu?.open(item, $event)">加入列表</button>
-                <button type="button" @click="openItem(item)">打开</button>
-                <button type="button" @click="copyItem(item)">
-                  {{ copiedUrl === item.url ? '已复制' : '复制链接' }}
-                </button>
-              </div>
+              <VideoParts :item="item" :compact="compact" :copied-url="copiedUrl" v-on="actions" />
             </div>
           </li>
         </ol>
@@ -480,37 +475,10 @@ function panelFallback(panel: SearchPanel): string {
   white-space: nowrap;
 }
 
-.vs-item-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.vs-item-actions button {
-  padding: 4px 9px;
-  font-size: 11.5px;
-  border-radius: 8px;
-}
-
-.vs-item-actions button.vs-play {
-  border-color: transparent;
-  background: var(--mp-accent);
-  color: var(--mp-on-accent);
-  font-weight: 600;
-}
-
-.vs-item-actions button.vs-play:hover {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--mp-accent) 88%, var(--mp-text));
-}
-
 .compact .vs-grid { gap: 10px; }
 .compact .vs-panel { padding: 12px; min-height: 0; }
 .compact .vs-item { gap: 10px; padding: 8px 0; }
 .compact .vs-thumb { flex-basis: 86px; height: 54px; text-decoration: none; }
-.compact .vs-item-actions { gap: 4px; }
-.compact .vs-item-actions button { padding: 4px 6px; }
 
 @container (max-width: 700px) {
   .vs-grid {

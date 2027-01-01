@@ -330,6 +330,7 @@ internal static partial class DesktopChecks
                 """);
             browser.Reload();
         }
+        using var devTools = browser.GetDevToolsClient();
         if (fixture is MultipartSource parts)
         {
             async Task Search(string value)
@@ -347,33 +348,64 @@ internal static partial class DesktopChecks
             await Wait("!!document.querySelector('.vs-item .parts-toggle')");
             Check(parts.Lookups == 0, "关键词搜索不逐条加载分 P 详情");
             await Click(".vs-item .parts-toggle");
-            await Click(".parts-list button:nth-child(2)");
+            const string first = ".part-row:first-child ";
+            const string second = ".part-row:nth-child(2) ";
+            const string partsExpanded = """
+                document.querySelector('.parts-toggle')?.getAttribute('aria-expanded') === 'true' &&
+                document.querySelectorAll('.part-row .vs-play').length === 2 &&
+                document.querySelectorAll('.vs-item-actions').length === 2
+                """;
+            await Wait(partsExpanded);
+            await Click(second + ".vs-add");
+            await Click(".add-menu-item");
             await Wait("document.querySelector('.vs-item-title').textContent.includes('P2 · 第二段')");
-            await Click(".vs-add");
-            await Click(".add-menu-item");
-            await Click(".vs-play");
+            Check(await Js(partsExpanded), "直接加入 P2 后保持展开，行外无重复操作栏");
+            await Click(first + ".part-title");
+            await Click(second + ".vs-play");
             await Wait("!!document.querySelector('.mp-play[aria-label=暂停]')", () => parts.SelectedCid == 202);
+            Check(await Js(partsExpanded), "选中 P1 时点击 P2 播放使用第二段 cid，保持展开");
             await Click(".mp-play[aria-label=暂停]");
-            await Click(".parts-toggle");
-            await Click(".parts-list button:first-child");
-            await Click(".vs-add");
+            await Click(first + ".vs-add");
             await Click(".add-menu-item");
+            await Click(".parts-toggle");
+            await Wait("!document.querySelector('.parts-list') && !!document.querySelector('.vs-item .vs-play')");
+            await Click(".parts-toggle");
             Check(parts.Lookups == 1 && await Js("""
                 (() => {
                   const list = JSON.parse(localStorage.getItem('music-player.playlists.v2')).playlists[0].items
                   return list.length === 2 && list[0].source.url.endsWith('?p=2') && list[1].source.url.endsWith('?p=1')
                 })()
-                """), "选 P2 后播放使用第二段 cid，同一 BV 两段可并存，重复展开复用详情");
+                """), "同一 BV 两段可并存，手动收起再展开复用详情");
             await Click(".app-header .mode-button:not(.selected)");
             await Search("https://www.bilibili.com/video/BV1GJ411x7h7/?t=30&p=2");
             await Wait("document.querySelector('.vs-link-summary')?.textContent.includes('P2 · 第二段')");
             await Click(".parts-toggle");
-            await Click(".parts-list button:first-child");
-            Check(parts.Lookups == 2 && await Js("document.querySelector('.vs-panel .vs-state').textContent.includes('?t=30&p=1')"),
-                "链接自动选中 P2，改选 P1 保留其他参数");
-            await Click(".vs-play");
+            await Wait(partsExpanded);
+            await Capture("parts-actions", ".vs-panel");
+            await Js("window.hostApi.openExternalUrl = async url => { window.openedPart = url }");
+            await Click(first + ".vs-open");
+            Check(parts.Lookups == 2 && await Js(partsExpanded) && await Js("""
+                window.openedPart?.endsWith('?t=30&p=1') &&
+                document.querySelector('.vs-panel .vs-state').textContent.includes('?t=30&p=1')
+                """), "链接默认 P2，打开 P1 保留其他参数及展开状态");
+            await Js("""
+                const list = document.querySelector('.parts-list')
+                list.style.width = '235px'
+                list.style.maxHeight = '95px'
+                list.scrollTop = list.scrollHeight
+                window.partsScroll = list.scrollTop
+                """);
+            await Click(second + ".part-title");
+            Check(await Js("""
+                (() => {
+                  const list = document.querySelector('.parts-list')
+                  return list.scrollWidth <= list.clientWidth && window.partsScroll > 0 && list.scrollTop === window.partsScroll
+                })()
+                """), "窄面板换行，选择标题不会收起或重置滚动位置");
+            await Click(first + ".vs-play");
             await Wait("true", () => parts.SelectedCid == 101);
             await Click(".mp-play[aria-label=暂停]");
+            Check(await Js(partsExpanded), "链接模式逐行播放后分 P 仍展开");
             return;
         }
         if (fixture is SlowMediaSource media)
@@ -513,7 +545,6 @@ internal static partial class DesktopChecks
             }
             finally { Directory.Delete(link); }
         }
-        using var devTools = browser.GetDevToolsClient();
         async Task CheckComponents()
         {
             CheckAssetPaths();
