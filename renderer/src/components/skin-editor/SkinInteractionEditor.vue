@@ -48,14 +48,20 @@ function saveActions(event: Gesture, rows: ActionRow[]) {
   emit('patch', changes)
 }
 
+function removeAction(event: Gesture, rows: ActionRow[], index: number, click?: MouseEvent) {
+  // 键盘删除时把焦点交回本行选择框，避免按钮消失或焦点停在下一步的删除按钮上。
+  if (click?.detail === 0) (click.currentTarget as HTMLButtonElement).parentElement?.querySelector('select')?.focus()
+  saveActions(event, rows.filter((_, i) => i !== index))
+}
+
 function selectAction(event: Gesture, rows: ActionRow[], index: number, input: Event) {
   const el = input.target as HTMLSelectElement
   const key = el.value
   // 先还原选择框，拒绝移除最后一个分组入口时也与草稿一致。
   el.value = rows[index]?.option.name ?? ''
+  if (!key) return removeAction(event, rows, index)
   const next = rows.slice()
-  if (key) next[index] = describe(actions.value.find(a => a.name === key)!.key, rows[index]?.wait ?? false)
-  else next.splice(index, 1)
+  next[index] = describe(actions.value.find(a => a.name === key)!.key, rows[index]?.wait ?? false)
   saveActions(event, next)
 }
 
@@ -127,6 +133,9 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
               <option value="">{{ fixed ? '播放 / 暂停' : !row && count ? '＋ 追加动作' : rows.length > 1 ? '移除此动作' : '默认操作' }}</option>
               <option v-for="action in actions" :key="action.name" :value="action.name">{{ action.label }}</option>
             </select>
+            <button v-if="row && !fixed" type="button" class="remove-action" title="删除动作"
+              :aria-label="'删除' + EVENTS[event] + '动作 ' + (index + 1) + '，' + row.option.label"
+              @keydown.enter.stop @click="removeAction(event, rows, index, $event)">删除</button>
             <button v-if="row && index" type="button" title="上移" :aria-label="'上移动作 ' + (index + 1)"
               @click="moveEarlier(event, rows, index)">↑</button>
           </div>
@@ -193,6 +202,7 @@ function setWait(event: Gesture, rows: ActionRow[], index: number) {
 .parameter > select { width: 52px; }
 .interaction .append { color: var(--mp-accent); border-style: dashed; }
 .interaction .step button { flex: none; width: 30px; padding: 0; }
+.interaction .step .remove-action { width: 40px; color: var(--mp-danger); }
 .interaction select { width: 100%; text-overflow: ellipsis; }
 .interaction p { margin: 8px 0 0; font-size: 12px; color: var(--mp-dim); }
 </style>

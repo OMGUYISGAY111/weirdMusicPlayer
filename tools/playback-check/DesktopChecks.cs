@@ -793,6 +793,57 @@ internal static partial class DesktopChecks
                 !File.ReadAllText(ini).Contains("InputStart=-80"), "删除本机模板并重开后，第二份实例仍能恢复自己的图片和默认角度，第一份保持独立");
             await Click(".layout-editor .back");
         }
+        if (Environment.GetEnvironmentVariable("MP_CHECK_DELETE_ACTION") == "1")
+        {
+            var dir = Path.Combine(form.Options.Skins.EnsureFolder(), "动作删除");
+            var mini = Directory.CreateDirectory(Path.Combine(dir, "variants", "mini")).FullName;
+            const string layout = "[Window]\nWidth=460\nHeight=160\n[Play]\n[More]\nX=380\n";
+            File.WriteAllText(Path.Combine(mini, "skin.ini"), layout);
+            var path = Path.Combine(dir, "skin.ini");
+            File.WriteAllText(path, layout + "[Label.link]\nX=100\nY=40\nText=切换\n" +
+                "OnClick=ToggleMute,SwitchSkin:mini\nOnClickWhen=Playing\nOnDoubleClick=Stop\n");
+            await Click(".refresh-skins");
+            await PickSkin("动作删除");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"label.link\"]");
+            await Click(".interaction summary");
+            const string remove = ".step:has([name=OnClick]) .remove-action";
+            async Task DeleteFirst()
+            {
+                await Js($"document.querySelector('{remove}').scrollIntoView({{block:'center'}})");
+                await Task.Delay(150);
+                await MouseClick(remove);
+            }
+            await DeleteFirst();
+            const string last = """
+                document.querySelector('.interaction [name=OnClick0Value]')?.value === 'mini' &&
+                document.querySelector('.interaction [name=OnClickWhen]')?.value === 'Playing'
+                """;
+            await Wait(last);
+            Check(await Js($$"""
+                (() => {
+                  const button = document.querySelector('{{remove}}').getBoundingClientRect()
+                  const select = document.querySelector('.interaction [name=OnClick]').getBoundingClientRect()
+                  return button.left >= select.right && button.top < select.bottom && button.right <= document.querySelector('.inspect').getBoundingClientRect().right
+                })()
+                """), "删除第一步后保留切换子皮肤的参数和条件，删除按钮在下拉框右侧");
+            await DeleteFirst();
+            await Wait("!document.querySelector('.interaction [name=OnClickWhen]') && document.querySelector('.interaction [name=OnClick]').value === ''");
+            await Click(".layout-editor .undo");
+            await Wait(last);
+            await Click(".layout-editor .redo");
+            await Click(".save-layout");
+            await Wait("!document.querySelector('.layout-editor')");
+            var savedActions = File.ReadAllText(path);
+            Check(savedActions.Contains("OnDoubleClick=Stop"), "撤销、重做和保存后只清除单击动作与条件");
+            await Click(".edit-layout");
+            await Click("[data-layer=\"label.link\"]");
+            await Wait("!document.querySelector('.interaction [name=OnClickWhen]') && document.querySelector('.interaction [name=OnClick]').value === '' && document.querySelector('.interaction [name=OnDoubleClick]').value === 'Stop'");
+            await Click("[data-layer=play]");
+            Check(await Js("document.querySelector('.interaction [name=OnClick]').disabled && !document.querySelector('.step:has([name=OnClick]) button')"),
+                "固定播放操作没有删除入口");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MP_CHECK_INSTANCES") == "1")
         {
             await Click(".settings-close");
