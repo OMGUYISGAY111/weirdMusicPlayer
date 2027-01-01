@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ContinuousInput, { type InputControl } from './ContinuousInput.vue'
-import { inject, type CSSProperties } from 'vue'
+import HitMapClip from './HitMapClip.vue'
+import { inject, useId, type CSSProperties } from 'vue'
 import { canHaveChildren, editLayerKeys } from './layoutGeometry'
 import { DRAWER_PROGRESS, type SkinPart } from './layout'
 import type { Bindings } from './interactions'
@@ -35,6 +36,14 @@ defineSlots<{ default(props: Pick<Layer, 'item' | 'text' | 'handle' | 'fill' | '
 const vGestures = props.gestures
 const art = useArtwork()
 const shownKeys = props.editing ? inject(editLayerKeys, null) : null
+
+// 同屏的编辑器、预览和播放器各用独立 ID，分组进出期间不按可见顺序重新编号。
+const prefix = useId()
+const clips = new Map<string, string>()
+function clipId(key: string) {
+  if (!clips.has(key)) clips.set(key, `${prefix}-hit-${clips.size}`)
+  return clips.get(key)!
+}
 </script>
 
 <template>
@@ -52,7 +61,10 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
         :class="{ 'off-level': shownKeys && !shownKeys.has(item.key), 'mp-skin-spin': item.spinRPM, 'has-transition': item.motion?.transition, hotspot: item.hotspot, rotated: item.rotation, clipped: item.clip }"
         v-show="(item.kind !== 'loading' && item.kind !== 'error') || text"
         :data-desktop-surface="item.kind === 'surface' ? '' : undefined"
-        :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source && !isGif(art[item.source]) ? art[item.source] : undefined" :style="style">
+        :data-desktop-mask="alphaClip && item.kind === 'surface' && item.source && !isGif(art[item.source]) ? art[item.source] : undefined"
+        :data-hit-map="item.hitMap"
+        :style="item.hitMap ? { ...style, clipPath: 'url(#' + clipId(item.key) + ')' } : style">
+        <HitMapClip v-if="item.hitMap" :clip-id="clipId(item.key)" :url="art[item.hitMap]" :color="item.hitColor!" />
         <div class="visual" :inert="editing || disabled" :class="{ shifted: item.motion?.bindings.OffsetX || item.motion?.bindings.OffsetY }">
           <StateButtonArt v-if="buttonArt || (item.localImages && isButtonArt(item.kind))" :url="image" :images="item.localImages">
             <slot :item="item" :text="text" :handle="handle" :fill="fill" :disabled="disabled" :bindings="bindings" />
@@ -136,7 +148,7 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
 .piece[data-interactive] :deep(button:disabled) { pointer-events: none; }
 .piece[data-interactive]:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
 .piece:has(> .visual .embedded-queue) :deep(button:not(.collection button)) { height: auto; border-radius: 0; }
-.piece :deep(button:not(.form-control button, .hotspot button)) { border-radius: var(--mp-control-radius, 50%); }
+.piece :deep(button:not(.form-control button, .hotspot button, [data-hit-map] button)) { border-radius: var(--mp-control-radius, 50%); }
 .piece :deep(button[data-expanded-hit]) { position: relative; transform: none !important; }
 .piece :deep(button[data-expanded-hit]::after) {
   content: ''; position: absolute; inset: var(--mp-hit-inset);
@@ -147,7 +159,11 @@ const shownKeys = props.editing ? inject(editLayerKeys, null) : null
   transform: none !important; rotate: none !important; scale: none !important; translate: none !important;
 }
 .hotspot:has(:focus-visible) { outline: 2px solid var(--mp-accent); outline-offset: -2px; }
-.hotspot :deep(button) { border-radius: 0; transform: none !important; }
+.hotspot :deep(button), .piece[data-hit-map] :deep(button) { border-radius: 0; transform: none !important; }
+.piece[data-hit-map] :deep(button > :is(.mp-art-normal, .mp-art-hover, .mp-art-pressed)) {
+  object-fit: fill;
+  scale: none !important;
+}
 .hotspot :deep(.mp-progress input), .hotspot :deep(.mp-volume .mp-volume-range) { height: 100%; }
 .piece :deep(button svg) { width: 58%; height: 58%; }
 .piece :deep(.mp-volume) { justify-content: center; }

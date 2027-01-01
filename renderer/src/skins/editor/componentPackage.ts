@@ -1,7 +1,7 @@
 import type { ComponentManifest, ComponentPackage } from '@/bridge/host'
 import type { FeatureMap } from '@/features/registry'
 import { exposures } from '../components'
-import { imageFields, isDecoration, layerImage, type SkinPart } from '../layout'
+import { imageFields, isDecoration, layerImage, PNG_MAPS, type SkinPart } from '../layout'
 import { canvasBox } from '../layoutGeometry'
 import { artworkStem, decodeArtwork, inlineArtwork, isGif } from '../artwork'
 import type { SkinAssets } from '../external'
@@ -62,7 +62,10 @@ export function inspectPackage(pack: ComponentPackage, entries: FeatureMap) {
   const { template, info, provides } = check
   for (const key of template.images) {
     if (!inlineArtwork(pictures[key])) throw Error('缺少图片 ' + key)
-    if (isGif(pictures[key]) && template.items.some(p => p.positionMap === key)) throw Error('灰度位置图需要 PNG')
+    if (isGif(pictures[key])) {
+      for (const [field, label] of PNG_MAPS)
+        if (template.items.some(p => p[field] === key)) throw Error(label + '需要 PNG')
+    }
   }
   for (const key of Object.keys(pictures))
     if (!isDecoration(key) || !template.images.has(key)) throw Error('组件包含未使用的素材 ' + key)

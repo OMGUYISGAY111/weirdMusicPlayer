@@ -41,6 +41,7 @@ import SkinLocalEditor from './skin-editor/SkinLocalEditor.vue'
 import SkinQueueEditor from './skin-editor/SkinQueueEditor.vue'
 import SkinLifecycleEditor from './skin-editor/SkinLifecycleEditor.vue'
 import SkinInteractionEditor from './skin-editor/SkinInteractionEditor.vue'
+import SkinHitMapEditor from './skin-editor/SkinHitMapEditor.vue'
 
 const { skin } = defineProps<{ skin: Skin }>()
 const emit = defineEmits<{ close: []; edit: [skin: ExternalSkin] }>()
@@ -636,6 +637,7 @@ defineExpose({ requestClose })
         <SkinQueueEditor v-if="item && supportsRows(item.kind)" :item="item" @patch="patchLayer" />
         <SkinInputEditor v-if="item && canInput(item.kind)" :key="'input-' + item.key" :item="item" @patch="patchLayer" />
         <SkinLocalEditor :item="item" :layout="layout" @patch="patchLayer" />
+        <SkinHitMapEditor v-if="item" :key="'hit-' + item.key" :item="item" :images="images" :assets="assets" @patch="patchLayer" />
         <SkinInteractionEditor v-if="item" :family="family" :item="item" :items="items" @patch="patchLayer" />
         <SkinStateEditor :load-fonts="loadFonts" v-if="item && canUseStates(item.kind)" :key="'state-' + item.key"
           :item="item" :layout="layout" :player="player" :assets="assets" :edits="edits" :preview="frame"

@@ -220,6 +220,7 @@ export function referenceSections(items: SkinPart[], parts: string[], assets: Sk
         entry('Source=assets/knob/base.png', '独立素材 · 皮肤目录内 PNG/GIF，使用 / 分隔，支持中文、英文字母、数字、下划线和短横线。状态图、收起图均可使用，灰度图仅限 PNG。'),
         ...SLIDER_COLORS.map(({ key, label }) => entry(key + '=#56E5CF', '进度或音量 · ' + label + '，留空恢复继承')),
         entry('PositionMap=art-1.png', '进度或音量 · 黑到白对应 0–100%，透明处不改值'),
+        entry('HitMap=assets/buttons.png\nHitColor=#0099ff', '彩色点击图 · 用指定颜色限定按钮和图片的命中区域'),
         entry('ShowMute=1', 'Volume 自带静音键 · 1 显示，0 隐藏，留空时有独立静音键就隐藏'),
         entry('Hotspot=1', '透明热区 · 支持热区的按钮或滑杆'),
         entry(`[Toggle.${group}]\nText=展开`, '分组开关'),

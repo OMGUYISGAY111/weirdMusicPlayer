@@ -29,21 +29,26 @@ export { SLIDER_COLORS }
 type ColorField = typeof SLIDER_COLORS[number] | typeof ROW_COLORS[number]
 type PartColors = Partial<Record<ColorField['key'], string>>
 
-export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap'] as const
+export const IMAGE_FIELDS = ['source', 'closedSource', 'positionMap', 'hitMap'] as const
 export type ImageField = typeof IMAGE_FIELDS[number] | typeof LOCAL_IMAGES[number]['field'] | `State${StateIndex}Source`
 let allImageFields: readonly ImageField[] | undefined
 export function imageFields() {
   return allImageFields ??= [...IMAGE_FIELDS, ...LOCAL_IMAGES.map(image => image.field), ...STATE_SLOTS.map(n => stateKey(n, 'Source'))]
 }
 export function layerImage(item: SkinPart | undefined, field: ImageField) {
-  if (field === 'source' || field === 'closedSource' || field === 'positionMap') return item?.[field]
+  if (field === 'source' || field === 'closedSource' || field === 'positionMap' || field === 'hitMap') return item?.[field]
   const image = localImage(field)
   if (image) return item?.localImages?.[image.key]
   return item?.states?.find(rule => stateKey(rule.index, 'Source') === field)?.values.Source
 }
 export type ImageSlot = [keyof SkinAssets | ImageField, string]
 const layerImages: ImageSlot[] = [['source', '图层图片']]
-export const positionMapSlot: ImageSlot = ['positionMap', '灰度位置图']
+export const positionMapSlot = ['positionMap', '灰度位置图'] satisfies ImageSlot
+export const hitMapSlot = ['hitMap', '彩色热区图'] satisfies ImageSlot
+export const PNG_MAPS = [positionMapSlot, hitMapSlot]
+export function pngMapSlot(field: string) {
+  return PNG_MAPS.find(([key]) => key === field)
+}
 
 interface PartDefinition {
   colors?: readonly ColorField[]
@@ -136,6 +141,9 @@ export function partColorFields(part: SkinPart) {
 }
 export function canAnimate(kind: Part) { return !!PART_DEFINITIONS[kind].animate }
 export function canHotspot(kind: Part) { return !!PART_DEFINITIONS[kind].hotspot || isButtonArt(kind) }
+export function canHitMap(kind: Part, inline?: boolean, input?: Continuous) {
+  return !inline && !input && (kind === 'image' || kind === 'shape' || (canHotspot(kind) && !supportsPositionMap(kind)))
+}
 export function canDynamicClip(kind: Part) { return kind === 'image' }
 export function isLayoutFeature(kind: Part): kind is keyof typeof features {
   return Object.hasOwn(features, kind)
@@ -214,6 +222,8 @@ export interface SkinPart extends Box, Typography {
   text?: string
   textBind?: TextSource
   positionMap?: Decoration
+  hitMap?: Decoration
+  hitColor?: string
   colors?: PartColors
   source?: Decoration
 }
@@ -405,12 +415,24 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       if (!warn) throw error
       warn(String(error) + '，已忽略连续输入')
     }
-    const map = f.values.get('positionmap')?.toLowerCase().replace(/\.png$/, '')
+    const pngKey = (key: string) => f.values.get(key)?.toLowerCase().replace(/\.png$/, '')
+    const map = pngKey('positionmap')
     const positionMap = (supportsPositionMap(kind) || input?.mode === 'Map') && isDecoration(map) ? map : undefined
     if (map && !positionMap) {
       const reason = '仅限进度、音量和灰度输入，请选择装饰图 PNG'
       if (!warn) f.invalid('positionmap', reason)
       else warn(`${f.values.at('positionmap')} PositionMap ${reason}`)
+    }
+    const inline = kind === 'list' || (kind === 'queue' && f.flag('inline', false))
+    const hitImage = pngKey('hitmap')
+    const rgb = f.values.get('hitcolor')
+    let hitMap: Decoration | undefined, hitColor: string | undefined
+    if (hitImage || rgb) {
+      if (!canHitMap(kind, inline, input)) f.invalid('hitmap', '仅支持按钮和未开启连续输入的 Image、Shape')
+      if (!isDecoration(hitImage)) return f.invalid('hitmap', '请指定彩色热区 PNG')
+      if (!rgb || !isHexColor(rgb)) return f.invalid('hitcolor', '请指定热区颜色 #RRGGBB')
+      hitMap = hitImage
+      hitColor = rgb
     }
     const requestedText = f.values.get('textbind')?.toLowerCase()
     const textBind = kind === 'label' ? textSources.find(key => key === requestedText) : undefined
@@ -447,7 +469,6 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
     }
     const opacity = f.numeric(NUMERIC_FIELDS.Opacity)
     const motion = f.motion(kind, box)
-    const inline = kind === 'list' || (kind === 'queue' && f.flag('inline', false))
     const states = readStates(kind, f, warn, inline)
     const hiddenByOpacity = !opacity && !motion?.playingOpacity && !motion?.bindings.Opacity && (kind === 'play' || !states?.some(r => r.values.Opacity))
     // 保留暴露属性的零透明度图层供编辑器恢复。播放时仍按隐藏处理。
@@ -498,6 +519,7 @@ export function parseLayout(sections: IniSections, warn?: (message: string) => v
       rows, inline,
       group, target, closed, closedSource, localImages, effect,
       showMute: kind === 'volume' && f.values.get('showmute') ? f.flag('showmute', false) : undefined,
+      hitMap, hitColor,
       positionMap, colors: Object.keys(colors).length ? colors : undefined,
       key: name, kind, ...box, x, y, rotation, spinRPM, opacity, motion, source, hotspot,
       textBind, text: f.values.get('text'), color: f.color('color'), bold: f.flag('bold', kind === 'title'),

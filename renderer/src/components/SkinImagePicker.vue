@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ARTWORK_ACCEPT, PNG_ACCEPT, artworkFile, localImage, isGif, readArtwork } from '@/skins/artwork'
 import type { SkinAssets } from '@/skins/external'
-import { PART_DEFINITIONS, isDecoration, type SkinLayout, type ImageSlot, type SkinPart } from '@/skins/layout'
+import { PART_DEFINITIONS, isDecoration, pngMapSlot, type SkinLayout, type ImageSlot, type SkinPart } from '@/skins/layout'
 import { imageSlots, isImageField, slotAsset, type Slot } from '@/skins/layoutEdit'
 
 const props = defineProps<{
@@ -35,7 +35,7 @@ watch(slots, choices => {
 }, { immediate: true })
 const key = computed(() => slotAsset(slot.value, props.item))
 const canRestore = computed(() => {
-  if (!key.value) return false
+  if (!key.value || slot.value === 'hitMap') return false
   if (!isImageField(slot.value)) return !!props.edits[key.value]
   return !(slot.value === 'source' && props.item && PART_DEFINITIONS[props.item.kind].requiresImage)
 })
@@ -48,7 +48,7 @@ const inherited = computed(() => {
 })
 const previewKey = computed(() => key.value ?? inherited.value)
 const image = computed(() => previewKey.value && props.assets[previewKey.value])
-const pngOnly = computed(() => slot.value === 'positionMap')
+const pngOnly = computed(() => !!pngMapSlot(slot.value))
 const choices = computed(() => Object.entries(props.assets).filter((pair): pair is [string, string] =>
   !!pair[1] && (!pngOnly.value || !isGif(pair[1]))))
 const query = ref('')

@@ -2,7 +2,7 @@ import type { host } from '../bridge/host'
 import { DEFAULT_SKIN, isBuiltinSkinId } from './registry'
 import { isSkinTarget, MAIN_SKIN } from './types'
 import type { ExternalSkinDefinition, ExternalSkinId, Skin, SkinFamily } from './types'
-import { DECORATIONS, isAssetPath, type AssetPath, imageFields, layerImage, isHexColor, parseLayout } from './layout'
+import { DECORATIONS, isAssetPath, type AssetPath, imageFields, layerImage, isHexColor, parseLayout, pngMapSlot } from './layout'
 import { compileSkinCss } from './skinCss'
 import { BUTTON_ASSETS, TRACK_IMAGES, isArtworkUrl, isGif } from './artwork'
 
@@ -147,7 +147,8 @@ export function parseSkinFolders({ folders, warnings }: Scan, previous?: (id: Ex
             warn(`${sections.get(item.key)!.at('dynamicclip')} 动态透明裁切需要在 [Window] 开启 AlphaClip=1`)
           for (const field of imageFields()) {
             const key = layerImage(item, field)
-            if (field === 'positionMap' && key && isGif(assets[key])) warn('灰度位置图只支持 PNG，已忽略 ' + key + '.gif')
+            const map = key && pngMapSlot(field)
+            if (map && isGif(assets[key])) warn(map[1] + '只支持 PNG，已忽略 ' + key + '.gif')
             if (key && !assets[key]) warn(`${sections.get(item.key)!.at(field.toLowerCase())} 找不到可用的 ${key}.png 或 .gif`)
           }
         }

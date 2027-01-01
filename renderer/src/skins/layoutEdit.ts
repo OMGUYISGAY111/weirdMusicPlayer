@@ -6,7 +6,7 @@ import { stateKey } from './states'
 import { imagesFor, localImage, isButtonArt, type ArtworkSizes } from './artwork'
 import { readSections, type IniSections } from './external'
 import { allowsOverflow, ancestors, canHaveChildren, groupLayers, canvasBox, parentKey, parentName, partExtent } from './layoutGeometry'
-import { isLayerSection, hasTypography, positionMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, MAX_LAYOUT_SIZE, PROGRESS_THUMB, showVolumeButton, parseLayout, type SkinLayout, type SkinPart } from './layout'
+import { isLayerSection, hasTypography, positionMapSlot, hitMapSlot, pngMapSlot, imageFields, layerImage, type ImageField, type ImageSlot, PART_DEFINITIONS, MAX_LAYOUT_SIZE, PROGRESS_THUMB, showVolumeButton, parseLayout, type SkinLayout, type SkinPart } from './layout'
 
 // 起始布局也经过播放器校验，保存的是普通 INI。
 const starter = `[Window]
@@ -369,7 +369,8 @@ export function imageSlots(layout: SkinLayout, item?: SkinPart): ImageSlot[] {
   const { kind } = item
   const slots = [...(PART_DEFINITIONS[kind].images ?? [])]
   if (item.input?.mode === 'Map') slots.push(positionMapSlot)
-  if (item.hotspot) return slots.filter(([field]) => field === 'positionMap')
+  if (item.hitMap) slots.push(hitMapSlot)
+  if (item.hotspot) return slots.filter(([field]) => pngMapSlot(field))
   const images = imagesFor(kind, kind !== 'volume' || showVolumeButton(layout, item))
   const fields = images.map(({ field, label }): ImageSlot => [field, label])
   if (kind === 'cover') slots.push(...fields)
