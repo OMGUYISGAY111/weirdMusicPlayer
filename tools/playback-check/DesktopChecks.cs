@@ -1044,6 +1044,20 @@ internal static partial class DesktopChecks
             File.Copy(Path.Combine(halfLife, "background.png"), Path.Combine(dir, "background.png"));
             foreach (var file in Directory.GetFiles(Path.Combine(halfLife, "assets")))
                 File.Copy(file, Path.Combine(assetsDir, Path.GetFileName(file)));
+            foreach (var name in new[] { "m_trans_hov", "m_logo_hov", "pause_hover" })
+            {
+                using var hoverImage = new Bitmap(Path.Combine(assetsDir, name + ".gif"));
+                var time = System.Drawing.Imaging.FrameDimension.Time;
+                Check(hoverImage.GetFrameCount(time) == 4, name + " 保留四帧悬停动画");
+                for (int frame = 0; frame < 4; frame++)
+                {
+                    hoverImage.SelectActiveFrame(time, frame);
+                    for (int y = 0; y < hoverImage.Height; y++)
+                        for (int x = 0; x < hoverImage.Width; x++)
+                            if (hoverImage.GetPixel(x, y) is { A: > 0, R: > 240, G: < 16, B: > 240 })
+                                throw new Exception($"{name} 第 {frame} 帧 ({x},{y}) 残留洋红色键");
+                }
+            }
             await Js("""
                 window.cues = []
                 const startCue = AudioBufferSourceNode.prototype.start

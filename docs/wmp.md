@@ -10,6 +10,8 @@ python tools/import-wmp.py "D:/MusicPlayerData/Skins" "Plus! da Vinci.wmz" "Head
 
 ## Half-Life 2
 
+右上控制区、暂停键和中央标志的悬停动画同时使用 GIF 透明索引和洋红色键。导入时逐帧移除色键，再把暂停按钮合成到控制区底图上。已有皮肤可将原包导入空目录，备份后单独更新 `assets` 下的 `m_trans_hov.gif`、`pause_hover.gif` 和 `m_logo_hov.gif`，保留自己的布局。
+
 ```powershell
 python tools/import-wmp.py "D:/MusicPlayerData/Skins" "D:/downloadBrower/Half-Life_2.wmz"
 ```

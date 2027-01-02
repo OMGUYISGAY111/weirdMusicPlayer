@@ -70,14 +70,17 @@ class Skin:
         def raw(name):
             return self.archive.read(self.files[name.lower()])
 
+        def clear_key(image):
+            alpha = bytes(0 if (r, g, b) == MAGENTA else a for r, g, b, a in image.getdata())
+            image.putalpha(Image.frombytes('L', image.size, alpha))
+            return image
+
         def png(name):
             with Image.open(BytesIO(raw(name + '.png')), formats=['PNG']) as src:
                 if max(src.size) > 4096 or src.width * src.height > 1_000_000:
                     raise ValueError('PNG 尺寸过大')
                 image = src.convert('RGBA')
-            alpha = bytes(0 if (r, g, b) == MAGENTA else a for r, g, b, a in image.getdata())
-            image.putalpha(Image.frombytes('L', image.size, alpha))
-            return image
+            return clear_key(image)
 
         def save(name, image=None):
             if image is None:
@@ -143,11 +146,30 @@ class Skin:
         track('center', 59, 56, 185, 185, 8, copy('shutter_open.gif'), center_close(),
               2300, 800, 'inner2', 'inner1')
 
+        def hover_art(prefix, base=None):
+            # 原包的洋红色键和 GIF 自带的透明索引可以同时存在。暂停图要在合成前清掉色键。
+            name = prefix + '_hov'
+            frames, durations = [], []
+            with Image.open(BytesIO(raw(name + '.gif')), formats=['GIF']) as hover:
+                if max(hover.size) > 256 or hover.n_frames != 4 or (base is not None and hover.size != (57, 54)):
+                    raise ValueError('不支持的按钮动画')
+                for i in range(hover.n_frames):
+                    hover.seek(i)
+                    frame = clear_key(hover.convert('RGBA'))
+                    if base is not None:
+                        image = base.copy()
+                        image.alpha_composite(frame, (29, 4))
+                        frame = image
+                    frames.append(frame)
+                    durations.append(hover.info.get('duration', 70))
+            return animation('pause_hover' if base is not None else name, frames, durations)
+
         def button(kind, prefix, x, y, color=None, **fields):
             normal = png(prefix + '_no')
             if color:
                 fields.update(HitMap=save(prefix + '_map'), HitColor='#' + color)
-            art = dict(Source=save(prefix + '_no', normal), HoverSource=copy(prefix + '_hov.gif'),
+            hover = hover_art(prefix) if prefix in ('m_trans', 'm_logo') else copy(prefix + '_hov.gif')
+            art = dict(Source=save(prefix + '_no', normal), HoverSource=hover,
                        PressedSource=save(prefix + '_do'))
             fields.update({kind + key: value for key, value in art.items()})
             if kind == 'Play':
@@ -156,16 +178,7 @@ class Skin:
                     image = png('m_trans_' + suffix)
                     image.alpha_composite(png('m_pause_' + suffix), (29, 4))
                     fields['Pause' + state] = save('pause_' + suffix, image)
-                with Image.open(BytesIO(raw('m_pause_hov.gif')), formats=['GIF']) as hover:
-                    if hover.size != (57, 54) or hover.n_frames != 4:
-                        raise ValueError('不支持的暂停素材')
-                    frames = []
-                    for i in range(hover.n_frames):
-                        hover.seek(i)
-                        image = normal.copy()
-                        image.alpha_composite(hover.convert('RGBA'), (29, 4))
-                        frames.append(image)
-                    fields['PauseHoverSource'] = animation('pause_hover', frames, 70)
+                fields['PauseHoverSource'] = hover_art('m_pause', normal)
             if kind == 'Mute':
                 fields.update({'Volume' + k: v for k, v in art.items()})
             self.part(kind, x, y, *normal.size, ZIndex=5, Radius=0, **fields)
