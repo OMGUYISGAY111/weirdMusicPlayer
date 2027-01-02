@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { host } from '@/bridge/host'
 import { useSkinCatalog } from '@/skins/catalog'
 import { useSettingsStore } from '@/stores/settings'
 import SkinThumbnail from './SkinThumbnail.vue'
@@ -18,7 +19,8 @@ const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 let frame = 0
 let wheelTimer = 0
 let wheelStep = 0
-let drag: { id: number; start: number; origin: number; step: number } | undefined
+let drag: { id: number; start: number; last: number; origin: number; step: number } | undefined
+let wrapFrame = 0
 const swiped = ref(false)
 
 const skinCards = computed(() => {
@@ -119,6 +121,7 @@ watch(() => catalog.skins, () => {
   swiped.value = false
 })
 onBeforeUnmount(() => {
+  cancelAnimationFrame(wrapFrame)
   if (wheelTimer) select(Math.round(target), true)
   stopMotion()
 })
@@ -146,12 +149,22 @@ function turnByWheel(e: WheelEvent) {
 function start(e: PointerEvent) {
   if (!e.isPrimary || e.button || total.value < 2) return
   swiped.value = false
-  drag = { id: e.pointerId, start: e.clientX, origin: position.value, step: cardStep() }
+  drag = { id: e.pointerId, start: e.clientX, last: e.clientX, origin: position.value, step: cardStep() }
   const button = e.target as Element
   button.setPointerCapture(e.pointerId)
 }
 function move(e: PointerEvent) {
   if (drag?.id !== e.pointerId) return
+  const canWrap = e.pointerType === 'mouse' && (e.buttons & 1) && host.canWrapEditorPointer
+  if (canWrap) {
+    const delta = e.clientX - drag.last
+    drag.last = e.clientX
+    // 换边只改变光标坐标，保留已经拖过的距离。
+    if (swiped.value && Math.abs(delta) > screen.width / 2) {
+      drag.start += delta
+      return
+    }
+  }
   const dx = e.clientX - drag.start
   if (!swiped.value) {
     if (Math.abs(dx) <= 5) return
@@ -160,6 +173,13 @@ function move(e: PointerEvent) {
     // 拖过多张时起始卡片可能被卸载，改由轨道持有指针。
     track.value!.setPointerCapture(e.pointerId)
     swiped.value = true
+  }
+  if (canWrap && !wrapFrame && (e.clientX <= 1 || e.clientX >= innerWidth - 2)) {
+    const active = drag
+    wrapFrame = requestAnimationFrame(() => {
+      wrapFrame = 0
+      if (drag === active) void host.wrapEditorPointer()
+    })
   }
   slide(drag.origin, dx, drag.step)
 }
