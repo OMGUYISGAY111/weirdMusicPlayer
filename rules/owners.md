@@ -56,7 +56,7 @@
 | 50 | 高清素材检查 | `renderer/src/skins/layoutEdit.ts` 的 `checkArtwork` 复用 `imageSlots`、`SkinView.vue` 的解码尺寸和 `layout.ts` 的 `PROGRESS_THUMB` | 1 处估算 | ✅ 已收编 |
 | 51 | 透明热区 | `renderer/src/skins/layout.ts` 的 `canHotspot` 和 `parseLayout` 校验控件，`useLayoutCanvas.ts` 框选并回写原区块，`LayoutLayer.vue` 隐藏视觉层 | 复用原按钮和滑杆 | ✅ 已收编 |
 | 52 | 桌面测试临时目录 | `tools/playback-check/DesktopChecks.cs` 的 `Run` 创建和回收本次独立配置 | 1 处管理 | ✅ 已收编 |
-| 53 | PNG 异形裁切 | `host/DesktopWindow.cs` 的 `AlphaRuns` 读取 `SkinLibrary.FindImage` 快照，沿用桌面表面坐标 | 1 处实现 | ✅ 已收编 |
+| 53 | PNG 异形裁切 | `host/DesktopWindow.cs` 的 `AlphaRuns` 扫描透明度，`host/DesktopWindow.Edge.cs` 的 `PrepareEdge` 按桌面物理尺寸合成二值透明 PNG，`EdgeWindow` 只显示主窗以外的过渡像素 | 共用 `SkinLibrary.FindImage` 快照和桌面坐标 | ✅ 已收编 |
 | 54 | 音乐可视化 | `layout.ts` 的 `VISUALIZERS` 登记效果，`MusicVisualizer.vue` 读取 `useSkinCss` 分发的音乐变量 | 1 处实现 | ✅ 已收编 |
 | 55 | 图层分组与抽屉 | `layout.ts` 校验 Group、Target 和收起位置，`skins/useLayoutGroups.ts` 管理单个皮肤实例的开合、拖动行程和等待取消，`layout.ts` 的 `FRAME_FIELDS` 供解析和 `SkinFrameEditor.vue` 共用，`groupAnimation.ts` 的 `runGroupAnimation` 管理分层延时和反向播放 | 1 处实现 | ✅ 已收编 |
 | 56 | WMP 皮肤导入 | `tools/import-wmp.py` 的 `convert` 按包识别固定映射，`half_life` 从指定 PNG、GIF 和 WAV 生成普通布局与素材，未知包仅提取 BMP。内嵌队列复用 `QueuePanel.vue` 的选曲逻辑 | 1 处实现 | ✅ 已收编 |

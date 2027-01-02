@@ -1114,6 +1114,7 @@ internal static partial class DesktopChecks
             await Wait("opened() && hlCanvas('lid').dataset.desktopFrame === '8'");
             await Task.Delay(350);
             await Capture("hl2-desktop", ".queue-dock .layout-canvas");
+            var rim = await CheckSkinEdge();
             Check(!await InRegion(.03,.04) && !await InRegion(.88,.02) && await InRegion(.43,.51), "桌面开舱后透明角和机械盖移开处穿透");
             await MouseClick(shutter);
             // 按合盖动画的实际中间帧反向，避免把系统调度延迟计作动画进度。
@@ -1126,10 +1127,12 @@ internal static partial class DesktopChecks
             await Task.Delay(900);
             await Capture("hl2-closed", ".queue-dock .layout-canvas");
             Check(await InRegion(.88,.02), "快速反向后仍可合舱，桌面点击轮廓跟随机械盖");
+            Check(await CheckSkinEdge() == rim, "机械盖动画复用静态边缘窗口");
             await MouseClick(shutter);
             await Wait("opened() && hlCanvas('lid').dataset.desktopFrame === '8'");
             await Menu("desktop");
             await Wait("!document.querySelector('.desktop-bar')", () => !form.Desktop.Active);
+            Check(rim.IsDisposed, "退出桌面模式释放边缘窗口");
             await Click(".queue-dock .settings-btn");
             await Click(".edit-layout");
             await Click("[data-layer=\"image.center\"]");
@@ -3604,6 +3607,16 @@ internal static partial class DesktopChecks
             Directory.CreateDirectory("artifacts/ui-check");
             File.WriteAllBytes($"artifacts/ui-check/{name}.png", await Screenshot(selector));
         }
+        async Task<Form> CheckSkinEdge()
+        {
+            var canvas = await ScreenBox(".queue-dock .layout-canvas");
+            var edge = form.OwnedForms.Single(f => f.Visible && f.Region != null && f is not SkinDragSurface);
+            Check(Math.Abs(edge.Left - canvas.Left) <= 1 && Math.Abs(edge.Top - canvas.Top) <= 1 &&
+                Math.Abs(edge.Width - canvas.Width) <= 1 && Math.Abs(edge.Height - canvas.Height) <= 1 &&
+                !edge.Region!.IsVisible(edge.Width / 2, edge.Height / 2),
+                "透明边缘与皮肤物理尺寸对齐，不覆盖中央控件");
+            return edge;
+        }
         async Task<bool> InRegion(double x, double y)
         {
             var r = await browser.EvaluateScriptAsync($$"""
@@ -3640,6 +3653,7 @@ internal static partial class DesktopChecks
                 await Wait("true", () => form.Width > beforeScale);
                 await Visible(".mp-play");
                 Check(!await InRegion(.08, .12) && await InRegion(.55, .55), label + " 缩放后保留异形区域");
+                await CheckSkinEdge();
                 browser.SetZoomLevel(0);
                 await Wait("true", () => form.Width == beforeScale);
                 if (effect == "vortex")

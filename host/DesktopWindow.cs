@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 namespace MusicPlayer.Host;
 
 /// <summary>同一扇 WinForms 窗口切换外壳。区域以客户端物理像素表示，宿主不识别皮肤和面板名。</summary>
-internal sealed class DesktopWindow
+internal sealed partial class DesktopWindow
 {
     private sealed record Saved(Rectangle Bounds, Size Minimum, FormBorderStyle Border, FormWindowState State, bool TopMost);
     private sealed record Part(int X, int Y, int Width, int Height, int RadiusX, int RadiusY, string? Mask, int? Frame);
@@ -43,7 +43,7 @@ internal sealed class DesktopWindow
     }
 
     private readonly SkinLibrary _skins;
-    private sealed record Mask(Size Size, Rectangle[]? Runs);
+    private sealed record Mask(Size Size, Rectangle[]? Runs, bool Binary = false);
     private readonly ConditionalWeakTable<byte[], Mask> _masks = new();
     private readonly Dictionary<string, GifMasks> _animations = new();
 
@@ -70,7 +70,7 @@ internal sealed class DesktopWindow
                 if (index >= _frames.Length) return null;
                 if (_frames[index] is { } cached) return cached;
                 _image!.SelectActiveFrame(FrameDimension.Time, index);
-                var rows = AlphaRuns(_image);
+                var rows = AlphaRuns(_image, out _);
                 var mask = _shapes.Find(m => m.Runs != null && rows != null && m.Runs.AsSpan().SequenceEqual(rows));
                 if (mask == null)
                 {
@@ -121,7 +121,8 @@ internal sealed class DesktopWindow
             MoveTo(Cursor.Position, _offset);
         };
         _pin.Tick += (_, _) => KeepOnTop();
-        form.Disposed += (_, _) => { _drag.Dispose(); _pin.Dispose(); };
+        form.LocationChanged += (_, _) => _edge?.Follow(form);
+        form.Disposed += (_, _) => { _edge?.Dispose(); _drag.Dispose(); _pin.Dispose(); };
     }
 
     [DllImport("user32.dll")]
@@ -202,8 +203,11 @@ internal sealed class DesktopWindow
         bool hasDynamic = layout.Parts.Any(part => part.Frame != null);
         using var shape = new Region();
         shape.MakeEmpty();
+        var smooth = PrepareEdge(layout);
+        if (smooth != null) shape.Union(smooth.Interior);
         foreach (var part in layout.Parts)
         {
+            if (smooth != null && smooth.Parts.Contains(part)) continue;
             using var path = MaskOutline(part, hasDynamic) ?? Outline(part);
             if (path.PointCount != 0) shape.Union(path);
         }
@@ -233,6 +237,12 @@ internal sealed class DesktopWindow
             if (!current.Equals(shape, graphics)) _form.Region = shape.Clone();
         }
         else _form.Region = shape.Clone();
+        if (smooth != _edge)
+        {
+            _edge?.Dispose();
+            _edge = smooth;
+        }
+        _edge?.Present(_form, _form.Region!);
         if (_form.TopMost != layout.Pinned) _form.TopMost = layout.Pinned;
         _pin.Enabled = layout.Pinned;
         if (layout.SkinDrag && layout.FullWorkArea && target == area)
@@ -261,19 +271,7 @@ internal sealed class DesktopWindow
                 _animations.Add(part.Mask, animation = new GifMasks(bytes));
             mask = animation.Frame(index);
         }
-        else mask = _masks.GetValue(bytes, static png =>
-        {
-            try
-            {
-                using var stream = new MemoryStream(png, false);
-                using var image = new Bitmap(stream);
-                return new Mask(image.Size, AlphaRuns(image));
-            }
-            catch (Exception e) when (e is ArgumentException or ExternalException or OutOfMemoryException)
-            {
-                return new Mask(Size.Empty, null);
-            }
-        });
+        else mask = StaticMask(bytes);
         if (mask?.Runs == null) return null;
         // 空白帧不能回退成一整块白色矩形。原有静态空背景仍按原规则处理。
         if (mask.Runs.Length == 0 && !hasDynamic) return null;
@@ -290,8 +288,25 @@ internal sealed class DesktopWindow
         return null;
     }
 
-    private static Rectangle[]? AlphaRuns(Bitmap image)
+    private Mask StaticMask(byte[] bytes) => _masks.GetValue(bytes, static png =>
     {
+        try
+        {
+            using var stream = new MemoryStream(png, false);
+            using var image = new Bitmap(stream);
+            var runs = AlphaRuns(image, out var binary);
+            return new Mask(image.Size, runs, binary && runs != null &&
+                (runs.Length != image.Height || runs.Any(row => row.Width != image.Width)));
+        }
+        catch (Exception e) when (e is ArgumentException or ExternalException or OutOfMemoryException)
+        {
+            return new Mask(Size.Empty, null);
+        }
+    });
+
+    private static Rectangle[]? AlphaRuns(Bitmap image, out bool binary, int threshold = 128)
+    {
+        binary = true;
         var rect = new Rectangle(Point.Empty, image.Size);
         var data = image.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
@@ -304,9 +319,17 @@ internal sealed class DesktopWindow
                 int x = 0;
                 while (x < rect.Width)
                 {
-                    while (x < rect.Width && row[x * 4 + 3] < 128) x++;
+                    while (x < rect.Width && row[x * 4 + 3] < threshold)
+                    {
+                        binary &= row[x * 4 + 3] == 0;
+                        x++;
+                    }
                     int start = x;
-                    while (x < rect.Width && row[x * 4 + 3] >= 128) x++;
+                    while (x < rect.Width && row[x * 4 + 3] >= threshold)
+                    {
+                        binary &= row[x * 4 + 3] == 255;
+                        x++;
+                    }
                     if (x > start) rows.Add(new Rectangle(start, y, x - start, 1));
                     // 高噪声遮罩避免生成超大 GDI 区域。
                     if (rows.Count > 16384) return null;
@@ -340,6 +363,8 @@ internal sealed class DesktopWindow
         if (_saved is not { } saved || _form.IsDisposed) return;
         _saved = null;
         ReleaseAnimations([]);
+        _edge?.Dispose();
+        _edge = null;
         CloseSkinDrag();
         _drag.Stop();
         _pin.Stop();

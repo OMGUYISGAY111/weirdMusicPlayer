@@ -159,7 +159,7 @@ try {
     }
     # 53 PNG 异形裁切
     if ($Id -contains 53) {
-        Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'Rectangle\[\]\? AlphaRuns','byte\[\]\? FindImage'
+        Get-ChildItem host -File -Filter *.cs | Select-String -Pattern 'Rectangle\[\]\? AlphaRuns','byte\[\]\? FindImage','EdgeWindow\? PrepareEdge','class EdgeWindow'
     }
     # 54 音乐可视化
     if ($Id -contains 54) {
