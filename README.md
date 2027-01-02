@@ -77,6 +77,8 @@ CEF 二进制由 NuGet 包 `CefSharp.WinForms.NETCore` 自带（约 300MB），*
 | `pnpm typecheck` | 只做 Vue/TS 类型检查 |
 | `pnpm clean` | 清理构建产物 |
 
+开发时按关键词查 [单一所有者表](rules/owners.md)。用 PowerShell 7 运行 `./tools/check-owners.ps1 -Id 8,9` 可定位播放状态和时间格式化的实现，其他概念换成对应编号。
+
 ## 踩过的坑
 
 **清单在 [`rules/pitfalls.md`](rules/pitfalls.md)** —— 按领域分组：工具链与构建、CefSharp 集成、自定义协议与安全上下文、流式播放与转码、封面与浏览器缓存、外部工具与平台、前端交互时序、数据目录与打包、文档与代码的一致性。每条按**现象 / 根因 / 解法 / 教训**四段写，末尾有按编号的速查索引。

@@ -1,7 +1,7 @@
 import { isPreparing, type PlaylistState } from './playlist.ts'
 
 /**
- * 播放状态的**展示**唯一真源（见 AGENTS.md「单一所有者」第 8 行）。
+ * 播放状态的**展示**唯一真源（见 rules/owners.md「单一所有者」第 8 行）。
  *
  * 播放核心（`playlist.ts`）只定义状态机，不管怎么显示。以前三个组件各自写了一份
  * 「状态 → 文案」，同一个 `resolving` 有三种写法、自动重试有两种格式，加状态时
