@@ -29,7 +29,7 @@ watchPostEffect(cleanup => {
   // 只绘制画布内的皮肤。素材或封面尚未就绪时先共享当前帧，等待下一次绘制再定稿。
   let provisional = false
   const paint = () => {
-    // 开合图层在素材就绪后另行解码首帧。超时仍走下方的实时预览回退。
+    // 开合图层和位置图在素材就绪后另行绘制首帧，不能提前缓存默认滑杆。
     const ready = !loading && !child.querySelector('[data-pending-frame]') &&
       [...child.querySelectorAll('img')].every(img => img.complete)
     if (!ready && provisional) return

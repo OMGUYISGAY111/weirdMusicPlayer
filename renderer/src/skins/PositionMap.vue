@@ -11,6 +11,9 @@ const art = useArtwork()
 const pixels = shallowRef<ImageData>()
 const mask = computed(() => props.frameCount > 1 && pixels.value && alphaPath(pixels.value))
 const strip = shallowRef<HTMLImageElement>()
+const snapshot = ref<string>()
+const loadingMap = ref(true)
+const loadingStrip = ref(false)
 const level = computed(() => Math.round(props.ratio * 255))
 const frameIndex = computed(() => Math.round(props.ratio * (props.frameCount - 1)))
 let stop: (() => void) | undefined
@@ -18,13 +21,15 @@ onBeforeUnmount(() => stop?.())
 
 watch(() => props.frameCount > 1 && props.track && art.value[props.track], async (url, _, cleanup) => {
   strip.value = undefined
-  if (!url || isGif(url)) return
+  loadingStrip.value = !!url && !isGif(url)
+  if (!url || !loadingStrip.value) return
   let stale = false
   cleanup(() => { stale = true })
   try {
     const image = await decodeArtwork(url, true)
     if (!stale) strip.value = image
   } catch { /* 轨道图不可用时仍按位置图点亮。 */ }
+  finally { if (!stale) loadingStrip.value = false }
 }, { immediate: true })
 
 // 父组件按图片 URL 重建实例。只在加载时回读一次，播放期间最多重绘 256 档。
@@ -36,7 +41,8 @@ onMounted(async () => {
     const { ctx, source } = result
     const data = source.data
     const frame = ctx.createImageData(el.width, el.height)
-    stop = watchPostEffect(() => {
+    const capture = el.closest('canvas[layoutsubtree]')
+    const paint = () => {
       if (strip.value && drawStripFrame(ctx, strip.value, props.frameCount, frameIndex.value)) return
       const value = level.value
       if (el.width !== frame.width) el.width = frame.width
@@ -50,9 +56,15 @@ onMounted(async () => {
       void props.fill
       ctx.fillStyle = getComputedStyle(el).color
       ctx.fillRect(0, 0, frame.width, frame.height)
+    }
+    stop = watchPostEffect(() => {
+      paint()
+      // CEF 截取嵌套画布时可能按原始像素裁切。只在缩略图中用静态图片保留布局尺寸。
+      if (capture && !loadingStrip.value) snapshot.value = el.toDataURL()
     })
     pixels.value = source
   } catch { /* 图片损坏或无法回读时沿用原生滑杆。 */ }
+  finally { loadingMap.value = false }
 })
 
 function sample(event: PointerEvent) {
@@ -82,7 +94,9 @@ function move(event: PointerEvent) {
 </script>
 
 <template>
-  <canvas ref="canvas" v-show="pixels" :class="{ mapped: pixels, masked: mask }" aria-hidden="true"
+  <img v-if="snapshot" class="mapped" :src="snapshot" alt="" />
+  <canvas ref="canvas" v-show="pixels && !snapshot" :class="{ mapped: pixels, masked: mask }" aria-hidden="true"
+    :data-pending-frame="loadingMap || loadingStrip ? '' : undefined"
     :style="{ cursor: disabled ? 'default' : 'pointer' }"
     @pointerdown="start" @pointermove="move" />
   <svg v-if="pixels && mask" :viewBox="`0 0 ${pixels.width} ${pixels.height}`" preserveAspectRatio="none"
@@ -92,7 +106,7 @@ function move(event: PointerEvent) {
 </template>
 
 <style scoped>
-canvas, svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; color: var(--mp-accent); }
+img, canvas, svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; color: var(--mp-accent); }
 canvas { pointer-events: auto; }
 canvas.masked, svg { pointer-events: none; }
 path { pointer-events: fill; }

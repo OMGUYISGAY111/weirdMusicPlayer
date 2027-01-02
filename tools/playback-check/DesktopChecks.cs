@@ -2002,6 +2002,56 @@ internal static partial class DesktopChecks
                 """);
             await Wait("draws > drawsBeforeCss && !document.querySelector('canvas.capture') && coverPixels(1)>100");
             Check(true, "切换皮肤 CSS 后重新绘制并保留当前封面");
+            // 原图大于控件。两个滑杆都应只在下方有亮色，提前截到原生滑杆或按原图裁切都会失败。
+            using (var map = new Bitmap(256, 256))
+            {
+                using (var g = Graphics.FromImage(map)) g.FillRectangle(Brushes.Black, 0, 160, 256, 80);
+                map.SetPixel(0, 0, Color.White);
+                map.Save(Path.Combine(folder, "art-1.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            WritePng(background, 24, 24, Color.Black);
+            File.WriteAllText(Path.Combine(folder, "skin.ini"), """
+                [Window]
+                Width=400
+                Height=120
+                [Colors]
+                Accent=#00ff00
+                [Play]
+                X=176
+                [More]
+                X=176
+                Y=68
+                [Progress]
+                X=50
+                Y=10
+                Width=100
+                Height=100
+                PositionMap=art-1.png
+                [Volume]
+                X=250
+                Y=10
+                Width=100
+                Height=100
+                PositionMap=art-1.png
+                """);
+            await Js("window.previousPreview = currentPreview()");
+            await Click(".refresh-skins");
+            await Wait("!!currentPreview() && currentPreview() !== previousPreview && !document.querySelector('canvas.capture')");
+            Check(await Js("""
+                (() => {
+                  const img = [...document.querySelectorAll('.skin-card img.snapshot')].find(i => i.src === currentPreview())
+                  const c = document.createElement('canvas')
+                  c.width = 400
+                  c.height = 120
+                  const ctx = c.getContext('2d', { willReadFrequently: true })
+                  ctx.drawImage(img, 0, 0, 400, 120)
+                  const green = (x,y) => {
+                    const [r,g,b] = ctx.getImageData(x,y,1,1).data
+                    return g > 230 && r < 30 && b < 30
+                  }
+                  return [100,300].every(x => green(x, 90) && !green(x, 60))
+                })()
+                """), "缩略图保留进度和音量位置图的透明部分，并缩放到控件尺寸");
             await Js("""
                 CanvasRenderingContext2D.prototype.drawElementImage = function() { throw Error('模拟不可用') }
                 toggleCss()
