@@ -79,7 +79,13 @@ CEF 二进制由 NuGet 包 `CefSharp.WinForms.NETCore` 自带（约 300MB），*
 
 命令行构建 [测试工具](tools/Directory.Build.props) 时，MSBuild 优先用硬链接复用同盘的 CEF 等依赖，跨盘时自动复制。资源管理器仍会在每个目录显示完整文件大小。请勿原地修改测试输出里的依赖文件，改动会同步到链接的缓存。若要独立副本，先用 `dotnet clean tools/cover-check -c Release` 清理对应项目和配置，再构建时加 `-p:CreateHardLinksForCopyLocalIfPossible=false`。宿主与发布包不受此设置影响。
 
-开发时按关键词查 [单一所有者表](rules/owners.md)。用 PowerShell 7 运行 `./tools/check-owners.ps1 -Id 8,9` 可定位播放状态和时间格式化的实现，其他概念换成对应编号。
+## 开发与验证
+
+从[全局约定](AGENTS.md)进入[前端](renderer/AGENTS.md)、[宿主](host/AGENTS.md)或[测试工具](tools/AGENTS.md)的局部规则。前端按行为关联跨目录的组件和 store。各模块列出适用的测试，实际操作见[验证命令](docs/development.md)。
+
+例如只改时间格式时可先在仓库根运行 `node --test renderer/tests/format.test.mjs`，再核对播放器里的显示。该测试直接导入 TypeScript 源码，需使用支持直接运行 `.ts` 的 Node 环境。
+
+共享逻辑按关键词查[单一所有者表](rules/owners.md)。用 PowerShell 7 运行 `./tools/check-owners.ps1 -Id 8,9` 可定位播放状态和时间格式化的实现，其他概念换成对应编号。
 
 运行[封面和播放检查](docs/development.md)时，工具会像宿主一样先初始化 Velopack，再用临时数据目录启动 CEF。
 
