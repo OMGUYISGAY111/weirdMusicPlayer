@@ -25,6 +25,7 @@ internal static class CoverCheck
     [STAThread]
     private static int Main()
     {
+        Velopack.VelopackApp.Build().Run();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Trace.Listeners.Add(new TextWriterTraceListener(Console.Out));

@@ -23,6 +23,7 @@ internal static class PlaybackCheck
             return 2;
         }
 
+        Velopack.VelopackApp.Build().Run();
         Application.EnableVisualStyles();
         Trace.Listeners.Add(new TextWriterTraceListener(Console.Out));
         Trace.AutoFlush = true;
