@@ -94,6 +94,7 @@
 | 87 | B 站分 P 选曲与曲目标识 | `host/Bilibili.cs` 的 `ParseVideo` 按页码选取分 P 信息和音轨，`renderer/src/search/sources.ts` 的 `parts` 和 `remoteTrackId` 处理链接和曲目 ID，`stores/search.ts` 的 `loadParts` 和 `selectPart` 管理结果 | 搜索和链接共用，沿用第 5 项恢复存档 | ✅ 已收编 |
 | 88 | 皮肤缩略图缓存与封面更新 | `renderer/src/skins/thumbnail.ts` 的 `useThumbnail` 按皮肤快照、CSS 开关和当前曲目元信息管理缓存及绘制归属，`components/SkinThumbnailView.vue` 复用 `useSkinPreview` 和 `SkinView` 绘制 PNG 或回退，`host/Program.cs` 启用画布能力 | 设置页和桌面轮播共用 | ✅ 已收编 |
 | 89 | 皮肤交互音效 | `host/SkinLibrary.cs` 的 `IsCue` 校验短 PCM WAV，`skins/layout.ts` 的 `SOUND_FIELDS` 定义音效槽，`skins/useSkinSounds.ts` 按播放器管理音量和解码缓存 | 沿用第 32 项的素材协议 | ✅ 已收编 |
+| 91 | 测试工具依赖复制 | `tools/Directory.Build.props` 的 `CreateHardLinksForCopyLocalIfPossible` 让 MSBuild 优先硬链接同盘依赖 | 只在工具目录配置 | ✅ 已收编 |
 
 三种「⚠️」的区别，处理方式不同：
 

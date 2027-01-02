@@ -77,6 +77,8 @@ CEF 二进制由 NuGet 包 `CefSharp.WinForms.NETCore` 自带（约 300MB），*
 | `pnpm typecheck` | 只做 Vue/TS 类型检查 |
 | `pnpm clean` | 清理构建产物 |
 
+命令行构建 [测试工具](tools/Directory.Build.props) 时，MSBuild 优先用硬链接复用同盘的 CEF 等依赖，跨盘时自动复制。资源管理器仍会在每个目录显示完整文件大小。请勿原地修改测试输出里的依赖文件，改动会同步到链接的缓存。若要独立副本，先用 `dotnet clean tools/cover-check -c Release` 清理对应项目和配置，再构建时加 `-p:CreateHardLinksForCopyLocalIfPossible=false`。宿主与发布包不受此设置影响。
+
 开发时按关键词查 [单一所有者表](rules/owners.md)。用 PowerShell 7 运行 `./tools/check-owners.ps1 -Id 8,9` 可定位播放状态和时间格式化的实现，其他概念换成对应编号。
 
 ## 踩过的坑

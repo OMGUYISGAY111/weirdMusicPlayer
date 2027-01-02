@@ -1,0 +1,6 @@
+<Project>
+  <!-- 仅测试工具共享只读依赖。跨卷或不支持硬链接时由 MSBuild 回退到复制。 -->
+  <PropertyGroup Condition="'$(CreateHardLinksForCopyLocalIfPossible)' == ''">
+    <CreateHardLinksForCopyLocalIfPossible>true</CreateHardLinksForCopyLocalIfPossible>
+  </PropertyGroup>
+</Project>

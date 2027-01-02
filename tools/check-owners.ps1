@@ -1,5 +1,5 @@
 # PowerShell 7. Show candidate declarations for the requested rows in rules/owners.md.
-param([Parameter(Mandatory)][ValidateRange(1,90)][int[]]$Id)
+param([Parameter(Mandatory)][ValidateRange(1,91)][int[]]$Id)
 
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
@@ -317,6 +317,10 @@ try {
     # 90 列表行拖放
     if ($Id -contains 90) {
         Get-ChildItem renderer/src -Recurse -File -Include *.ts,*.vue | Select-String -Pattern 'function useListDrag','const DRAG_THRESHOLD ='
+    }
+    # 91 测试工具依赖复制
+    if ($Id -contains 91) {
+        Select-String -Path tools/*.props,tools/*/*.csproj,host/*.csproj -Pattern '<CreateHardLinksForCopyLocalIfPossible>'
     }
 } finally {
     Pop-Location
